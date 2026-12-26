@@ -44,7 +44,7 @@ export function summarize(decisions, log) {
     if (!c || !/^[a-f0-9]{64}$/.test(c.hash)) continue;
     if (candidates.get(c.hash)?.cycle > row.cycle) continue;
     const review = reviews.get(c.hash);
-    candidates.set(c.hash, { base: row.head, kind: row.plan?.kind, task: row.plan?.task, evidence: c.evidence,
+    candidates.set(c.hash, { base: row.head, mode: row.plan?.mode, kind: row.plan?.kind, task: row.plan?.task, evidence: c.evidence,
       adaptedFrom: row.plan?.source?.hash,
       adaptedAt: adaptations.get(c.hash) > row.cycle ? adaptations.get(c.hash) : undefined,
       incomplete: requiresHold({ ...c, kind: row.plan?.kind }),

@@ -36,3 +36,14 @@ test("conflicts get one fresh implementation, never inherited approval", () => {
   for (const override of [{ adaptedFrom: "prior" }, { kind: undefined }, { peerReplied: false }])
     assert.equal(adaptConflict({ ...plan, item: { ...item, ...override } }).mode, "review");
 });
+
+test("only identified legacy implementation journeys may be reopened, without inherited proof", () => {
+  const item = { cycle: 101, hash: "b".repeat(64), mode: "implementation", focus: " 阅读与回复 ",
+    typed: true, peerReplied: true, evidence: { old: "unverified" } };
+  const plan = { mode: "review", item, patch: "candidate.patch" };
+  assert.deepEqual(adaptConflict(plan), { mode: "adapt", kind: "structure", focus: "阅读与回复",
+    source: { hash: item.hash, cycle: item.cycle, legacy: true }, patch: plan.patch });
+  for (const override of [{ mode: "mixed" }, { focus: "  " }, { focus: undefined }, { typed: "true" },
+    { kind: "" }, { adaptedFrom: "already" }, { typed: false }, { peerReplied: false }])
+    assert.equal(adaptConflict({ ...plan, item: { ...item, ...override } }).mode, "review");
+});

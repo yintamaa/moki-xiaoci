@@ -7,6 +7,7 @@ import { Bot, ChartColumn, Clock3, History, Pencil, Play, Plus, Trash2, Users, W
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, newOpKey, subscribe } from "../api";
 import { actionName, ConfirmInputs, PackLauncher, StepLabel } from "../packages/workflow-packs";
+import { replyTarget, type ReplyTarget } from "../packages/workflow-packs/replyTarget";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { StepSummary } from "./WorkflowStep";
 import { Md } from "../lib/md";
@@ -309,31 +310,39 @@ function ReviewReply({ run, busy, send, discard }: {
   run: WorkflowRun; busy: boolean; send: (text: string) => void; discard: () => void;
 }) {
   const [text, setText] = useState(run.reply ?? "");
-  const [conv, setConv] = useState<Conversation>();
-  const [error, setError] = useState("");
+  const [original] = useState(run.conversation_id);
+  const [attempt, recheck] = useState(0);
+  const [checked, setChecked] = useState<{ revision: number; attempt: number; target: ReplyTarget | null }>();
+  const [copyError, setCopyError] = useState(false);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     let live = true;
-    api.conversation(run.conversation_id!).then((c) => { if (live) setConv(c); })
-      .catch(() => { if (live) setError(tr("原会话暂不可用，仍可复制正文。")); });
+    replyTarget(original, run.conversation_id, api.conversation).catch(() => null).then(target => {
+      if (live) setChecked({ revision: run.revision, attempt, target });
+    });
     return () => { live = false; };
-  }, [run.conversation_id]);
-  const destination = conv && `${conv.title} · ${conv.source}`;
+  }, [original, attempt, run.conversation_id, run.revision]);
+  const target = original !== run.conversation_id ? null :
+    checked?.revision === run.revision && checked.attempt === attempt ? checked.target : undefined;
   return <div className="reply-review">
-    <label className="template-field">{tr("回复至")} {destination ?? run.conversation_id}{conv && !conv.can_send && " " + tr("· 只读")}
-      <textarea rows={4} value={text} disabled={busy} onChange={(e) => { setText(e.target.value); setCopied(false); }}
+    <label className="template-field">{target ? tr("回复至") + " " + target.label : tr("回复草稿")}{target && !target.writable && " " + tr("· 只读")}
+      <textarea rows={4} value={text} disabled={busy} onChange={(e) => { setText(e.target.value); setCopied(false); setCopyError(false); }}
         placeholder={tr("没有识别到明确的回复草稿，请核对上方结果后填写正文。")} />
     </label>
-    {run.trigger && conv?.can_send && <p className="handoff-hint">{tr("支持引用的渠道会直接回复触发消息。")}</p>}
-    {error && <span role="alert">{error}</span>}
+    {run.trigger && target?.writable && <p className="handoff-hint">{tr("支持引用的渠道会直接回复触发消息。")}</p>}
+    {target === undefined && <span role="status">{tr("正在核对原会话…")}</span>}
+    {target === null && <span role="alert">{tr("原会话暂不可用，仍可复制正文。")}</span>}
+    {copyError && <span role="alert">{tr("无法访问剪贴板，请选中正文手动复制。")}</span>}
     <div className="library-actions">
       <button className="btn btn-ghost" disabled={busy} onClick={() => { if (confirm(tr("结束工作流并放弃发送？"))) discard(); }}>{tr("不发送")}</button>
       <button className="btn btn-ghost" disabled={!text.trim()} onClick={async () => {
-        try { await navigator.clipboard.writeText(text); setCopied(true); }
-        catch { setError(tr("无法访问剪贴板，请选中正文手动复制。")); }
+        try { await navigator.clipboard.writeText(text); setCopied(true); setCopyError(false); }
+        catch { setCopyError(true); setCopied(false); }
       }}>{copied ? tr("已复制") : tr("复制正文")}</button>
-      {conv?.can_send && <button className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => {
-        if (confirm(tr("发送到「{0}」？\n\n{1}", destination, text.trim()))) send(text.trim());
+      {target !== undefined && !target?.writable && original && original === run.conversation_id &&
+        <button className="btn btn-ghost" disabled={busy} onClick={() => recheck(n => n + 1)}>{tr("重新检查会话")}</button>}
+      {target?.writable && <button className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => {
+        if (confirm(tr("发送到「{0}」？\n\n{1}", target.label, text.trim()))) send(text.trim());
       }}>{tr("确认发送")}</button>}
     </div>
   </div>;

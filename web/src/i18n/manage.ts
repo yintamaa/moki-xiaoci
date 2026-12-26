@@ -90,6 +90,8 @@ export const manage = {
   "停止当前及后续步骤？已完成的操作会保留。": "Stop the current and remaining steps? Completed actions will be kept.",
   "确认停止": "Stop workflow",
   "原会话暂不可用，仍可复制正文。": "The original conversation is unavailable. You can still copy the text.",
+  "正在核对原会话…": "Checking the original conversation…",
+  "重新检查会话": "Check conversation again",
   "回复至": "Reply to",
   "· 只读": "· Read only",
   "没有识别到明确的回复草稿，请核对上方结果后填写正文。": "No clear reply draft found. Check the result above and enter your reply.",

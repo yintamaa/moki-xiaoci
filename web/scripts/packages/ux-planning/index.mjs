@@ -39,7 +39,14 @@ export function requiresHold(candidate) {
 // an independent vote on the new hash, just like any other design.
 export function adaptConflict(plan) {
   const { item } = plan;
-  if (plan.mode !== "review" || !item?.kind || item.adaptedFrom || requiresHold(item)) return plan;
+  if (plan.mode !== "review" || !item || item.adaptedFrom || requiresHold(item)) return plan;
+  // Older implementation rounds tracked a journey but no design comparison.
+  // Reopen the question, never infer what won or inherit an old vote.
+  if (item.kind == null && item.mode === "implementation" && item.typed === true &&
+      item.peerReplied === true && typeof item.focus === "string" && item.focus.trim())
+    return { mode: "adapt", kind: "structure", focus: item.focus.trim(),
+      source: { cycle: item.cycle, hash: item.hash, legacy: true }, patch: plan.patch };
+  if (!item.kind) return plan;
   return { mode: "adapt", kind: item.kind, focus: "适配第 " + item.cycle + " 轮",
     source: { cycle: item.cycle, hash: item.hash }, patch: plan.patch };
 }

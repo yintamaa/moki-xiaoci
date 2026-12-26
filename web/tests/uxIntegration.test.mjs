@@ -68,9 +68,10 @@ new file mode 100644
 
 test("check application against the commit without touching the working index", async () => {
   const { execFileSync } = await import("node:child_process");
-  const { writeFile, mkdir } = await import("node:fs/promises");
+  const { writeFile, mkdir, readdir } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
-  const { appliesTo } = await import("../scripts/ux-integration.mjs");
+  const { appliesTo, preflightPlan } = await import("../scripts/ux-integration.mjs");
+  const { brief } = await import("../scripts/ux-brief.mjs");
   const before = process.cwd();
   const dir = await mkdtemp(resolve(tmpdir(), "ux-preflight-"));
   try {
@@ -92,6 +93,39 @@ test("check application against the commit without touching the working index", 
     assert.equal(await appliesTo(initial, patch, digest, dir), true);
     assert.equal(await appliesTo(staged, patch, digest, dir), false);
     await assert.rejects(appliesTo(initial, patch, hash, dir), /摘要/);
+    const round = { head: initial, cycle: 101, plan: { mode: "implementation", focus: "阅读与回复" },
+      candidate: { typed: true, peerReplied: true, hash: digest } };
+    const [item] = summarize([round], "").pending;
+    const plan = { mode: "review", item };
+    const createPatch = async base => {
+      await mkdir(resolve(dir, base, "cycle-101"), { recursive: true });
+      await writeFile(patchLocation(dir, { ...item, base }), patch);
+    };
+    const regression = { mode: "regression" };
+    assert.equal(await preflightPlan(regression, initial, dir), regression);
+    await assert.rejects(preflightPlan(plan, staged, dir), /ENOENT/);
+    await createPatch(initial);
+    await createPatch(staged);
+    assert.deepEqual(await preflightPlan(plan, initial, dir), { ...plan, patch: patchLocation(dir, item) });
+    const adapted = await preflightPlan(plan, staged, dir);
+    const prompt = brief(staged, "out", "prior", adapted);
+    assert.equal(adapted.kind, "structure");
+    assert.match(prompt, /阅读与回复/);
+    assert.match(prompt, /原问题。已解决或无法复现/);
+    assert.match(prompt, /两种改变/);
+    assert.match(prompt, /UX_DESIGN=/);
+    assert.doesNotMatch(prompt, /UX_REVIEW=|胜出方向|沿用已比较/);
+    const stopped = summarize([round, { cycle: 102, plan: adapted, outcome: "已解决" }], "");
+    assert.equal(stopped.held[0].adaptedAt, 102);
+    assert.equal(stopped.pending.length, 0);
+    assert.equal(stopped.integrated.length, 0);
+    const tryPlan = (changes, head = staged) => preflightPlan({ ...plan, item: { ...item, ...changes } }, head, dir);
+    await assert.rejects(tryPlan({ hash }), /摘要/);
+    await assert.rejects(tryPlan({ base: staged }), /原始版本/);
+    await assert.rejects(tryPlan({ base: staged }, initial), /原始版本/);
+    await assert.rejects(tryPlan({ adaptedFrom: "prior" }), /暂停评审/);
+    await assert.rejects(tryPlan({ mode: undefined }), /暂停评审/);
+    assert.deepEqual((await readdir(dir)).filter(file => file.startsWith(".preflight-")), []);
     assert.equal(git("write-tree"), staged);
     assert.equal(await readFile(path, "utf8"), "mobile\n");
   } finally { process.chdir(before); await rm(dir, {recursive: true, force: true}); }

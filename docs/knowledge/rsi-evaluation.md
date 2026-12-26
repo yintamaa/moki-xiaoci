@@ -18,8 +18,10 @@ node web/scripts/ux-review.mjs --preview-plan
 ```
 
 - [PD 适配器](../../scripts/pd-goal.mjs)的 `start` 固定提交 TASK-103 首次接入巡检，`follow` 也只跟这个目标。自定义选题从「小刺 → 新话题 → 团队复核」单独发起。核对主控、已有目标、待答、排队、未结便签、写入与只读复核能力以及所在项目。角色可用仅表示满足部分前提。一次只开一个主目标，轮次上限不作为产量目标。
-- [UX 计划](../../web/scripts/ux-review.mjs)的 `--no-dispatch` 仍可能先收尾旧任务。只读查看用 `--preview-plan`。调用[候选检查](../../web/scripts/ux-integration.mjs)前核对提交、补丁摘要与来源。缺 `kind` 的早期记录可能跳过冲突检查。预演选中不代表补丁适用，也不保证调度进程在跑。
+- [UX 计划](../../web/scripts/ux-review.mjs)的 `--no-dispatch` 仍可能先收尾旧任务。只读查看用 `--preview-plan`。调用[候选检查](../../web/scripts/ux-integration.mjs)前核对提交、补丁摘要与来源。从 [TASK-185](../../tasks/context/TASK-185.md) 起，预演和派发共用 `preflightPlan(plan, head, root)`。它读取一份补丁，在一次性索引中分别检查原提交和当前提交。预演不派工，也不保证调度进程在跑。
 - 对旧候选先验证原版能否应用，再验证当前提交，随后重走原问题。现版已解决就留证据结束该题。问题仍在、补丁已过期时，只把复现步骤带到新版本，重新实现并复核。前后都不能应用先查来源。不能把过期补丁算作设计投票失败，更不能改票凑通过。
+
+- [规划包](../../web/scripts/packages/ux-planning/index.mjs)的 `adaptConflict` 只接收宿主已核验的冲突。早期 `implementation` 无设计类别时，需要原任务名、类型检查和搭档回复，当前轮按结构设计重新比较两种方案，不回写旧类别。新候选重新给出桌面、手机、反例、代价和可复现步骤，按新摘要独立评审。资料不全、来源校验失败或二次冲突会暂停该项评审。任务中断可重新预演。单包自测用 `node --test web/scripts/packages/ux-planning/index.test.mjs`。
 - 运行中的目标、用户正在使用的浏览器和工作树、设备配对、原生审批与外部发送限制各自独立。改进前固定对照样本、运行时、预算和失败判据。未获授权不外发、不扩权、不改真实记忆。
 
 ## 第一轮从改口开始

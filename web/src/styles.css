@@ -906,6 +906,7 @@ dialog.template-editor::backdrop { background: rgba(30,24,18,.32); }
 }
 @media (max-width: 760px) {
   .reply-review textarea { font-size: 16px; }
+  .app .reply-review .library-actions .btn { min-height: 44px; }
   .thread-actions { gap: 3px; }
 }
 .rule-history { color: var(--accent); font-size: 13px; }

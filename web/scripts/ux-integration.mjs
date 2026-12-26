@@ -1,4 +1,4 @@
-import { requiresHold } from "./packages/ux-planning/index.mjs";
+import { adaptConflict, requiresHold } from "./packages/ux-planning/index.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
@@ -61,6 +61,21 @@ export async function appliesTo(head, patch, hash, root) {
       throw error;
     }
   } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
+// A conflict can justify a fresh design, a missing or invalid original cannot.
+export async function preflightPlan(plan, head, root) {
+  if (plan.mode !== "review") return plan;
+  const { item } = plan;
+  const path = patchLocation(root, item);
+  const patch = await readFile(path);
+  if (!await appliesTo(item.base, patch, item.hash, root))
+    throw Error("候选无法应用到原始版本，先核对来源");
+  const review = { ...plan, patch: path };
+  if (item.base === head || await appliesTo(head, patch, item.hash, root)) return review;
+  const next = adaptConflict(review);
+  if (next.mode !== "adapt") throw Error("候选与主线冲突，缺少适配依据或已适配过，暂停评审");
+  return next;
 }
 
 export async function compareJourney(out, dest) {

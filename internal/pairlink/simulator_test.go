@@ -223,6 +223,7 @@ func TestPhoneSimulator(t *testing.T) {
 	// simulator. This lifetime applies only to the loopback test fixture.
 	h.lan.code, h.lan.until = code, time.Now().Add(25*time.Minute)
 	var quotaReads, undos, restores, saves, retries, initialReads, stops atomic.Uint32
+	var draftChecks atomic.Uint32
 	quotaAt := time.Now().Add(-5 * time.Minute).UnixMilli()
 	const freshQuota = `{"runtime":"codex","status":"ok","windows":[{"minutes":300,"remaining_percent":0},{"minutes":10080,"remaining_percent":73}]}`
 	var refreshedAt atomic.Int64
@@ -321,6 +322,17 @@ func TestPhoneSimulator(t *testing.T) {
 			}
 		}
 		switch r.URL.Path {
+		case "/api/workflow-runs":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `[{"id":"review-demo","reply":"Draft","conversation_id":"review-source","steps":[],"name":"核对回复样例","state":"draft","current":0,"revision":2,"updated_at":"2026-12-21T10:00:00Z"}]`)
+		case "/api/conversations/review-source":
+			w.Header().Set("Content-Type", "application/json")
+			if draftChecks.Add(1) == 1 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				fmt.Fprint(w, `{"error":"模拟原会话暂不可用"}`)
+				return
+			}
+			fmt.Fprint(w, `{"id":"review-source","source":"本地示例","title":"设计讨论","can_send":false}`)
 		case "/api/outside/simulator/agy:" + terminal + "/events", controlPath + "/events":
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(w, `[]`)

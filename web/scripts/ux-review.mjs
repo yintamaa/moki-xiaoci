@@ -1,4 +1,4 @@
-import { appliesTo, decision, patchLocation, verifyCandidate } from "./ux-integration.mjs";
+import { decision, preflightPlan, verifyCandidate } from "./ux-integration.mjs";
 import { due, ready } from "./ux-team.mjs";
 // Local adapter for the existing team API. No external destination or credentials.
 import { execFileSync } from "node:child_process";
@@ -6,7 +6,7 @@ import { statfs, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { lowSpace, collect, strategy, nextStreak } from "./ux-cycle.mjs";
 import { history } from "./ux-history.mjs";
-import { adaptConflict, evidence } from "./packages/ux-planning/index.mjs";
+import { evidence } from "./packages/ux-planning/index.mjs";
 import { brief } from "./ux-brief.mjs";
 import { approvedStyle } from "./ux-style.mjs";
 import { repair } from "./ux-repair.mjs";
@@ -36,17 +36,8 @@ async function review() {
   });
   if (state.head && !/^[0-9a-f]{40}$/.test(state.head)) throw Error("无效基准");
   const changed = !state.head || !!git("diff", "--name-only", state.head, head, "--", ...paths);
-  const planFor = async (ledger, failures, cycle, stalled) => {
-    const plan = strategy(stalled, failures, ledger.pending, cycle, ledger.designs);
-    if (plan.item) {
-      plan.patch = patchLocation(root, plan.item);
-      const { item } = plan;
-      if (item.kind && !item.adaptedFrom && item.base !== head &&
-          !await appliesTo(head, await readFile(plan.patch), item.hash, root))
-        return adaptConflict(plan);
-    }
-    return plan;
-  };
+  const planFor = (ledger, failures, cycle, stalled) =>
+    preflightPlan(strategy(stalled, failures, ledger.pending, cycle, ledger.designs), head, root);
   if (process.argv.includes("--preview-plan")) {
     if (state.task && !state.outcome) return "前轮未完成，暂不预测";
     const cycle = (state.cycle || 0) + 1;
