@@ -1,6 +1,6 @@
 import { tr, locale } from "@life-agent/language/locale";
 import { DeskActions } from "../packages/desk";
-import { audience, LearningSwitch, MemoryActivity, MemoryReceipt, memoryError, memoryHref, memorySource, type Activity } from "../packages/memory";
+import { audience, LearningSwitch, MemoryActivity, MemoryReceipt, memoryError, memoryHref, memorySource, preferenceOrigin, preferenceTitle, type Activity } from "../packages/memory";
 import type { TaskEventPayload } from "../types";
 import { QueryFeedback, QueryField, useQueryRecovery } from "../packages/controls";
 import { BookOpen, BookmarkPlus, Clock3, Link2, Plus, X } from "lucide-react";
@@ -35,26 +35,31 @@ export function StudioDialog({ title, close, children }: { title: string; close:
   </dialog>, document.body);
 }
 
-function Editor({ entry, close }: { entry: Entry; close: (saved?: Entry) => void }) {
+function Editor({ entry, close, quick = false }: { entry: Entry; quick?: boolean; close: (saved?: Entry) => void }) {
   const [k, set] = useState(entry);
   const [busy, lock] = useState(false);
   const [error, fail] = useState("");
   const update = (a: Partial<Entry>) => set({ ...k, ...a });
-  return <StudioDialog title={entry.id ? entry.state === "pending" ? tr("采纳建议") : tr("编辑知识") : tr("贡献知识")} close={() => !busy && close()}>
+  return <StudioDialog title={quick ? tr("添加偏好") : entry.id ? entry.state === "pending" ? tr("采纳建议") : tr("编辑知识") : tr("贡献知识")} close={() => !busy && close()}>
     <form onSubmit={async e => {
       e.preventDefault(); if (busy) return;
       lock(true);
       try { close(await save({ ...k, state: "active" })); }
       catch (e) { fail(memoryError(e)); lock(false); }
     }}>
-      <label>{tr("标题")}<input autoFocus required maxLength={100} placeholder={tr("例如，超时重试排查顺序")} value={k.title} onChange={e => update({ title: e.target.value })}/></label>
-      <div className="studio-fields">
-        <label>{tr("分类")}<select value={k.kind} onChange={e => update({ kind: e.target.value })}>{kinds.map(v => <option key={v} value={v}>{tr(v)}</option>)}</select></label>
-        <label>{tr("限定项目")}<input readOnly={!!k.task} maxLength={60} value={k.project} placeholder={tr("留空可供小刺全局使用")} onChange={e => update({ project: e.target.value })}/></label>
-      </div>
-      <label>{tr("内容 · Markdown")}<textarea required rows={7} placeholder={tr("记下事实、偏好、经验或长期目标。请勿保存密钥。")} maxLength={8000} value={k.body} onChange={e => update({ body: e.target.value })}/></label>
-      {k.body.length > 8000 && <small>{tr("请将正文精简到 8000 字以内。")}</small>}
-      <label>{tr("来源")}<input value={k.source} maxLength={300} placeholder={tr("手动贡献，可填写文档地址或出处")} onChange={e => update({ source: e.target.value })}/></label>
+      {quick ? <label>{tr("希望小刺以后怎么做？")}
+        <textarea autoFocus required rows={4} placeholder={tr("比如，汇报时先说能不能用")} maxLength={8000} value={k.body}
+          onChange={e => update({ body: e.target.value, title: preferenceTitle(e.target.value) })}/>
+      </label> : <>
+        <label>{tr("标题")}<input autoFocus required maxLength={100} placeholder={tr("例如，超时重试排查顺序")} value={k.title} onChange={e => update({ title: e.target.value })}/></label>
+        <div className="studio-fields">
+          <label>{tr("分类")}<select value={k.kind} onChange={e => update({ kind: e.target.value })}>{kinds.map(v => <option key={v} value={v}>{tr(v)}</option>)}</select></label>
+          <label>{tr("限定项目")}<input readOnly={!!k.task} maxLength={60} value={k.project} placeholder={tr("留空可供小刺全局使用")} onChange={e => update({ project: e.target.value })}/></label>
+        </div>
+        <label>{tr("内容 · Markdown")}<textarea required rows={7} placeholder={tr("记下事实、偏好、经验或长期目标。请勿保存密钥。")} maxLength={8000} value={k.body} onChange={e => update({ body: e.target.value })}/></label>
+        {k.body.length > 8000 && <small>{tr("请将正文精简到 8000 字以内。")}</small>}
+        <label>{tr("来源")}<input value={k.source} maxLength={300} placeholder={tr("手动贡献，可填写文档地址或出处")} onChange={e => update({ source: e.target.value })}/></label>
+      </>}
       <small>{k.shared ? tr("同一工作区的会话、团队成员和复核者可参考此条。范围固定，归档后停止引用。") : k.project ? tr("小刺仅在消息中单独写出 #{0} 时引用。", k.project) : tr("仅供小刺在后续对话中参考。")} {tr("已发给模型的内容无法撤回。")}</small>
       {error && <p role="alert">{error}</p>}
       <footer><button type="button" className="btn btn-quiet" onClick={() => close()} disabled={busy}>{tr("取消")}</button><button className="btn btn-primary" disabled={busy || k.body.length > 8000 || !k.body.trim() || !k.title.trim()}>{busy ? tr("保存中…") : tr("确认保存")}</button></footer>
@@ -126,42 +131,48 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
     } catch (e) { fail(memoryError(e)); refresh(); }
     finally { lock(false); }
   }
+  const addPreference = () => open({ title: "", kind: "偏好", project: "", body: "", source: "", state: "active" });
   return <div className="page studio memory-page">
-    <header className="page-head">
-      <div className="page-title-row"><h1>{tr("长期记忆")}</h1><div className="studio-meta">
-        {state !== "library" && <button className="btn btn-quiet" onClick={() => { say(""); setReviewing(true); }}><Clock3 size={16}/>{tr("复盘")}</button>}
-        <button className="btn btn-ghost" onClick={() => { select("library"); show(true); }}><Link2 size={16}/>{tr("挂链接")}</button>
-        <Contribute onSaved={showSaved}/>
-      </div><DeskActions/></div>
-      <div className="tabs">{Object.entries(states).map(([s, label]) => <button key={s} className={"tab" + (state === s ? " is-active" : "")} onClick={() => { select(s); show(false); fail(""); say(""); }}>{tr(label)}</button>)}</div>
+    <header className={personal ? "page-head preference-head" : "page-head"}>
+      <div className="page-title-row"><h1>{personal ? tr("我的偏好") : tr("长期记忆")}</h1>
+        {personal ? <button className="btn btn-ghost" onClick={addPreference} aria-label={tr("添加偏好")}><Plus size={16}/><span>{tr("添加偏好")}</span></button> :
+        <div className="studio-meta">
+          {state !== "library" && <button className="btn btn-quiet" onClick={() => { say(""); setReviewing(true); }}><Clock3 size={16}/>{tr("复盘")}</button>}
+          <button className="btn btn-ghost" onClick={() => { select("library"); show(true); }}><Link2 size={16}/>{tr("挂链接")}</button>
+          <Contribute onSaved={showSaved}/>
+        </div>}
+        <DeskActions/>
+      </div>
+      {!personal && <div className="tabs">{Object.entries(states).map(([s, label]) => <button key={s} className={"tab" + (state === s ? " is-active" : "")} onClick={() => { select(s); show(false); fail(""); say(""); }}>{tr(label)}</button>)}</div>}
     </header>
     {state === "library" ? <LibraryView attach={attach} show={show}/> : <div className="studio-scroll"><div className="memory-list">
       <section>
         {state === "active" && learning !== undefined &&
-          <LearningSwitch enabled={learning} busy={writing || query.busy || !data} change={on => act("learning", { state: on ? "yes" : "no" })}/>}
+          <LearningSwitch compact={personal} enabled={learning} busy={writing || query.busy || !data} change={on => act("learning", { state: on ? "yes" : "no" })}/>}
         {state === "pending" && <p className="studio-hint">{tr("这些建议不会自动引用，留在这里不影响工作。")}</p>}
         {state === "active" && <div className="memory-filter">
           {item && <strong>{tr("记忆详情")}</strong>}
-          {personal && <strong>{tr("我的偏好")}</strong>}
+          {personal && <a href="#/xiaoci?topic=current">{tr("回到小刺对话")}</a>}
           {item || personal ? <a href="#/memory">{tr("查看全部记忆")}</a> :
             <a href="#/memory?tab=preferences">{tr("我的偏好")}</a>}
         </div>}
-        {!item && <QueryField className="studio-find" input={query.input} label={tr("搜索知识")} placeholder={personal ? tr("搜索我的偏好") : tr("搜索标题、内容或项目")} value={q} onChange={search}/>}
+        {!item && (!personal || q || (visible?.length ?? 0) > 5) && <QueryField className="studio-find" input={query.input} label={tr("搜索知识")} placeholder={personal ? tr("搜索我的偏好") : tr("搜索标题、内容或项目")} value={q} onChange={search}/>}
         {error && <p role="alert">{error}</p>}{msg && <p role="status">{msg}</p>}
         <QueryFeedback query={query} label={tr("知识")}/>
         {item && visible && (!visible.length || params.has("v") && String(visible[0].updated) !== params.get("v")) &&
           <p role="status">{visible.length ? tr("对话里的版本已更改，下面是当前内容。") : tr("这条记忆已不再生效。")}</p>}
         {!item && visible && !visible.length && <div className="studio-empty">{state === "active" && !q ? <Hedgehog size={72} mood="thinking"/> : <BookOpen size={28}/>}<h2>{q ? tr("没有匹配的知识") : personal ? tr("还没有个人偏好") : state === "active" ? tr("让小刺记住第一件事") : state === "pending" ? tr("暂无建议") : tr("暂无归档")}</h2>
           <p>{q ? tr("换个关键词，或切换分类查看。") : state === "active" ? learning ? tr("试着对小刺说「每次汇报请先放风险」。下一次汇报时，小刺会直接参考这条偏好。") : tr("写下偏好、项目决策或排查经验，也可以挂上文档或仓库链接。") : state === "pending" ? tr("需要时再来查看复盘发现的重复任务。") : tr("归档内容不会再自动引用。")}</p>
-          {state === "active" && !q && <button className="btn btn-ghost" onClick={() => open({ title: "", kind: "偏好", project: "", body: "", source: "", state: "active" })}>{tr("写下我的偏好")}</button>}
+          {state === "active" && !personal && !q && <button className="btn btn-ghost" onClick={addPreference}>{tr("写下我的偏好")}</button>}
         </div>}
         {visible?.map(k => <article className="studio-card" key={k.id}>
-          <div className="studio-meta"><span>{kinds.includes(k.kind) ? tr(k.kind) : k.kind}</span><b>{audience(k)}</b><small>{stamp(k.updated!)}</small></div>
+          <div className="studio-meta"><span>{personal ? preferenceOrigin(k) : kinds.includes(k.kind) ? tr(k.kind) : k.kind}</span><b>{audience(k)}</b><small>{stamp(k.updated!)}</small></div>
           <h2>{k.title}</h2>
           {k.body !== k.title && <div className="studio-body"><Md text={k.body}/></div>}
           <MemoryActivity usage={k.id ? data?.activity?.[k.id] : undefined} updated={k.updated} stamp={stamp}
             href={sessionHref}/>
-          <small>{k.task ? <a href={"#/session?id=" + encodeURIComponent(k.task)}>{k.automatic ? memorySource(k.source, k.task) : tr("已编辑")} {tr("· 查看来源")}</a> : tr("来源 ·") + " " + k.source}</small>
+          {personal && k.id && data?.activity && !data.activity[k.id] && <p className="studio-hint">{tr("近 7 天暂无引用记录")}</p>}
+          {(k.task || k.source && (!personal || k.source !== "手动贡献")) && <small>{k.task ? <a href={sessionHref(k.task)}>{k.automatic ? memorySource(k.source, k.task) : tr("已编辑")} {tr("· 查看来源")}</a> : tr("来源 ·") + " " + k.source}</small>}
           <footer>
           {k.state === "active" && k.automatic && <button className="btn btn-ghost btn-sm" disabled={writing} onClick={() => act("undo", k)}>{k.replaces ? tr("撤销并恢复上一版") : tr("撤销记忆")}</button>}
           {k.state === "archive" && k.automatic ?
@@ -197,6 +208,6 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
         </aside>
       </div>
     </StudioDialog>}
-    {edit && <Editor entry={edit} close={saved => { open(undefined); if (saved) showSaved(saved); }}/>}
+    {edit && <Editor entry={edit} quick={!edit.id && !edit.project && edit.kind === "偏好"} close={saved => { open(undefined); if (saved) showSaved(saved); }}/>}
   </div>;
 }

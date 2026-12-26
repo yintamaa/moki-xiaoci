@@ -222,7 +222,7 @@ func TestPhoneSimulator(t *testing.T) {
 	// A cold Xcode runner can spend more than 15 minutes installing its
 	// simulator. This lifetime applies only to the loopback test fixture.
 	h.lan.code, h.lan.until = code, time.Now().Add(25*time.Minute)
-	var quotaReads, undos, restores, retries, initialReads, stops atomic.Uint32
+	var quotaReads, undos, restores, saves, retries, initialReads, stops atomic.Uint32
 	quotaAt := time.Now().Add(-5 * time.Minute).UnixMilli()
 	const freshQuota = `{"runtime":"codex","status":"ok","windows":[{"minutes":300,"remaining_percent":0},{"minutes":10080,"remaining_percent":73}]}`
 	var refreshedAt atomic.Int64
@@ -283,7 +283,15 @@ func TestPhoneSimulator(t *testing.T) {
 			}
 			return
 		}
-		// Fail the first undo and restoration before dispatch to verify explicit retry.
+		// Fail the first save, undo and restoration before dispatch to verify explicit retry.
+		if !manager && r.Method == http.MethodPost && r.URL.Path == "/api/knowledge/save" {
+			if saves.Add(1) == 1 {
+				http.Error(w, "read only", http.StatusForbidden)
+				return
+			}
+			phone(false, w, r)
+			return
+		}
 		if !manager && r.Method == http.MethodPost && r.URL.Path == "/api/knowledge/undo" {
 			if undos.Add(1) == 1 {
 				w.Header().Set("Content-Type", "application/json")

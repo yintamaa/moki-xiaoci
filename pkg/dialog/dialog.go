@@ -11,6 +11,10 @@ import (
 // not a permission boundary. Ambiguous inputs can still request escalation.
 var needsTools = regexp.MustCompile("(?i)(https?://|查一下|查查|查阅|查找|查询|核实|核对|联网|搜索|搜一下|最新|实时|现价|天气|费率|价格|费用|收费|账单|快递|日程|我的消息|帮我发|发给|发送|打开|读取|读一下|仓库|项目里|代码库|文件|日志|命令|执行|运行|安装|部署|改一下|修改|修复|删除|提交|创建|安排|提醒我|验收|督办|交给|派活|派给|便签|任务进度|\\b(search|browse|fetch|latest|weather|price|deploy|install|run|execute|commit|send|schedule|remind|file|repository)\\b)")
 
+// AnswerGuidance is the same for chat and native replies. Missing evidence
+// cannot be filled in just to match the user's preferred report format.
+const AnswerGuidance = "按本轮要求和适用的答复偏好直接回答。事实以已有依据为限。用户只是请你把给定事实整理成进展时，只依据材料写一份短正文，不另查、不调用工具或派活，首句默认交代结果和实测范围。不加引导语，不重复，不反问要不要派活。测过不代表通过，没提供测试结果就说结果未知。未测的部分只说未验证。没有依据的入口、数据和时间说明缺口或省略。除非用户明确要模板或举例，汇报中不写占位符、待填字段或虚构的例子。"
+
 func Eligible(message string) bool {
 	message = strings.TrimSpace(message)
 	return message != "" && utf8.RuneCountInString(message) <= 2000 && !needsTools.MatchString(message)

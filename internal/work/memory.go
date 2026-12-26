@@ -152,6 +152,9 @@ func (m *Manager) prepareMemory(ctx context.Context, t store.Task, turn *node.Tu
 	if handled && (main || t.Team == nil) {
 		describeMemoryTurn(turn, receipt)
 	}
+	if t.ParentID == "" && memory.SkipContext(text) {
+		return
+	}
 	plan := memory.PlanFor(text, ws, !main)
 	if len(plan.Projects) == 0 {
 		return
@@ -163,19 +166,28 @@ func (m *Manager) prepareMemory(ctx context.Context, t store.Task, turn *node.Tu
 	if turn.Chat != nil {
 		budget = 2200
 	}
-	selected, err := m.store.MemoryContext(ctx, text, plan, budget)
+	var selected memory.Context
+	var err error
+	if main && !handled && t.Team.Priorities.Active == nil && len(t.Team.InFlightInbox) == 1 && !t.Team.Goal.Open() && memory.IsPersonalReview(text) {
+		selected, err = m.store.PersonalReview(ctx, time.Now(), budget)
+	} else {
+		selected, err = m.store.MemoryContext(ctx, text, plan, budget)
+	}
 	if err != nil {
 		slog.Warn("memory selection failed", "err", err)
 		return
 	}
-	if selected.Text == "" {
+	format := selected.ResponseInstructions()
+	if selected.Text == "" && format == "" {
 		return
 	}
-	format := selected.ResponseInstructions()
 	turn.Prompt = selected.Text + "\n" + format + turn.Prompt
 	if turn.Chat != nil {
 		turn.Chat.Instructions += format
 		turn.Chat.Prompt = selected.Text + "\n" + turn.Chat.Prompt
+	}
+	if len(selected.Included) == 0 {
+		return
 	}
 	// These IDs describe prepared input, never an assertion of model usage.
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "memory_context", map[string]any{"included": selected.Included}, time.Now())

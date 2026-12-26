@@ -7,6 +7,7 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/pkg/agent"
+	"github.com/yintamaa/life-agent/pkg/dialog"
 )
 
 type chatRuntime struct{ *codexMain }
@@ -54,6 +55,22 @@ func TestChatCannotActAndNativeContinuation(t *testing.T) {
 	p := rt.specs[0].Prompt
 	if !strings.Contains(p, "晚霞") || strings.Contains(p, "never") || strings.Count(p, "读取文件") != 1 || !strings.Contains(p, "## 怎么操作") {
 		t.Fatal("bad bridge")
+	}
+}
+
+func TestChatAnswerGuidanceIsSharedWithNativeTurns(t *testing.T) {
+	m, _, _ := assistantRig(t, func(agent.Spec) string { return "" })
+	for _, runtime := range []string{"codex", "claude-code", "agy", "t3", "traecli"} {
+		const q = "怎么报进度？"
+		main := store.Task{Runtime: runtime, Team: &store.Team{Role: store.TeamMain, InFlightInbox: []string{q}}}
+		turn := taskTurn(main, q, false)
+		m.prepareAssistant(t.Context(), main, &turn)
+		if !strings.Contains(turn.Prompt, dialog.AnswerGuidance) || !strings.Contains(turn.Prompt, q) {
+			t.Error("missing native reply guidance", runtime)
+		}
+		if runtime == "codex" && (turn.Chat == nil || !strings.Contains(turn.Chat.Instructions, dialog.AnswerGuidance)) {
+			t.Error("missing chat guidance")
+		}
 	}
 }
 

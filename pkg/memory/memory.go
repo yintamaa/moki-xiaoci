@@ -166,6 +166,7 @@ type Context struct {
 	Text     string
 	Included []Reference
 	styles   []Style
+	review   string
 }
 
 func (query Query) permits(hit Hit) bool {

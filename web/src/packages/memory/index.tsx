@@ -8,12 +8,12 @@ export type Receipt = {
 };
 export type Reference = {
   id: string; updated: number; title?: string; project?: string; linked?: boolean;
-  reason?: "match" | "project" | "default" | "product" | "delivery";
+  reason?: "match" | "project" | "default" | "product" | "delivery" | "review";
 };
 export type Activity = { updated: number; task: string; at: number; count: number; reply?: number; reason?: Reference["reason"] };
 
 function reasonLabel(reason: Reference["reason"]) {
-  const reasons = { project: tr("当前项目"), match: tr("内容相关"), product: tr("产品体验"), delivery: tr("交付进展"), default: tr("常用背景") };
+  const reasons = { project: tr("当前项目"), match: tr("内容相关"), product: tr("产品体验"), delivery: tr("交付进展"), default: tr("常用背景"), review: tr("回顾偏好") };
   return reason && Object.prototype.hasOwnProperty.call(reasons, reason) ? reasons[reason] : "";
 }
 
@@ -27,6 +27,18 @@ export function PreferenceLink({ count, href }: { count?: number; href: string }
   return <a className="memory-personal" href={href} aria-label={tr("我的偏好，共 {0} 条", count)}>
     <span>{tr("我的偏好")}</span><b>{count}</b>
   </a>;
+}
+
+export function preferenceTitle(body: string) {
+  const chars = Array.from(body.trim());
+  return chars.length <= 36 ? body.trim() : chars.slice(0, 35).join("").trimEnd() + "…";
+}
+
+// The task and automatic flag are set by the Hub, never a user-editable citation.
+export function preferenceOrigin(item: { task?: string; automatic?: boolean; source: string }) {
+  if (!item.automatic) return tr("手动整理");
+  if (item.task && item.source === "三个话题的相同偏好 · " + item.task) return tr("从 3 个话题学到");
+  return tr("你明确提出");
 }
 
 export function MemoryActivity({ usage, updated, href, stamp }: {
@@ -129,25 +141,26 @@ export function MemoryReceipt({ receipt, changed, undo, href }: {
 
 export function MemoryContext({ items, href }: { items?: Reference[]; href?: string }) {
   if (!items?.length) return null;
+  const review = items.every(item => item.reason === "review");
   return <details className="memory-context">
-    <summary>{tr("本轮附带 {0} 条记忆", items.length)}</summary>
+    <summary>{review ? tr("回顾了 {0} 条个人偏好", items.length) : tr("本轮附带 {0} 条记忆", items.length)}</summary>
     <ul>{items.map(item => <li key={item.id}>
       {item.project && <b>#{item.project} · </b>}
       {!item.title ? tr("原版本已变更或移除") : <>
         {href && !item.linked ? <a href={memoryHref(href, item)}>{item.title}</a> : item.title}
-        {!item.project && reasonLabel(item.reason) && <span> · {reasonLabel(item.reason)}</span>}
+        {!review && !item.project && reasonLabel(item.reason) && <span> · {reasonLabel(item.reason)}</span>}
       </>}
     </li>)}</ul>
-    <small>{tr("列出加入本轮输入的内容。模型可能只采用其中一部分。")}</small>
+    <small>{review ? tr("回顾偏好不计入 7 天内的附带次数。") : tr("列出加入本轮输入的内容。模型可能只采用其中一部分。")}</small>
   </details>;
 }
 
-export function LearningSwitch({ enabled, busy, change }: {enabled: boolean; busy: boolean; change: (on: boolean) => void}) {
+export function LearningSwitch({ enabled, busy, compact, change }: { enabled: boolean; busy: boolean; compact?: boolean; change: (on: boolean) => void }) {
+  const hint = enabled ? tr("明确的偏好会直接记住。7 天内在 3 个不同话题重复的答复习惯也会生效。小刺和各个工作区分开记。") :
+    tr("已暂停学习和复盘。原有记忆仍可引用，恢复后跳过暂停期间的消息。");
   return <div className="memory-mode">
-    <div><strong>{tr("自动记忆")}</strong>
-      <p>{enabled ? tr("明确的偏好会直接记住。7 天内在 3 个不同话题重复的答复习惯也会生效。小刺和各个工作区分开记。") :
-        tr("已暂停学习和复盘。原有记忆仍可引用，恢复后跳过暂停期间的消息。")}</p>
-    </div>
+    {compact && enabled ? <details><summary><strong>{tr("自动记忆")}</strong></summary><p>{hint}</p></details> :
+      <div><strong>{tr("自动记忆")}</strong><p>{hint}</p></div>}
     <button className="btn btn-ghost btn-sm" type="button" role="switch" aria-label={tr("自动记忆")}
       aria-checked={enabled} disabled={busy} onClick={() => change(!enabled)}>
       <span aria-hidden="true"/>{enabled ? tr("已开启") : tr("已暂停")}

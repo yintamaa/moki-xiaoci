@@ -133,3 +133,19 @@ test("a preference links to its exact revision without putting personal text in 
     assert.doesNotMatch(chat, /event=|constructor|产品体验/);
   }
 });
+test("personal origin is derived from the Hub record, not editable notes", async t => {
+  const { preferenceOrigin, preferenceTitle, MemoryContext, LearningSwitch } = await load(t, "memory");
+  const saved = { source: "三个话题的相同偏好 · alpha", task: "alpha" };
+  assert.equal(preferenceOrigin(saved), "手动整理");
+  assert.equal(preferenceOrigin({ ...saved, automatic: true }), "从 3 个话题学到");
+  assert.equal(preferenceOrigin({ ...saved, automatic: true, source: "自动记忆 · alpha" }), "你明确提出");
+  assert.equal(preferenceTitle("  先说结论 \n"), "先说结论");
+  assert.equal(preferenceTitle("🌱".repeat(38)), "🌱".repeat(35) + "…");
+  const html = renderToStaticMarkup(createElement(MemoryContext, { items: [
+    { reason: "review", title: "先说结论", id: "t", updated: 1 }
+  ] }));
+  assert.match(html, /回顾了 1 条个人偏好.*不计入/);
+  assert.doesNotMatch(html, /本轮附带/);
+  assert.match(renderToStaticMarkup(createElement(LearningSwitch, { enabled: true, compact: true })), /<details>.*自动记忆/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(LearningSwitch, { enabled: false, compact: true })), /<details>/);
+});

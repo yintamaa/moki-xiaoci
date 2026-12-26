@@ -455,3 +455,46 @@ func TestMemoryDialogueKeepsMixedRequests(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPersonalReviewOnlyDirectAssistantCanSeePrivateEvidence(t *testing.T) {
+	ctx := t.Context()
+	m, db, _ := assistantRig(t, func(agent.Spec) string { return "ok" })
+	setup := func(message string) store.Task {
+		return store.Task{ID: "probe", Team: &store.Team{Role: store.TeamMain, InFlightInbox: []string{message}}}
+	}
+	const q = "PA 进化了吗？"
+	first := node.TurnReq{Chat: &agent.Chat{}}
+	m.prepareMemory(ctx, setup(q), &first, q, nil)
+	if !strings.Contains(first.Chat.Instructions, "个人偏好共 0 条") {
+		t.Fatal(first)
+	}
+	_, err := db.SaveKnowledge(ctx, store.Knowledge{Title: "private title", Body: "个人偏好正文", Kind: "偏好", State: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := node.TurnReq{Chat: &agent.Chat{}}
+	m.prepareMemory(ctx, setup(q), &info, q, nil)
+	if !strings.Contains(info.Chat.Instructions, "手动录入或整理，附带 0 次") || !strings.Contains(info.Prompt, "个人偏好共 1 条") ||
+		strings.Contains(info.Chat.Instructions, "个人偏好正文") || !strings.Contains(info.Chat.Prompt, "个人偏好正文") {
+		t.Fatal(info)
+	}
+	var other node.TurnReq
+	m.prepareMemory(ctx, store.Task{ID: "worker", Node: "mac", Workspace: "repo"}, &other, q, nil)
+	if strings.Contains(other.Prompt, "个人偏好") {
+		t.Fatal(other)
+	}
+	const optOut = "这次不要使用我的偏好。进度呢？"
+	var skipped node.TurnReq
+	m.prepareMemory(ctx, setup(optOut), &skipped, optOut, nil)
+	if skipped.Prompt != "" {
+		t.Fatal("ignored a one-turn opt out", skipped)
+	}
+	entries, err := db.Knowledge(ctx, "active", "")
+	if err != nil || len(entries) != 1 {
+		t.Fatal(entries, err)
+	}
+	usage, err := db.RecentMemory(ctx, entries, time.Now().Add(time.Second))
+	if err != nil || len(usage) != 0 {
+		t.Fatal("self-reference artificially increased usage", usage, err)
+	}
+}

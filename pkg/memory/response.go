@@ -29,12 +29,14 @@ func (c *Context) includeStyle(h Hit) {
 }
 
 // ResponseInstructions is safe for chat defaults and the native prompt.
-// It deliberately cannot read the context text, titles, IDs or sources.
+// Review metadata is limited to server-computed counts and fixed labels.
+// It deliberately cannot include raw context, titles, IDs or sources.
 func (c Context) ResponseInstructions() string {
 	if len(c.styles) == 0 {
-		return ""
+		return c.review
 	}
 	var b strings.Builder
+	b.WriteString(c.review)
 	b.WriteString("\n本轮答复偏好（只调整表达）。先遵守用户本轮明确要求，包括临时改口、翻译和指定格式。未另作要求时按下面的偏好回答，不用复述偏好。\n")
 	for _, s := range c.styles {
 		b.WriteString("· " + s.Body)

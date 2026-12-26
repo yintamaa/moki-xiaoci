@@ -136,3 +136,18 @@
   .desk-bar:lang(en) strong { font-size:14px; }
   .desk-bar:lang(en) .desk-actions { gap:4px; }
 }
+
+/* The personal list has just one action, so keep it beside the title. */
+.app:not(.has-panel) .memory-page .preference-head .page-title-row:has(> .desk-actions) {
+  display:flex; align-items:center; gap:8px; flex-wrap:nowrap;
+}
+.app .memory-page .preference-head .page-title-row > .btn {
+  min-height:44px; justify-content:center; flex:none;
+}
+.app .memory-page .preference-head .page-title-row > h1 {
+  min-width:0; flex:1 1 auto; overflow-wrap:anywhere;
+}
+@container (max-width:360px) {
+  .app .memory-page .preference-head .page-title-row > .btn { min-width:44px; }
+  .app .memory-page .preference-head:lang(en) .page-title-row > .btn span { display:none; }
+}

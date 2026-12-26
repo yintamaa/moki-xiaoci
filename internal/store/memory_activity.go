@@ -65,7 +65,7 @@ func (s *Store) RecentMemory(ctx context.Context, items []Knowledge, now time.Ti
 		}
 		seen := make(map[string]bool)
 		for _, ref := range event.Included {
-			if ref.Updated == 0 || versions[ref.ID] != ref.Updated || seen[ref.ID] {
+			if ref.Reason == "review" || ref.Updated == 0 || versions[ref.ID] != ref.Updated || seen[ref.ID] {
 				continue
 			}
 			seen[ref.ID] = true
@@ -81,4 +81,30 @@ func (s *Store) RecentMemory(ctx context.Context, items []Knowledge, now time.Ti
 		}
 	}
 	return activity, rows.Err()
+}
+
+// PersonalReview prepares a compact, read-only answer to a question about
+// the user's own habits. Only this path consults recent receipts at turn time.
+func (s *Store) PersonalReview(ctx context.Context, now time.Time, budget int) (memory.Context, error) {
+	items, err := s.ListKnowledge(ctx, KnowledgeFilter{State: "active", PersonalPreferences: true})
+	if err != nil {
+		return memory.Context{}, err
+	}
+	total := len(items)
+	if total == knowledgePageSize {
+		total, err = s.PersonalPreferenceCount(ctx)
+		if err != nil {
+			return memory.Context{}, err
+		}
+	}
+	stats, err := s.RecentMemory(ctx, items, now)
+	if err != nil {
+		return memory.Context{}, err
+	}
+	evidence := make([]memory.ReviewItem, 0, len(items))
+	for _, item := range items {
+		stat := stats[item.ID]
+		evidence = append(evidence, memory.ReviewItem{Knowledge: item, Delivered: stat.Count, HasAnswer: stat.Reply > 0})
+	}
+	return memory.PersonalReview(evidence, total, budget), nil
 }

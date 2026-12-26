@@ -1,6 +1,7 @@
 package store
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -97,5 +98,50 @@ INSERT INTO knowledge SELECT 'p'||n,'语言','中文','偏好','workspace','','a
 		if err != nil || len(items) != 1 || items[0].ID != entry.ID {
 			t.Fatal(err, len(items))
 		}
+	}
+}
+
+func TestPersonalReviewKeepsEvidenceSeparateFromItsOwnQuestions(t *testing.T) {
+	ctx, s := t.Context(), newStore(t)
+	entry, err := s.SaveKnowledge(ctx, Knowledge{Title: "这是整理", Body: "交付时先说进度", Kind: "偏好", State: "active", Source: "三个话题的相同偏好 · other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, topic := range []string{"one", "two", "three"} {
+		if _, err := s.ObserveStyle(ctx, topic, "用英文回答"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.SaveKnowledge(ctx, Knowledge{Title: "不要混入", Body: "项目条目", Kind: "偏好", Project: "other", State: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	add := func(kind string, data any) {
+		t.Helper()
+		if _, err := s.AppendTaskEvent(ctx, "chat", kind, data, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("memory_context", map[string]any{"included": []memory.Reference{{ID: entry.ID, Updated: entry.Updated}}})
+	add("result", map[string]string{"text": "私人答复根本不需要复制"})
+	for range 2 {
+		got, err := s.PersonalReview(ctx, now, 2200)
+		if err != nil || len(got.Included) != 2 || strings.Contains(got.Text, "不要混入") || strings.Contains(got.Text, "私人答复") {
+			t.Fatal(err, got)
+		}
+		note := got.ResponseInstructions()
+		if !strings.Contains(note, "手动录入或整理，附带 1 次，有可核对的原答复") || !strings.Contains(note, "由三个话题归纳，附带 0 次") {
+			t.Fatal(note)
+		}
+		add("memory_context", map[string]any{"included": got.Included})
+		add("result", map[string]string{"text": "偏好回顾"})
+	}
+	entry.Body = "改口后的偏好"
+	if _, err = s.SaveKnowledge(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.PersonalReview(ctx, now.Add(time.Second), 2200)
+	if err != nil || strings.Contains(after.ResponseInstructions(), "附带 1 次") {
+		t.Fatal(err, after)
 	}
 }

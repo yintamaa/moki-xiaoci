@@ -108,6 +108,8 @@ func (s *Store) Knowledge(ctx context.Context, state, q string) ([]Knowledge, er
 	return s.ListKnowledge(ctx, KnowledgeFilter{State: state, Query: q})
 }
 
+const knowledgePageSize = 150
+
 type KnowledgeFilter struct {
 	State, Query, ID    string
 	PersonalPreferences bool
@@ -141,7 +143,7 @@ func (s *Store) ListKnowledge(ctx context.Context, filter KnowledgeFilter) ([]Kn
 		query += " AND instr(lower(title||body||project),lower(?))>0"
 		args = append(args, q)
 	}
-	rows, err := s.db.QueryContext(ctx, query+" ORDER BY updated DESC,id LIMIT 150", args...)
+	rows, err := s.db.QueryContext(ctx, query+" ORDER BY updated DESC,id LIMIT ?", append(args, knowledgePageSize)...)
 	if err != nil {
 		return nil, err
 	}
