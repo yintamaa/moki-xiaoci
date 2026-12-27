@@ -167,14 +167,22 @@ with tempfile.TemporaryDirectory(prefix="Moki 工作台 # ") as temp:
                     assert relay == "unconfigured"
                     with http.open(f"http://127.0.0.1:{port}/api/device/info", timeout=2) as info:
                         device = json.load(info)
-                        assert device["pairing"] and device["workspace"] == state["Name"] != ""
+                        # The system name in pairing details may contain a
+                        # personal prefix. Compare the two user-facing labels.
+                        assert device["pairing"] and device["workspace"] and state["Name"]
+                        with http.open(f"http://127.0.0.1:{port}/api/desktop-workspace", timeout=2) as desktop:
+                            current = json.load(desktop)
+                            assert current["state"] == "local" and not current.get("scope")
+                            assert current["localName"] == current["name"] == device["workspace"]
+                            assert current["localHref"] == "/?local=1" and not current.get("hostsDesktops")
                         checks = device["checks"]
                         assert [c["Kind"] for c in checks] == ["lan", "tailscale", "relay"]
                         assert all(set(c) <= {"Kind", "State", "LatencyMS", "CheckedAt"} for c in checks)
                     with http.open(f"http://127.0.0.1:{port}/pairing", timeout=2) as page:
                         panel_html = page.read().decode()
                         assert "本机接入状态" in panel_html and "仅用于电脑节点" not in panel_html
-                        assert "本机接任务" in panel_html and "切回本机" in panel_html
+                        assert "加入工作台" in panel_html and "允许访问工作台" in panel_html
+                        assert "只接任务" in panel_html and "切回本机" in panel_html
                         assert '<details id="addSource">' in panel_html and '<details id="sourceInfo">' in panel_html
                 else:
                     assert state["Active"] == "local" and state["Status"] == "已连接"
