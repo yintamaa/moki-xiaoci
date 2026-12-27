@@ -213,7 +213,7 @@ func (s *Store) MemoryContext(ctx context.Context, text string, plan memory.Quer
 	(h.rid IS NOT NULL OR ` + strings.Join(short, " OR ") + `) AS matched
 	FROM knowledge k LEFT JOIN hits h ON h.rid=k.rowid LEFT JOIN memory_rules r ON r.item=k.id
 	WHERE ` + filter + `)
-	SELECT id,updated,title,body,kind,project,passage,state,binding,slot,automatic,exact OR matched,sequence,
+	SELECT id,updated,title,body,kind,project,passage,state,binding,slot,automatic,exact,matched,sequence,
 	CASE WHEN state='linked' THEN coalesce((SELECT s.link||' '||l.file FROM library_refs l JOIN library_sources s ON s.id=l.origin WHERE l.item=c.id ORDER BY l.origin LIMIT 1),'') ELSE source END
 	FROM candidates c WHERE exact OR matched OR (state='active' AND (kind IN ('偏好','目标') OR project<>''))
 	ORDER BY exact DESC,matched DESC,rank IS NOT NULL DESC,project<>'' DESC,rank,state='active' DESC,
@@ -230,9 +230,11 @@ func (s *Store) MemoryContext(ctx context.Context, text string, plan memory.Quer
 	var hits []memory.Hit
 	for rows.Next() {
 		var h memory.Hit
-		if err = rows.Scan(&h.ID, &h.Updated, &h.Title, &h.Body, &h.Kind, &h.Project, &h.Passage, &h.State, &h.Binding, &h.Slot, &h.Automatic, &h.Relevant, &h.Sequence, &h.Source); err != nil {
+		var exact, partial bool
+		if err = rows.Scan(&h.ID, &h.Updated, &h.Title, &h.Body, &h.Kind, &h.Project, &h.Passage, &h.State, &h.Binding, &h.Slot, &h.Automatic, &exact, &partial, &h.Sequence, &h.Source); err != nil {
 			return empty, err
 		}
+		h.Relevant = plan.Match(h, exact, partial)
 		h.InPrompt = h.Automatic && h.Body == strings.TrimSpace(text)
 		hits = append(hits, h)
 	}

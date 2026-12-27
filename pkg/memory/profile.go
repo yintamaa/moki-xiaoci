@@ -13,7 +13,11 @@ var (
 	aboutMe         = regexp.MustCompile(`(?i)(?:你|小刺|\bpa\b|^最近)\s*(?:觉得|认为|自己|现在|最近|目前|这几天|还|更|真的|比以前|比之前|变得|又|到底|有){0,5}(?:对我.{0,6}了解|了解我(?:什么|多少|哪些|吗|了没)|懂我(?:了|吗|么|没|多少)|对我的(?:认识|了解)有(?:哪些|什么)变化|进化了?(?:没|吗|如何|到哪|多少))|what (?:have you (?:learned|learnt)|do you (?:know|remember)) about me\b`)
 	myHabits        = regexp.MustCompile(`(?i)(?:记住|记得|学到|发现|总结|归纳|了解|掌握|回顾|列出|说说|盘点|讲讲)[^，,。！？?\n]{0,9}我(?:的|哪些|什么|最近|多少|个人|平时|工作|答复|回复){0,4}(?:偏好|习惯|喜好)|我(?:的|有)(?:哪些|什么|多少)(?:个人)?(?:偏好|习惯|喜好)|(?:what are|summarize) my preferences\b`)
 	profileIndirect = regexp.MustCompile(`(?i)示例|例如|比如|例句|转述|翻译|[他她][说问]|别人|对方|原文|引用|假设|如果|台词|转发|代发|发给|发送|发布|代写|替我写|代码|产品方案|写一(?:篇|份|封)|\b(example|translate|quote|publish|send|suppose|pretend)\b`)
-	skipContext     = regexp.MustCompile(`(?i)(?:不(?:要|用|必|需|许)|别|请勿|无需|禁止)(?:再|去|主动|自动)?(?:查|读取|用|参考|引入|带上|带入|使用|依赖|应用|沿用|考虑|查看|套用|看|搜)(?:我的|任何|已有|以前的|之前的|以往的|过去的|之前|个人|长期|已保存的){0,3}(?:偏好|记忆|喜好|习惯)|\b(?:ignore|do not use|don't use) (?:my |any |saved )*(?:preferences|memories|memory)\b`)
+	// 不用 can itself mean “do not use”. Do not require another verb as
+	// in 不用参考, or match the positive question 能不能用我的偏好.
+	skipContext = regexp.MustCompile(`(?i)(?:(?:不(?:要|用|必|需|许|想)?|别|请勿|无需|禁止)(?:再|去|主动|自动)?(?:查|读取|用|参考|引入|带上|带入|带|使用|依赖|应用|沿用|考虑|查看|套用|看|搜|按照?|根据)|忽略|跳过|抛开|撇开)\s*` +
+		`(?:我的|任何|已有|以前的|之前的|以往的|过去的|之前|个人|我?平时的|我?平常的|长期|已保存的|保存的|默认|旧|自动){0,3}(?:偏好|记忆|喜好|习惯)|` +
+		`\b(?:ignore|skip|without|(?:do not|don't|don’t) (?:use|apply|recall)) (?:my |any |saved |personal )*(?:preferences?|memories|memory|habits?)\b`)
 )
 
 // Requests a one-turn hold on memory retrieval. Never delete anything

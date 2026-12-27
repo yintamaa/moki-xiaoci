@@ -27,9 +27,18 @@ func TestPersonalReviewOnlyDirectQuestions(t *testing.T) {
 			t.Error("unexpected review", q)
 		}
 	}
-	for _, q := range []string{"这次不要参考我的偏好", "别用以前的记忆", "请勿带上我的任何个人偏好", "don't use my preferences"} {
+	for _, q := range []string{
+		"这次不要参考我的偏好", "别用以前的记忆", "请勿带上我的任何个人偏好", "don't use my preferences",
+		"改好没？这次不用我的偏好，直接给结论。", "不用参考旧习惯", "先不带任何记忆",
+		"抛开我的喜好，你觉得呢？", "这次别按我平时的习惯", "忽略已保存的个人偏好", "answer without my saved preferences",
+	} {
 		if !SkipContext(q) || IsPersonalReview(q) {
 			t.Error("did not skip", q)
+		}
+	}
+	for _, q := range []string{"能不能用我的偏好？", "我不想用手机，换个说法", "不要忘记我的偏好", "use my preferences"} {
+		if SkipContext(q) {
+			t.Error("unexpected opt-out", q)
 		}
 	}
 }

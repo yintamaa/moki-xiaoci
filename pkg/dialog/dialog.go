@@ -13,7 +13,7 @@ var needsTools = regexp.MustCompile("(?i)(https?://|查一下|查查|查阅|查�
 
 // AnswerGuidance is the same for chat and native replies. Missing evidence
 // cannot be filled in just to match the user's preferred report format.
-const AnswerGuidance = "按本轮要求和适用的答复偏好直接回答。事实以已有依据为限。用户只是请你把给定事实整理成进展时，只依据材料写一份短正文，不另查、不调用工具或派活，首句默认交代结果和实测范围。不加引导语，不重复，不反问要不要派活。测过不代表通过，没提供测试结果就说结果未知。未测的部分只说未验证。没有依据的入口、数据和时间说明缺口或省略。除非用户明确要模板或举例，汇报中不写占位符、待填字段或虚构的例子。"
+const AnswerGuidance = "按本轮要求和适用的答复偏好直接回答。事实以已有依据为限。用户要求仅据给定情况判断是否完成或整理进展时，只依据材料写一份短正文，不另查、不调用工具或派活，首句默认交代结果和实测范围。不加引导语，不重复，不反问要不要派活。看到入口只能说可见，不能推断功能可用。打开页面不等于完成操作，测过不代表通过。未给结果就说结果未知，未测只说未验证。证据不足时说不能确认，别断言已经或尚未做完。没有依据的入口、数据和时间说明缺口或省略。除非用户明确要模板或举例，汇报中不写占位符、待填字段或虚构的例子。"
 
 func Eligible(message string) bool {
 	message = strings.TrimSpace(message)

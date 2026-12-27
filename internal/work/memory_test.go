@@ -483,11 +483,12 @@ func TestPersonalReviewOnlyDirectAssistantCanSeePrivateEvidence(t *testing.T) {
 	if strings.Contains(other.Prompt, "个人偏好") {
 		t.Fatal(other)
 	}
-	const optOut = "这次不要使用我的偏好。进度呢？"
-	var skipped node.TurnReq
-	m.prepareMemory(ctx, setup(optOut), &skipped, optOut, nil)
-	if skipped.Prompt != "" {
-		t.Fatal("ignored a one-turn opt out", skipped)
+	for _, optOut := range []string{"这次不要使用我的偏好。进度呢？", "改好没？这次不用我的偏好。", "本轮忽略我的偏好。"} {
+		skipped := node.TurnReq{Chat: &agent.Chat{}}
+		m.prepareMemory(ctx, setup(optOut), &skipped, optOut, nil)
+		if skipped.Prompt != "" || skipped.Chat.Prompt != "" || skipped.Chat.Instructions != "" {
+			t.Fatal("ignored a one-turn opt out", skipped)
+		}
 	}
 	entries, err := db.Knowledge(ctx, "active", "")
 	if err != nil || len(entries) != 1 {

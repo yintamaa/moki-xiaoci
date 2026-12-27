@@ -39,6 +39,23 @@ func TestMemoryFilterSceneKeepsScopeAndDefaults(t *testing.T) {
 	}
 }
 
+func TestMemoryBriefFollowUpsAndEverydayQuestions(t *testing.T) {
+	for input, want := range map[string]focus{
+		"改好没？": delivery, "到哪儿了啊": delivery, "能试了不？": delivery,
+		"哪一端还没测？": delivery, "这次热更新了么？": delivery, "这回真跑过吗？": delivery,
+		"我不想每次都关一遍这个提示": product, "这个文案像写给开发者的": product,
+		"设备名称把旁边的开关挡住了。": product, "点了没反应": product,
+		"你记得我哪些偏好？": allFocus, "工作台新版能用了吗？": allFocus,
+		"我喜欢用手机读书，怎么护眼？": 0, "为什么会忘记？": 0, "鱼的记忆有多久？": 0, "好": 0,
+		"如何测试水的硬度？": 0, "这本书有几个版本？": 0, "这家的菜单有什么？": 0,
+		"这词能用在诗里吗？": 0, "The delivery driver is late.": 0,
+	} {
+		if got := questionFocus(input); got != want {
+			t.Errorf("%q got %v want %v", input, got, want)
+		}
+	}
+}
+
 func TestMemoryLegacyNaturalChoiceOnlyUsesNewValue(t *testing.T) {
 	old := Hit{Knowledge: Knowledge{ID: "old", Title: "以后工作台只显示短名称", Body: "以后工作台只显示短名称", Kind: "偏好", State: "active", Updated: 1}, Slot: "exact/工作台只显示短名称", Relevant: true}
 	newer := Hit{Knowledge: Knowledge{ID: "new", Title: "工作台以后只显示全名", Body: "工作台以后只显示全名", Kind: "偏好", State: "active", Updated: 2}, Slot: "工作台/display"}

@@ -485,6 +485,20 @@ func (n *Node) RunTurn(ctx context.Context, req TurnReq) error {
 	return n.runTurn(ctx, req, nil)
 }
 
+// A resident started before the upgrade can drop new frame fields. Keep
+// slow-turn diagnostics at the worker without prompt or task identifiers.
+func logSlowChat(logger *slog.Logger, ms *agent.ChatTiming) {
+	if ms == nil || ms.Completed < 30_000 {
+		return
+	}
+	var first any
+	if ms.FirstDelta != nil {
+		first = *ms.FirstDelta
+	}
+	logger.Info("slow isolated chat", "initialized_ms", ms.Initialized, "thread_ms", ms.Thread,
+		"turn_ms", ms.Turn, "first_delta_ms", first, "completed_ms", ms.Completed)
+}
+
 func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) error {
 	if !taskIDRe.MatchString(req.TaskID) {
 		return fmt.Errorf("bad task id %q", req.TaskID)
@@ -644,6 +658,7 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 			if _, stopping := context.Cause(runCtx).(*restartStop); stopping && ev.IsError {
 				return
 			}
+			logSlowChat(slog.Default(), ev.ChatTiming)
 			completed.Store(true)
 		}
 		if ev.Type == agent.EvResult || ev.Type == agent.EvUsage {

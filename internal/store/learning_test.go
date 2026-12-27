@@ -178,6 +178,34 @@ func TestMemoryRankingAndScopes(t *testing.T) {
 	}
 }
 
+func TestMemoryPartialMatchKeepsTheRightScene(t *testing.T) {
+	ctx, s := t.Context(), newStore(t)
+	put := func(kind, title, body string) string {
+		t.Helper()
+		k, err := s.SaveKnowledge(ctx, Knowledge{Kind: kind, State: "active", Title: title, Body: body})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k.ID
+	}
+	ship := put("偏好", "交付时先说能不能用", "汇报时提供实测入口")
+	ui := put("偏好", "产品体验重视直接操作", "做产品时减少来回选择")
+	book := put("知识", "金鱼的记忆", "鱼类也会学习")
+	check := func(q, id string) {
+		t.Helper()
+		c, err := s.MemoryContext(ctx, q, memory.Plan(q), 3600)
+		if err != nil || id == "" && len(c.Included) != 0 || id != "" && (len(c.Included) != 1 || c.Included[0].ID != id) {
+			t.Errorf("%s got %v %v want %s", q, c.Included, err, id)
+		}
+	}
+	check("现在可以直接试了吗？", ship) // “直接” also matches an unrelated title.
+	check("这句文案谁看得懂？", ui)
+	check("鱼的记忆有多久？", book) // partial recall of ordinary knowledge still works.
+	check("这词能用在诗里吗？", "")
+	custom := put("偏好", "星光笔记", "交付时介绍版本")
+	check("讲讲星光笔记。", custom) // full title overrides the scene.
+}
+
 func TestMemoryManualDefaultsAreSelectedWithoutChangingRecords(t *testing.T) {
 	ctx, s := t.Context(), newStore(t)
 	save := func(k Knowledge) Knowledge {

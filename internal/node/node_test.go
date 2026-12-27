@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,6 +15,26 @@ import (
 
 	"github.com/yintamaa/life-agent/pkg/agent"
 )
+
+func TestSlowChatLogsElapsedValuesOnly(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	logSlowChat(logger, nil)
+	logSlowChat(logger, &agent.ChatTiming{Completed: 29_999})
+	if buf.Len() != 0 {
+		t.Fatal(buf.String())
+	}
+	first := int64(28715)
+	logSlowChat(logger, &agent.ChatTiming{FirstDelta: &first, Completed: 30_000})
+	if !strings.Contains(buf.String(), "first_delta_ms=28715 completed_ms=30000") {
+		t.Fatal(buf.String())
+	}
+	buf.Reset()
+	logSlowChat(slog.New(slog.NewJSONHandler(&buf, nil)), &agent.ChatTiming{Completed: 32_000})
+	if !strings.Contains(buf.String(), `"first_delta_ms":null`) {
+		t.Fatal(buf.String())
+	}
+}
 
 func decisionOf(t *testing.T, out []byte) (string, string) {
 	t.Helper()
