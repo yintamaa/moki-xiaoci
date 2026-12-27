@@ -6,7 +6,7 @@
 
 - **给哪台电脑派任务**在「新建会话 → 选择工作区」决定。已连接的本机和配对节点共用一个入口。没有项目的电脑也出现在名单中。工作台转发操作，节点核对可用目录、项目和工具，选择不会改变连接。旧版「接单来源」只影响本机连接哪个工作台。见 [TASK-182](../../tasks/context/TASK-182.md) 和[工作区范围](session-workspace.md#已接入的选择和授权)。
 - Web 的 [WorkspaceSwitch](../../web/src/packages/workspaces/index.tsx) 依赖 React、图标和现有语言包。宿主提供 `<Workspace.Provider value={{ name, native, scope }}>`，侧栏用 `<WorkspaceSwitch place="rail" />`，窄屏在今天页使用 `today`。名字由本机或配对手机从 `GET /api/device/info` 获取，普通远程网页显示当前站点。浏览器只在本站保存名称和网址，打开新标签页，登录和数据由目标工作台管理。手机直连端口、邀请和带凭据的网址无法添加。旧 App 不显示新链接。
-- Android 0.6.8 和 iOS 0.4.6 用原生选择器。两端 [Android HubBook](../../android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/HubBook.kt) 和 [iOS HubBook](../../ios/Sources/LifeCore/HubBook.swift) 按已核实的公钥标识和授权区分连接。宿主读旧记录，单独验证目标，再调用 `select` 一起保存当前和其他配对。原生存储沿用私有偏好或仅本机的钥匙串。页面只请求打开选择器，不能取回列表或跨工作台授权。按工作台隔离存储，授权更新时轮换草稿标记。Android 切回时复用队列，旧通知操作失效。移除本地配对不撤销电脑授权。
+- 从 Android 0.6.8 和 iOS 0.4.6 起使用原生选择器。两端 [Android HubBook](../../android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/HubBook.kt) 和 [iOS HubBook](../../ios/Sources/LifeCore/HubBook.swift) 按已核实的公钥标识和授权区分连接。宿主读旧记录，单独验证目标，再调用 `select` 一起保存当前和其他配对。原生存储沿用私有偏好或仅本机的钥匙串。页面只请求打开选择器，不能取回列表或跨工作台授权。按工作台隔离存储，授权更新时轮换草稿标记。Android 切回时复用队列，旧通知操作失效。移除本地配对不撤销电脑授权。
 
 - 工作台短名按本机备注、主动设置的公开名、[WorkspaceLabel(host)](../../pkg/pairing/workspace.go) 的顺序取值。短名只处理系统提供的名称，机型后缀保留重名序号。配对面板的系统信息和 Node 注册名保持原样。不能按显示名匹配身份、目录、授权或选择执行器。
 - 本机直连浏览器从设备信息得到独立的 `workspaceScope`，用它区分同源不同 Hub 的备注。代理访问、配对手机和旧版 Hub 不提供此字段。Web 的其他工作台快捷方式仍只按网址识别。Android 0.6.9 与 iOS 0.4.7 复用原生的 `local-hub-notes`。宿主核对顶层页面来源，仅传当前配对的单行备注，刷新或变更通过 `lifeagent:workspace-note` 通知页面重新读取。备注不进入请求、配对广播或模型上下文。用 `web/tests/workspaceSwitch.test.mjs` 测存储隔离，手机联调用切换、草稿和清除回归。

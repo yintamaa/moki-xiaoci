@@ -177,6 +177,7 @@ export interface TaskEventPayload {
   memory?: import("./packages/memory").Receipt;
   memory_changed?: boolean;
   included?: import("./packages/memory").Reference[];
+  interests?: number;
   usage?: import("./packages/usage").Tokens;
   cost_reported?: boolean;
   goal?: AssistantGoal;

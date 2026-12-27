@@ -168,16 +168,29 @@ func (m *Manager) prepareMemory(ctx context.Context, t store.Task, turn *node.Tu
 	}
 	var selected memory.Context
 	var err error
-	if main && !handled && t.Team.Priorities.Active == nil && len(t.Team.InFlightInbox) == 1 && !t.Team.Goal.Open() && memory.IsPersonalReview(text) {
-		selected, err = m.store.PersonalReview(ctx, time.Now(), budget)
-	} else {
+	review := main && !handled && t.Team.Priorities.Active == nil && len(t.Team.InFlightInbox) == 1 && !t.Team.Goal.Open()
+	aboutPreferences := review && memory.IsPersonalReview(text)
+	aboutInterests := review && memory.AsksAboutInterests(text)
+	var interestNote string
+	var interestCount int
+	now := time.Now()
+	if aboutInterests {
+		recent, readErr := m.store.RecentInterests(ctx, now)
+		if readErr != nil {
+			slog.Warn("recent interests unavailable", "err", readErr)
+		}
+		interestNote, interestCount = recent.Guidance()
+	}
+	if aboutPreferences {
+		selected, err = m.store.PersonalReview(ctx, now, budget)
+	} else if !aboutInterests {
 		selected, err = m.store.MemoryContext(ctx, text, plan, budget)
 	}
 	if err != nil {
 		slog.Warn("memory selection failed", "err", err)
 		return
 	}
-	format := selected.ResponseInstructions()
+	format := selected.ResponseInstructions() + interestNote
 	if selected.Text == "" && format == "" {
 		return
 	}
@@ -186,11 +199,18 @@ func (m *Manager) prepareMemory(ctx context.Context, t store.Task, turn *node.Tu
 		turn.Chat.Instructions += format
 		turn.Chat.Prompt = selected.Text + "\n" + turn.Chat.Prompt
 	}
-	if len(selected.Included) == 0 {
+	if len(selected.Included) == 0 && interestCount == 0 {
 		return
 	}
 	// These IDs describe prepared input, never an assertion of model usage.
-	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "memory_context", map[string]any{"included": selected.Included}, time.Now())
+	receiptData := map[string]any{}
+	if len(selected.Included) > 0 {
+		receiptData["included"] = selected.Included
+	}
+	if interestCount > 0 {
+		receiptData["interests"] = interestCount
+	}
+	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "memory_context", receiptData, time.Now())
 }
 
 // Only a finished goal with a positively reviewed lesson for the winning

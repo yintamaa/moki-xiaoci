@@ -270,6 +270,27 @@ final class PairingTests: XCTestCase {
         web.links["我的偏好"].firstMatch.tap()
         XCTAssertTrue(control("小刺单独记住的习惯").waitForExistence(timeout: 10))
         XCTAssertTrue(control("手动整理").waitForExistence(timeout: 10))
+        let topics = control("近 7 天常提")
+        XCTAssertTrue(topics.waitForExistence(timeout: 10))
+        topics.tap()
+        let topicSource = web.links.matching(NSPredicate(format: "label CONTAINS %@", "查看原话")).firstMatch
+        XCTAssertTrue(topicSource.waitForExistence(timeout: 10))
+        topicSource.tap()
+        XCTAssertTrue(control("匹配消息").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("能把头像旁的文案写得更自然吗").waitForExistence(timeout: 10))
+        web.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(topics.waitForExistence(timeout: 10))
+        topics.tap()
+        let hideTopic = web.buttons["隐藏这类"].firstMatch
+        XCTAssertTrue(hideTopic.waitForExistence(timeout: 10))
+        hideTopic.tap()
+        XCTAssertTrue(control("记忆服务暂不可用").waitForExistence(timeout: 10))
+        hideTopic.tap()
+        let unhideTopic = web.buttons["恢复显示"].firstMatch
+        XCTAssertTrue(unhideTopic.waitForExistence(timeout: 10))
+        unhideTopic.tap()
+        XCTAssertTrue(control("已恢复显示").waitForExistence(timeout: 10))
+        topics.tap()
         web.buttons["添加偏好"].firstMatch.tap()
         let preference = web.textViews.firstMatch
         XCTAssertTrue(preference.waitForExistence(timeout: 10))

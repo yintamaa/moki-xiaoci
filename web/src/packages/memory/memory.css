@@ -26,7 +26,23 @@
 .memory-mode [role=switch] { flex:none; white-space:nowrap; min-height:40px; }
 .memory-mode [role=switch] span { width:8px; height:8px; border-radius:50%; background:var(--muted); }
 .memory-mode [aria-checked=true] span { background:var(--ok); }
+.memory-recent-link { display:inline-flex; align-items:center; min-height:36px; color:var(--accent); font-size:13px; text-underline-offset:3px; }
+.memory-interests, .memory-hint { color:var(--text-2); font-size:13px; line-height:1.6; overflow-wrap:anywhere; }
+.memory-interests strong { color:var(--text); font-weight:600; }
+.memory-interests summary { cursor:pointer; padding-block:10px; }
+.memory-interests summary strong { margin-inline-end:12px; }
+.memory-interests p { margin:0 0 8px; }
+.memory-interest { padding-block:10px 6px; border-block-start:1px solid var(--border); }
+.memory-interest > div { display:flex; align-items:center; flex-wrap:wrap; gap:0 16px; }
+.memory-interest > div:first-child { justify-content:space-between; }
+.memory-interest a, .memory-interest button { display:inline-flex; align-items:center; min-height:36px; color:var(--accent); text-underline-offset:3px; }
+.memory-interest button { border:0; padding:0; background:transparent; cursor:pointer; font:inherit; }
+.memory-interest button + button { color:var(--text-2); }
+.memory-interest button:disabled { opacity:.55; cursor:default; }
+.memory-interest button:hover { text-decoration:underline; }
 @media (pointer:coarse) {
+  .memory-interest a, .memory-interest button, .memory-recent-link { min-height:44px; }
+  .memory-interests summary { padding-block:12px; }
   .memory-receipt a,.memory-receipt button,.memory-context summary { padding-block:11px; }
   .memory-receipt button { min-width:44px; }
   .memory-personal { min-height:44px; }

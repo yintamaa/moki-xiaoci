@@ -329,8 +329,9 @@ func digestible(text string) bool {
 func (s *Store) LabelMemoryEvents(ctx context.Context, events []TaskEvent) error {
 	ids := map[string]bool{}
 	type payload struct {
-		Included []memory.Reference `json:"included"`
-		Memory   *MemoryReceipt     `json:"memory"`
+		Included  []memory.Reference `json:"included"`
+		Interests int                `json:"interests"`
+		Memory    *MemoryReceipt     `json:"memory"`
 	}
 	found := map[int]payload{}
 	for i, e := range events {
@@ -390,7 +391,11 @@ func (s *Store) LabelMemoryEvents(ctx context.Context, events []TaskEvent) error
 				}
 				labels = append(labels, entry)
 			}
-			events[i].Payload, _ = json.Marshal(map[string]any{"included": labels})
+			fields := map[string]any{"included": labels}
+			if p.Interests > 0 {
+				fields["interests"] = p.Interests
+			}
+			events[i].Payload, _ = json.Marshal(fields)
 		} else if p.Memory != nil {
 			k := titles[p.Memory.ID]
 			if k.Updated == p.Memory.Updated && (k.State == "active" || k.State == "archive" && p.Memory.Action == "forgotten") {

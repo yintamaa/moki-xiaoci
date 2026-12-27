@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/pkg/memory"
 )
 
@@ -101,5 +102,62 @@ func TestMemoryPersonalActivityHTTP(t *testing.T) {
 	w := do(h, "GET", "/api/knowledge", "", nil)
 	if strings.Contains(w.Body.String(), "activity") {
 		t.Fatal("unsolicited activity")
+	}
+}
+
+func TestMemoryInterestsOnlyVisibleInPersonalView(t *testing.T) {
+	s, db, _ := setup(t)
+	h := s.Handler()
+	ctx := t.Context()
+	for _, id := range []string{"t1", "t2", "t3"} {
+		if err := db.CreateTask(ctx, store.Task{ID: id}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.AppendTaskEvent(ctx, id, "user", map[string]string{"text": "把这个按钮放在右侧试试"}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const route = "/api/knowledge?tab=preferences&interests=1"
+	get := func(path string) *memory.Interests {
+		t.Helper()
+		w := do(h, "GET", path, "", nil)
+		var resp struct{ Interests *memory.Interests }
+		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(w.Body.Bytes(), &resp) != nil || strings.Contains(w.Body.String(), "放在右侧") {
+			t.Fatal(w.Code, w.Body)
+		}
+		return resp.Interests
+	}
+	for _, path := range []string{"/api/knowledge?interests=1", "/api/knowledge?tab=preferences", route + "&q=x", route + "&item=abc", route + "&state=archive"} {
+		if get(path) != nil {
+			t.Fatal("unrequested", path)
+		}
+	}
+	header := map[string]string{"X-Lifeagent-Admin": "1"}
+	post := func(headers map[string]string, body string, want int) {
+		t.Helper()
+		if w := do(h, "POST", "/api/knowledge/interest", body, headers); w.Code != want {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	const hide = `{"id":"experience","state":"no"}`
+	post(nil, hide, 403)
+	post(header, `{"id":"learning","state":"no"}`, 400)
+	post(header, `{"id":"experience","state":"hide"}`, 400)
+	if r := get(route); r == nil || len(r.Recent) != 1 || len(r.Recent[0].Examples) != 3 {
+		t.Fatal(r)
+	}
+	post(header, hide, 200)
+	if r := get(route); r == nil || len(r.Recent) != 0 || len(r.Hidden) != 1 {
+		t.Fatal(r)
+	}
+	post(header, `{"id":"experience","state":"yes"}`, 200)
+	if r := get(route); r == nil || len(r.Recent) != 1 || len(r.Hidden) > 0 {
+		t.Fatal(r)
+	}
+	if err := db.SetLearning(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if get(route) != nil {
+		t.Fatal("interests while paused")
 	}
 }

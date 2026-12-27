@@ -11,6 +11,11 @@ export type Reference = {
   reason?: "match" | "project" | "default" | "product" | "delivery" | "review";
 };
 export type Activity = { updated: number; task: string; at: number; count: number; reply?: number; reason?: Reference["reason"] };
+type Category = { key: string; label: string };
+export type Interests = {
+  recent: (Category & { count: number; examples: { at: number; task: string; seq: number }[] })[];
+  hidden?: Category[];
+};
 
 function reasonLabel(reason: Reference["reason"]) {
   const reasons = { project: tr("当前项目"), match: tr("内容相关"), product: tr("产品体验"), delivery: tr("交付进展"), default: tr("常用背景"), review: tr("回顾偏好") };
@@ -139,10 +144,12 @@ export function MemoryReceipt({ receipt, changed, undo, href }: {
   </div>;
 }
 
-export function MemoryContext({ items, href }: { items?: Reference[]; href?: string }) {
-  if (!items?.length) return null;
+export function MemoryContext({ items, interests, href }: { items?: Reference[]; interests?: number; href?: string }) {
+  const recent = href && interests && Number.isSafeInteger(interests) && interests > 0 ?
+    <a className="memory-recent-link" href={href + "?tab=preferences&show=interests"}>{tr("核对近期关注的 {0} 个方向", interests)}</a> : null;
+  if (!items?.length) return recent;
   const review = items.every(item => item.reason === "review");
-  return <details className="memory-context">
+  return <><details className="memory-context">
     <summary>{review ? tr("回顾了 {0} 条个人偏好", items.length) : tr("本轮附带 {0} 条记忆", items.length)}</summary>
     <ul>{items.map(item => <li key={item.id}>
       {item.project && <b>#{item.project} · </b>}
@@ -152,6 +159,36 @@ export function MemoryContext({ items, href }: { items?: Reference[]; href?: str
       </>}
     </li>)}</ul>
     <small>{review ? tr("回顾偏好不计入 7 天内的附带次数。") : tr("列出加入本轮输入的内容。模型可能只采用其中一部分。")}</small>
+  </details>{recent}</>;
+}
+
+export function RecentInterests({ data, busy, expanded, href, stamp, change, write }: {
+  data: Interests; busy: boolean; expanded: boolean; href: (task: string, seq: number) => string;
+  stamp: (at: number) => string; change: (key: string, visible: boolean) => void; write: (subject: string) => void;
+}) {
+  const { recent, hidden = [] } = data;
+  if (!recent.length && !hidden.length) return expanded ? <p className="memory-hint">{tr("近 7 天暂无反复提到的方向。")}</p> : null;
+  const preview = recent.slice(0, 2).map(row => tr(row.label));
+  return <details className="memory-interests" open={expanded || undefined}>
+    <summary>
+      <strong>{tr("近 7 天常提")}</strong>
+      <span>{preview.length > 1 ? tr("{0}、{1}", preview[0], preview[1]) : preview[0] || tr("已隐藏 {0} 项", hidden.length)}{recent.length > 2 && "…"}</span>
+    </summary>
+    <p>{tr("普通会话里，至少 3 个会话提到才显示，不会自动存成偏好。最多看最近 500 条短消息。点日期看原话。")}</p>
+    {recent.map(({ key, label, count, examples }) => <div className="memory-interest" key={key}>
+      <div><strong>{tr(label)}</strong><span>{tr("{0} 个会话", count)}</span></div>
+      <div className="memory-examples">
+        {examples.map(e => e.task && Number.isSafeInteger(e.seq) && e.seq > 0 &&
+          <a key={e.task} href={href(e.task, e.seq)} aria-label={tr("查看原话，{0}，{1}", tr(label), stamp(e.at))}>{stamp(e.at)}</a>)}
+      </div>
+      <div>
+        <button type="button" disabled={busy} onClick={() => write(tr(label))}>{tr("写成偏好")}</button>
+        <button type="button" disabled={busy} onClick={() => change(key, false)}>{tr("隐藏这类")}</button>
+      </div>
+    </div>)}
+    {hidden.map(({ key, label }) => <div className="memory-interest" key={key}>
+      <div><span>{tr(label)}</span><button type="button" disabled={busy} onClick={() => change(key, true)}>{tr("恢复显示")}</button></div>
+    </div>)}
   </details>;
 }
 

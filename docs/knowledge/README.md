@@ -41,20 +41,20 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 | 文档 | 作用 | 何时阅读 |
 | --- | --- | --- |
 | [task-latency.md](task-latency.md) | 按真实请求拆分派发、首条进度、工具和长时间停顿 | 新任务或追问耗时长，想区分工作台排队、上游连接、主机睡眠和交付等待时 |
-| [rsi-evaluation.md](rsi-evaluation.md) | PA 偏好实测、产品能力与团队迭代对照 | 想知道改口能否生效、换端能否接手、下一轮怎样衡量实际收益时 |
+| [rsi-evaluation.md](rsi-evaluation.md) | PA 偏好实测、旧候选复现与团队迭代对照 | 想知道改口能否生效、换端能否接手、下一轮怎样衡量实际收益时 |
 | [ux-iteration.md](ux-iteration.md) | 设计变更历史、决策和可复用工作台 skill | 评审界面、整理设计经验或追溯交互变化 |
 | [session-finding.md](session-finding.md) | 后台进度同步、项目标签、正文搜索和子代理折叠 | 长任务回来进度滞后、按项目找最近会话、侧栏只显示八条、只记得一句话、手动列表混入子任务、找不回原窗口或比较 Orca 时 |
 | [session-workspace.md](session-workspace.md) | 新建会话的工作区候选、节点授权与竞品源码比较 | 设计项目切换、同一工作台添加目录、手机选电脑和首发失败恢复时 |
-| [inbox-triage.md](inbox-triage.md) | 每日提醒、聊天自动转待办、三档分拣与飞书 AI 授权 | 核对今日重点、误判恢复、截止日期、筛选和模型范围 |
+| [inbox-triage.md](inbox-triage.md) | [回来先看什么](inbox-triage.md#回来先看什么)、待办委托和原答复、每日提醒、分拣与飞书 AI 授权 | 核对今日重点、误判恢复、截止日期、筛选和模型范围 |
 | [public-dependencies.md](public-dependencies.md) | 构建与各能力的公开工具、下载入口及验证 | 安装、升级或检查新依赖时 |
 | [meego-delivery.md](meego-delivery.md) | 飞书项目 CLI 与 GitHub 交付、方案与合入确认、测试证据和故障恢复 | 接入业务仓库、处理发布失败时 |
-| [memory-dev.md](memory-dev.md) | 个人偏好、对话回执、项目范围、改口和撤销、资料同步、复盘与研发订阅 | 接入仓库或检查小刺记忆、自动化行为时 |
+| [memory-dev.md](memory-dev.md) | 近期常提方向和原话、已保存偏好、答复回执、项目范围、改口和撤销、资料同步与研发订阅 | 接入仓库或检查小刺记忆、自动化行为时 |
 | [memory-comparison.md](memory-comparison.md) | 小刺记忆实测与 Multica、Persona 源码对照 | 判断换话题、切项目、改口或派给其他 Agent 后，哪些记忆会生效时 |
 | [project-workflow.md](project-workflow.md) | Claude Code 项目工作流的 12 条做法与小刺对照 | 从持续推进到团队复核、定时维护和研发交付，判断哪里仍需本人介入 |
 | [工作台设置](../guide.md#工作台设置) | 本机偏好、工作台规则和管理授权 | 找设置入口、核对生效时间和草稿范围时 |
 | [用量统计](../guide.md#用量统计) | 三端入口、套餐余量与重置周期、Token、缓存和费用口径 | 核对未上报、升级前记录或[用量包](tech-stack.md#能力包的移植与验收)时 |
 | [设备配对](../pairing.md) | [发现可加入的 Hub](../pairing.md#发现可加入的-hub)、Android 和 iOS 扫码、电脑接收任务的工作台、网络与授权 | 了解扫码、12 位直连、9 位中继与[三路状态和换网](../pairing.md#查看状态和换网)时 |
-| [选择工作台与节点授权](hub-selection.md) | 名称切换、手机多工作台与电脑接收任务的工作台，见 TASK-180 | 想访问其他 Hub、分辨网页与节点目标、设计手机多工作台切换时。含[离线交互演示](../ux/hub-picker.html)，首次启动强制选择和浏览器输码访问仍属提案 |
+| [选择工作台与节点授权](hub-selection.md) | 本机备注和短名、手机多工作台与电脑接收任务的工作台，见 TASK-180、TASK-185 | 想访问其他 Hub、分辨网页与节点目标、设计手机多工作台切换时。含[离线交互演示](../ux/hub-picker.html)，首次启动强制选择和浏览器输码访问仍属提案 |
 | [../ios.md](../ios.md) | iOS 原生配对、信任、工作台和平台边界 | 构建 iPhone 端、检查消息和系统权限时 |
 | [tech-stack.md](tech-stack.md) | 能力 package 边界与移植示例、后端语言、客户端形态与轻量约束 | 拆分能力、换语言、加外部服务或依赖、新增客户端前 |
 | [../design-ui.md](../design-ui.md) | 网页端结构、[交互验收](../design-ui.md#交互验收)、视觉变量、小刺的心情规则与像素图、截图验证的坑 | 改 `web/` 的界面、操作流程或空状态时 |

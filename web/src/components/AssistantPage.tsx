@@ -236,7 +236,7 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
       {items.map((e) => {
         const p = e.payload;
         switch (e.type) {
-          case "memory_context": return <MemoryContext key={e.seq} items={p.included} href="#/memory"/>;
+          case "memory_context": return <MemoryContext key={e.seq} items={p.included} interests={p.interests} href="#/memory"/>;
           case "today_context": return <TodayLink key={e.seq} snapshot={p.check_in} latest={e === latest}/>;
           case "user":
             return (

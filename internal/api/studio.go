@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/memory"
 )
 
 func studioBody(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -68,6 +69,13 @@ func (s *Server) registerStudio(mux *http.ServeMux) {
 				result["activity"] = activity
 			}
 		}
+		if learning && state == "active" && q.Get("tab") == "preferences" && q.Get("interests") == "1" && q.Get("q") == "" && q.Get("item") == "" {
+			if interests, err := s.Store.RecentInterests(ctx, time.Now()); err == nil {
+				result["interests"] = interests
+			} else {
+				result["interests_unavailable"] = true
+			}
+		}
 		writeJSON(w, result)
 	})
 	mux.HandleFunc("POST /api/knowledge/{action}", func(w http.ResponseWriter, r *http.Request) {
@@ -94,6 +102,12 @@ func (s *Server) registerStudio(mux *http.ServeMux) {
 				return
 			}
 			out, err = s.Work.StartDigest(ctx, time.Now())
+		case "interest":
+			if memory.InterestLabel(k.ID) == "" || (k.State != "yes" && k.State != "no") {
+				writeErr(w, 400, "选项无效")
+				return
+			}
+			err = s.Store.SetCursor(ctx, "knowledge", "interest/"+k.ID, k.State)
 		case "handoff", "digest", "learning":
 			if k.State != "yes" && k.State != "no" {
 				writeErr(w, 400, "选项无效")

@@ -498,3 +498,55 @@ func TestPersonalReviewOnlyDirectAssistantCanSeePrivateEvidence(t *testing.T) {
 		t.Fatal("self-reference artificially increased usage", usage, err)
 	}
 }
+
+func TestInterestsOnlyOnDirectOwnerQuestion(t *testing.T) {
+	ctx := t.Context()
+	m, db, _ := assistantRig(t, func(agent.Spec) string { return "ok" })
+	for _, id := range []string{"src-a", "src-b", "src-c"} {
+		if err := db.CreateTask(ctx, store.Task{ID: id}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.AppendTaskEvent(ctx, id, "user", map[string]string{"text": "优化界面，放在右侧好一点"}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.SaveKnowledge(ctx, store.Knowledge{Title: "个人记录", Body: "今后常用简体字", Kind: "偏好", State: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	const q = "最近我最关注什么？"
+	const count = "交互和文案（3 个会话）"
+	ask := func(task store.Task, text string, expect bool) node.TurnReq {
+		t.Helper()
+		turn := node.TurnReq{Chat: &agent.Chat{}}
+		m.prepareMemory(ctx, task, &turn, text, nil)
+		for _, prompt := range []string{turn.Chat.Instructions + turn.Chat.Prompt, turn.Prompt} {
+			if strings.Contains(prompt, count) != expect || strings.Contains(prompt, "右侧") || strings.Contains(prompt, "src-a") {
+				t.Fatal(prompt)
+			}
+		}
+		return turn
+	}
+	main := func(text string) store.Task {
+		return store.Task{ID: "pa", Team: &store.Team{Role: store.TeamMain, InFlightInbox: []string{text}}}
+	}
+	turn := ask(main(q), q, true)
+	if strings.Contains(turn.Prompt, "个人记录") {
+		t.Fatal("unrelated content", turn.Prompt)
+	}
+	both := q + "你对我有什么了解？"
+	if !strings.Contains(ask(main(both), both, true).Prompt, "个人记录") {
+		t.Fatal("missing review")
+	}
+	for _, prompt := range []string{"PA 进化了吗？", "我明天要做什么？", "别用我的偏好。" + q, "#项目 " + q, "假设我问：" + q} {
+		ask(main(prompt), prompt, false)
+	}
+	multi := main(q)
+	multi.Team.InFlightInbox = append(multi.Team.InFlightInbox, "a")
+	for _, task := range []store.Task{multi, {ID: "plain"}, {ID: "im", ConversationID: "chat"}, {ID: "worker", ParentID: "pa"}, {ID: "team", Team: &store.Team{Role: store.TeamLead}}, {ID: "auto", Automatic: true}} {
+		ask(task, q, false)
+	}
+	if err := db.SetCursor(ctx, "knowledge", "interest/experience", "no"); err != nil {
+		t.Fatal(err)
+	}
+	ask(main(q), q, false)
+}

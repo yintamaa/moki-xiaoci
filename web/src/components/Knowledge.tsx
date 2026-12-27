@@ -1,6 +1,6 @@
 import { tr, locale } from "@life-agent/language/locale";
 import { DeskActions } from "../packages/desk";
-import { audience, LearningSwitch, MemoryActivity, MemoryReceipt, memoryError, memoryHref, memorySource, preferenceOrigin, preferenceTitle, type Activity } from "../packages/memory";
+import { audience, LearningSwitch, MemoryActivity, MemoryReceipt, RecentInterests, memoryError, memoryHref, memorySource, preferenceOrigin, preferenceTitle, type Activity, type Interests } from "../packages/memory";
 import type { TaskEventPayload } from "../types";
 import { QueryFeedback, QueryField, useQueryRecovery } from "../packages/controls";
 import { BookOpen, BookmarkPlus, Clock3, Link2, Plus, X } from "lucide-react";
@@ -15,7 +15,7 @@ import "./studio.css";
 
 type Entry = { automatic?: boolean; shared?: boolean; replaces?: boolean; task?: string; id?: string; kind: string; title: string; body: string; source: string; project: string; state: string; updated?: number };
 type Review = { day: string; at: number; added: number; pending: number };
-type Library = { learning?: boolean; items: Entry[]; activity?: Record<string, Activity>; last: Review; handoff: boolean; auto?: boolean; digest?: { state: string; id: string; added: number } };
+type Library = { learning?: boolean; items: Entry[]; activity?: Record<string, Activity>; interests?: Interests; interests_unavailable?: boolean; last: Review; handoff: boolean; auto?: boolean; digest?: { state: string; id: string; added: number } };
 const kinds = ["知识", "偏好", "经验", "目标", "技能"];
 const states = { active: "生效中", library: "知识库", pending: "建议", archive: "已归档" };
 export const admin = { "X-Lifeagent-Admin": "1" };
@@ -35,7 +35,7 @@ export function StudioDialog({ title, close, children }: { title: string; close:
   </dialog>, document.body);
 }
 
-function Editor({ entry, close, quick = false }: { entry: Entry; quick?: boolean; close: (saved?: Entry) => void }) {
+function Editor({ entry, close, quick = false, subject }: { entry: Entry; quick?: boolean; subject?: string; close: (saved?: Entry) => void }) {
   const [k, set] = useState(entry);
   const [busy, lock] = useState(false);
   const [error, fail] = useState("");
@@ -47,7 +47,7 @@ function Editor({ entry, close, quick = false }: { entry: Entry; quick?: boolean
       try { close(await save({ ...k, state: "active" })); }
       catch (e) { fail(memoryError(e)); lock(false); }
     }}>
-      {quick ? <label>{tr("希望小刺以后怎么做？")}
+      {quick ? <label>{subject ? tr("关于{0}，希望小刺以后怎么做？", subject) : tr("希望小刺以后怎么做？")}
         <textarea autoFocus required rows={4} placeholder={tr("比如，汇报时先说能不能用")} maxLength={8000} value={k.body}
           onChange={e => update({ body: e.target.value, title: preferenceTitle(e.target.value) })}/>
       </label> : <>
@@ -90,12 +90,14 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
   const [attach, show] = useState(false);
   const [q, search] = useState("");
   const [edit, open] = useState<Entry>();
+  const [subject, setSubject] = useState("");
   const [error, fail] = useState("");
   const [msg, say] = useState("");
   const filters = new URLSearchParams({ state, q: item ? "" : q });
   if (state === "active") filters.set("activity", "1");
   if (item) filters.set("item", item);
   if (personal) filters.set("tab", "preferences");
+  if (personal && !q) filters.set("interests", "1");
   const query = useQueryRecovery(state === "library" ? null : "/api/knowledge?" + filters,
     readMemory, q ? 180 : 0, v => v.digest?.state === "running" ? 6000 : 0);
   const { data, refresh } = query;
@@ -126,12 +128,15 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
         select("active"); search(""); say(tr("已恢复记忆"));
       }
       else if (action === "learning") say(value.state === "no" ? tr("已暂停自动记忆") : tr("已恢复自动记忆"));
+      else if (action === "interest") say(value.state === "no" ? tr("已隐藏，小刺回顾时会跳过这个方向。") : tr("已恢复显示"));
       else say(tr("已更新"));
       refresh();
     } catch (e) { fail(memoryError(e)); refresh(); }
     finally { lock(false); }
   }
-  const addPreference = () => open({ title: "", kind: "偏好", project: "", body: "", source: "", state: "active" });
+  function addPreference() {
+    open({ title: "", kind: "偏好", project: "", body: "", source: "", state: "active" });
+  }
   return <div className="page studio memory-page">
     <header className={personal ? "page-head preference-head" : "page-head"}>
       <div className="page-title-row"><h1>{personal ? tr("我的偏好") : tr("长期记忆")}</h1>
@@ -159,6 +164,12 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
         {!item && (!personal || q || (visible?.length ?? 0) > 5) && <QueryField className="studio-find" input={query.input} label={tr("搜索知识")} placeholder={personal ? tr("搜索我的偏好") : tr("搜索标题、内容或项目")} value={q} onChange={search}/>}
         {error && <p role="alert">{error}</p>}{msg && <p role="status">{msg}</p>}
         <QueryFeedback query={query} label={tr("知识")}/>
+        {personal && !q && learning && data?.interests &&
+          <RecentInterests data={data.interests} expanded={params.get("show") === "interests"} busy={writing || query.busy}
+            href={sessionHref} stamp={stamp} change={(id, visible) => act("interest", { id, state: visible ? "yes" : "no" })}
+            write={label => { setSubject(label); addPreference(); }}/>}
+        {personal && !q && learning && data?.interests_unavailable &&
+          <div className="memory-filter" role="alert">{tr("没能读取最近常提的方向")}<button className="btn btn-quiet btn-sm" onClick={() => refresh()}>{tr("重试")}</button></div>}
         {item && visible && (!visible.length || params.has("v") && String(visible[0].updated) !== params.get("v")) &&
           <p role="status">{visible.length ? tr("对话里的版本已更改，下面是当前内容。") : tr("这条记忆已不再生效。")}</p>}
         {!item && visible && !visible.length && <div className="studio-empty">{state === "active" && !q ? <Hedgehog size={72} mood="thinking"/> : <BookOpen size={28}/>}<h2>{q ? tr("没有匹配的知识") : personal ? tr("还没有个人偏好") : state === "active" ? tr("让小刺记住第一件事") : state === "pending" ? tr("暂无建议") : tr("暂无归档")}</h2>
@@ -208,6 +219,6 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
         </aside>
       </div>
     </StudioDialog>}
-    {edit && <Editor entry={edit} quick={!edit.id && !edit.project && edit.kind === "偏好"} close={saved => { open(undefined); if (saved) showSaved(saved); }}/>}
+    {edit && <Editor entry={edit} subject={subject} quick={!edit.id && !edit.project && edit.kind === "偏好"} close={saved => { open(undefined); setSubject(""); if (saved) showSaved(saved); }}/>}
   </div>;
 }

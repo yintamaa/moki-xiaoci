@@ -23,10 +23,12 @@ func SkipContext(text string) bool { return skipContext.MatchString(text) }
 // Use only for an unquoted, direct personal question. A pasted example,
 // named project, queued draft or another person's request isn't a review.
 func IsPersonalReview(text string) bool {
-	if utf8.RuneCountInString(text) > 360 || strings.ContainsAny(text, "#@<>{}\x60“”「」『』\"‘’") || projectCue.MatchString(text) || profileIndirect.MatchString(text) || SkipContext(text) {
-		return false
-	}
-	return aboutMe.MatchString(text) || myHabits.MatchString(text)
+	return directReview(text) && (aboutMe.MatchString(text) || myHabits.MatchString(text))
+}
+
+func directReview(text string) bool {
+	return utf8.RuneCountInString(text) <= 360 && !strings.ContainsAny(text, "#@<>{}\x60“”「」『』\"‘’") &&
+		!projectCue.MatchString(strings.TrimSpace(text)) && !profileIndirect.MatchString(text) && !SkipContext(text)
 }
 
 func (k Knowledge) inferred() bool {

@@ -149,3 +149,26 @@ test("personal origin is derived from the Hub record, not editable notes", async
   assert.match(renderToStaticMarkup(createElement(LearningSwitch, { enabled: true, compact: true })), /<details>.*自动记忆/);
   assert.doesNotMatch(renderToStaticMarkup(createElement(LearningSwitch, { enabled: false, compact: true })), /<details>/);
 });
+
+test("recent topics show separate, bounded references and editable choices", async t => {
+  const { RecentInterests, MemoryContext } = await load(t, "memory");
+  const html = (component, props) => renderToStaticMarkup(createElement(component, props));
+  const props = {
+    href: (task, seq) => "#/session?id=" + encodeURIComponent(task) + "&event=" + seq,
+    stamp: at => "at" + at, expanded: false, busy: false,
+    data: { recent: [{ key:"mobile", label:"手机端体验", count:4, examples: [
+      { task:"first?", seq:2, at:10 }, { task:"second", seq:1, at:9 }, { task:"invalid", seq:-1, at:8 },
+    ] }], hidden:[{ key:"delivery", label:"交付和验证" }] },
+  };
+  const card = html(RecentInterests, props);
+  assert.match(card, /近 7 天常提.*手机端体验.*不会自动存成偏好.*4 个会话/);
+  assert.match(card, /id=first%3F&amp;event=2.*查看原话，手机端体验，at10.*id=second&amp;event=1/);
+  assert.match(card, /写成偏好.*隐藏这类.*交付和验证.*恢复显示/);
+  assert.doesNotMatch(card, /invalid|event=-1|open=""/);
+  assert.match(html(RecentInterests, { ...props, busy: true, expanded: true }), /open="".*disabled=""/);
+  assert.equal(html(RecentInterests, { ...props, data: { recent: [] } }), "");
+  const open = { href: "#/memory", interests: 2 };
+  assert.match(html(MemoryContext, open), /tab=preferences&amp;show=interests.*核对近期关注的 2 个方向/);
+  assert.equal(html(MemoryContext, { ...open, interests: -1 }), "");
+  assert.match(html(MemoryContext, { ...open, items: [{ reason:"review", title:"先说结论", id:"t", updated:1 }] }), /回顾了 1 条个人偏好.*核对近期关注的 2 个方向/);
+});

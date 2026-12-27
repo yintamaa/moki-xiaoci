@@ -237,7 +237,7 @@ export function EventView({ ev, learned, session, latest }: { ev: TaskEvent; lea
     case "today_context":
       return <TodayLink snapshot={p.check_in} latest={!!latest}/>;
     case "memory_context":
-      return <MemoryContext items={p.included} href="#/memory"/>;
+      return <MemoryContext items={p.included} interests={p.interests} href="#/memory"/>;
     case "user":
       return <div className="tl-user"><div className="bubble"><RichText text={p.text ?? ""} />{p.mode === "steer" ? <small className="chat-queued">{tr("已追加到本轮")}</small> : p.effort !== undefined && <small className="chat-queued">{tr("思考 ·")} {effortName(p.effort)}</small>}<TurnMemory payload={p}/></div></div>;
     case "text":
