@@ -125,8 +125,11 @@ func (n *Node) discover(ctx context.Context, info *Info) {
 			entry.Quota = "ready"
 		}
 		checks.Go(func() {
-			version, err := agent.Verify(ctx, runner)
-			entry.Version = version
+			check, err := agent.CheckRuntime(ctx, runner)
+			entry.Version = check.Version
+			if cli, ok := runner.(*agent.Agy); ok {
+				n.rememberAgyCheck(cli, check.Models)
+			}
 			if err != nil {
 				entry.Error = err.Error()
 			}

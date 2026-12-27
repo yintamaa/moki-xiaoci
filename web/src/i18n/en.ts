@@ -276,6 +276,7 @@ export const english = {
   "回顾了 {0} 条个人偏好": "Reviewed {0} personal preferences",
   "核对近期关注的 {0} 个方向": "Check recent topics ({0})",
   "近 7 天常提": "Frequent topics this week",
+  "已保存的偏好": "Saved preferences",
   "近 7 天暂无反复提到的方向。": "No recurring topics in the past 7 days.",
   "{0}、{1}": "{0}, {1}",
   "已隐藏 {0} 项": "Hidden ({0})",

@@ -192,6 +192,26 @@ func TestPhoneSimulator(t *testing.T) {
 	var studio *Node
 	var studioConfig node.Config
 	if offline != "" {
+		// Only the second fixture has a pending review. Keep it pending
+		// through the workspace switch, without invoking a real agent.
+		now := time.Now()
+		review, err := db.PersonalReview(ctx, now, 2200)
+		must(t, err)
+		recent, err := db.RecentInterests(ctx, now)
+		must(t, err)
+		if len(review.Included) != 1 || len(recent.Top()) != 1 {
+			t.Fatal("missing sample review")
+		}
+		const question = "我最近常提什么？你了解我哪些偏好？"
+		tm.InFlightInbox = []string{question}
+		running := store.TaskRunning
+		must(t, db.UpdateTask(ctx, mainID, store.TaskPatch{Team: &tm, TurnAt: &now, Status: &running}))
+		_, err = db.AppendTaskEvent(ctx, mainID, "user", map[string]string{"text": question}, now)
+		must(t, err)
+		_, err = db.AppendTaskEvent(ctx, mainID, "memory_context", map[string]any{"included": review.Included, "interests": len(recent.Top())}, now)
+		must(t, err)
+		_, err = db.AppendTaskEvent(ctx, mainID, "state", map[string]string{"text": "running"}, now)
+		must(t, err)
 		h.Lock()
 		h.data.Display = "书房电脑"
 		h.Unlock()

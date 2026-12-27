@@ -15,7 +15,7 @@ import { ApprovalCard } from "./TaskDetail";
 import { RUNTIME_LABEL } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { Contribute, TurnMemory } from "./Knowledge";
-import { MemoryContext, PreferenceLink, memoryReplies } from "../packages/memory";
+import { MemoryContext, PreferenceLink, memoryReplies, waitingReview, type Frequency, type WatchTopics } from "../packages/memory";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, RefreshCw, Plus, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, req, subscribe } from "../api";
@@ -225,18 +225,47 @@ function ReplyProgress({ events, state }: { events: TaskEvent[]; state: Assistan
   </div>;
 }
 
+const watchTopics: WatchTopics = show => {
+  let request: AbortController | undefined;
+  const read = () => {
+    request?.abort();
+    request = new AbortController();
+    const { signal } = request;
+    void req<Frequency[]>("/api/knowledge/interest", { signal }).then(rows => {
+      if (!signal.aborted && Array.isArray(rows)) show(rows);
+    }).catch(() => { if (!signal.aborted) show([]); });
+  };
+  read();
+  // Native events, reconnects and visibility restores may be unscoped.
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  const unsubscribe = subscribe(source => {
+    if (source === "knowledge") {
+      clearTimeout(pending);
+      pending = undefined;
+      show([]);
+      read();
+    } else if (!source && pending === undefined) {
+      pending = setTimeout(() => { pending = undefined; read(); }, 1000);
+    }
+  });
+  return () => { clearTimeout(pending); unsubscribe(); request?.abort(); };
+};
+
 function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[]; state: AssistantState; notes: Note[]; onPeek: (id: string) => void; peek: string | null }) {
   const byId = new Map(notes.map((n) => [n.id, n]));
   const [open, setOpen] = useState<Record<number, boolean>>({});
   const handled = memoryReplies(events);
   const items = events.filter((e) => ["user", "result", "assistant_actions", "supervision", "error", "memory_context", "today_context"].includes(e.type));
   const latest = latestCheckIn(items);
+  const waiting = state.busy && state.main?.status === "running" && !state.preview && !state.queued && !state.approvals?.length
+    ? waitingReview(events) : undefined;
   return (
     <div className="chat">
       {items.map((e) => {
         const p = e.payload;
         switch (e.type) {
-          case "memory_context": return <MemoryContext key={e.seq} items={p.included} interests={p.interests} href="#/memory"/>;
+          case "memory_context": return <MemoryContext key={state.main?.id + "/" + e.seq} items={p.included} interests={p.interests}
+            href="#/memory" watch={e === waiting ? watchTopics : undefined}/>;
           case "today_context": return <TodayLink key={e.seq} snapshot={p.check_in} latest={e === latest}/>;
           case "user":
             return (

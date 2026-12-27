@@ -71,7 +71,12 @@
   .home-ask textarea { font-size: 16px; }
 }
 @media (max-width: 760px) {
-  .composer.assistant-composer { width: calc(100% - 24px); margin-bottom: 12px; padding: 8px 10px 8px 14px; }
+  /* WebView can leave the model row and bottom navigation blank while a
+     reply is streaming. Give just the phone composer its own paint layer. */
+  .composer.assistant-composer {
+    width: calc(100% - 24px); margin-bottom: 12px; padding: 8px 10px 8px 14px;
+    transform: translateZ(0);
+  }
   .memory-page .page-title-row .btn { padding-inline: 8px; gap: 4px; }
 }
 

@@ -42,6 +42,7 @@ type Event struct {
 	CostReported bool        `json:"cost_reported,omitempty"`
 	Workdir      string      `json:"workdir,omitempty"` // native session after deferred checkout
 	Chat         bool        `json:"chat,omitempty"`
+	ChatTiming   *ChatTiming `json:"chat_timing,omitempty"`
 	InputTokens  int64       `json:"input_tokens,omitempty"` // first observed request of this turn
 	Type         string      `json:"type"`
 	Text         string      `json:"text,omitempty"`

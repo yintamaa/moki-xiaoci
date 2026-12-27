@@ -76,8 +76,16 @@ func TestVerifyNativeTools(t *testing.T) {
 				t.Setenv("REPLY", "not-json")
 				reject()
 			case "agy":
+				t.Setenv("MODELS", "id  name\nvalid  A model\nverify  https://private\nvalid  duplicate")
+				result, err := CheckRuntime(ctx, r)
+				if err != nil || result.Version != tc.version || len(result.Models) != 1 || result.Models[0] != [2]string{"valid", "A model"} {
+					t.Fatal(result, err)
+				}
 				t.Setenv("MODELS", "id  name\nverify  https://private")
 				reject()
+				if failed, err := CheckRuntime(ctx, r); err == nil || len(failed.Models) != 0 {
+					t.Error("invalid probe returned cached models", failed, err)
+				}
 			case "t3":
 				t.Setenv("REPLY", "--wait")
 				reject()

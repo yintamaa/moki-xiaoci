@@ -24,6 +24,20 @@ var cliVersion = map[string]*regexp.Regexp{
 // project, or returning account data. T3 has no provider-independent login
 // check. Its local CLI must support the thread commands used by the adapter.
 func Verify(ctx context.Context, rt Runtime) (string, error) {
+	result, err := CheckRuntime(ctx, rt)
+	return result.Version, err
+}
+
+// RuntimeCheck carries only parsed, displayable data. Do not return raw
+// diagnostics, account information or a partial catalog after a failure.
+type RuntimeCheck struct {
+	Version string
+	Models  [][2]string
+}
+
+// CheckRuntime performs the same checks as Verify. Callers that need a
+// catalog can reuse one obtained during verification without a second probe.
+func CheckRuntime(ctx context.Context, rt Runtime) (RuntimeCheck, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	v, err := rt.Detect(ctx)
@@ -40,13 +54,13 @@ func Verify(ctx context.Context, rt Runtime) (string, error) {
 	case *Trae:
 		path = cli.path()
 	default:
-		return v, err
+		return RuntimeCheck{Version: v}, err
 	}
 	if ctx.Err() != nil {
-		return "", errors.New("工具检测超时或已取消，请重新检测")
+		return RuntimeCheck{}, errors.New("工具检测超时或已取消，请重新检测")
 	}
 	if err != nil || !cliVersion[rt.Name()].MatchString(v) {
-		return "", errors.New("未能确认工具版本，请检查安装和命令路径后重新检测")
+		return RuntimeCheck{}, errors.New("未能确认工具版本，请检查安装和命令路径后重新检测")
 	}
 	check := func(capture bool, args ...string) (string, bool) {
 		cmd := toolcmd.CommandContext(ctx, path, args...)
@@ -62,6 +76,7 @@ func Verify(ctx context.Context, rt Runtime) (string, error) {
 		return out.String(), err == nil
 	}
 	var issue string
+	result := RuntimeCheck{Version: v}
 	switch rt.Name() {
 	case "codex":
 		if _, ok := check(false, "login", "status"); !ok {
@@ -78,8 +93,14 @@ func Verify(ctx context.Context, rt Runtime) (string, error) {
 	case "agy":
 		if _, ok := check(false, "login", "--status"); !ok {
 			issue = "无法确认 Antigravity CLI 登录，请在执行电脑运行 agy login 后重新检测"
-		} else if raw, ok := check(true, "models"); !ok || len(AgyModels(raw)) == 0 {
-			issue = "未找到可用模型，请在执行电脑检查 agy models 后重新检测"
+		} else {
+			raw, ok := check(true, "models")
+			if ok {
+				result.Models = AgyModels(raw)
+			}
+			if len(result.Models) == 0 {
+				issue = "未找到可用模型，请在执行电脑检查 agy models 后重新检测"
+			}
 		}
 	case "t3":
 		if raw, ok := check(true, "thread", "start", "--help"); !ok || !strings.Contains(raw, "--json") || !strings.Contains(raw, "--wait") {
@@ -91,10 +112,10 @@ func Verify(ctx context.Context, rt Runtime) (string, error) {
 		}
 	}
 	if ctx.Err() != nil {
-		return v, errors.New("工具检测超时或已取消，请重新检测")
+		return RuntimeCheck{Version: v}, errors.New("工具检测超时或已取消，请重新检测")
 	}
 	if issue != "" {
-		return v, errors.New(issue)
+		return RuntimeCheck{Version: v}, errors.New(issue)
 	}
-	return v, nil
+	return result, nil
 }

@@ -35,6 +35,17 @@ func studioBody(w http.ResponseWriter, r *http.Request, v any) bool {
 func (s *Server) registerStudio(mux *http.ServeMux) {
 	s.registerLibrary(mux)
 	s.registerDelivery(mux)
+	// A waiting reply can show the local totals without fetching the
+	// preference library or the underlying conversation references.
+	mux.HandleFunc("GET /api/knowledge/interest", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		recent, err := s.Store.RecentInterests(r.Context(), time.Now())
+		if err != nil {
+			writeErr(w, http.StatusServiceUnavailable, "没能读取最近常提的方向")
+			return
+		}
+		writeJSON(w, recent.Top())
+	})
 	mux.HandleFunc("GET /api/knowledge", func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		q := r.URL.Query()

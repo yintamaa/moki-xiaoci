@@ -91,6 +91,34 @@ test("a live correction retires the earlier undo button and stale context label"
   assert.equal(forgotten[2].payload.memory_changed, undefined);
 });
 
+test("only an unanswered direct review may show live topics and at most two current titles", async t => {
+  const { waitingReview, MemoryContext } = await load(t, "memory");
+  const event = (type, payload = {}) => ({ type, payload });
+  const user = event("user", { text: "你了解我什么？" });
+  const included = ["甲", "乙", "丙"].map(title => ({ id: title, title, reason: "review" }));
+  const review = event("memory_context", { included, interests: 3 });
+  const state = event("state", { text: "running" });
+  const active = [user, review, state, event("session"), event("thinking"), event("usage")];
+  assert.equal(waitingReview(active), review);
+  for (const extra of ["result", "user", "error", "tool", "approval", "state", "assistant_actions"])
+    assert.equal(waitingReview([...active, event(extra)]), undefined);
+  for (const input of [[], [event("user", { queued: true })], [event("user", { mode: "plan" })], [state]])
+    assert.equal(waitingReview([...input, review]), undefined);
+  for (const item of [{reason:"default"}, {reason:"review", project:"test"}, {reason:"review", linked:true}])
+    assert.equal(waitingReview([user, event("memory_context", { included:[item], interests: 1 })]), undefined);
+  for (const interests of [undefined, 0, -1, 0.5])
+    assert.equal(waitingReview([user, event("memory_context", { interests })]), undefined);
+  assert.ok(waitingReview([user, event("memory_context", { interests: 1 })]));
+  assert.ok(waitingReview([user, event("memory_context", { included })]));
+  const render = props => renderToStaticMarkup(createElement(MemoryContext, { href:"#/memory", items: included, ...props }));
+  const watch = () => { throw Error("SSR must not read"); };
+  const shown = render({ interests:3, watch });
+  assert.match(shown, /memory-wait.*近 7 天常提.*3 个方向.*已保存的偏好.*甲.*乙/);
+  assert.doesNotMatch(shown, /丙/);
+  assert.match(render({ watch, items:[{ id:"old", reason:"review" }] }), /原版本已变更或移除/);
+  assert.doesNotMatch(render({}), /memory-wait/);
+});
+
 test("already handled preferences have no duplicate save action on brief acknowledgements", async t => {
   const { memoryReplies } = await load(t, "memory");
   const request = { type:"user", seq:1, payload:{ memory:{ action:"saved" } } };

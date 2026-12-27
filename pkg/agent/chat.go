@@ -15,6 +15,17 @@ type Chat struct {
 	Escalate     string `json:"escalate"`
 }
 
+// Elapsed milliseconds from starting the isolated process. These are local
+// receipt times, not estimates of server compute time. A complete message
+// may arrive without a streaming delta.
+type ChatTiming struct {
+	Initialized int64  `json:"initialized_ms"`
+	Thread      int64  `json:"thread_ms"`
+	Turn        int64  `json:"turn_ms"`
+	FirstDelta  *int64 `json:"first_delta_ms,omitempty"`
+	Completed   int64  `json:"completed_ms"`
+}
+
 var errNativeRequired = errors.New("native turn required")
 
 func (c Chat) params() map[string]any {

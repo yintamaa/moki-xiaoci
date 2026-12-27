@@ -125,16 +125,30 @@ func (c InterestCounter) Summary(hidden map[string]bool) Interests {
 	return out
 }
 
-func (r Interests) Guidance() (string, int) {
-	var counts []string
+// Frequency contains no links, workspace identifiers or original input.
+type Frequency struct {
+	Label string `json:"label"`
+	Count int    `json:"count"`
+}
+
+func (r Interests) Top() []Frequency {
+	top := make([]Frequency, 0, 3)
 	for _, v := range r.Recent {
 		label := InterestLabel(v.Key)
 		if label != "" && v.Count >= 3 {
-			counts = append(counts, fmt.Sprintf("%s（%d 个会话）", label, v.Count))
+			top = append(top, Frequency{Label: label, Count: v.Count})
 		}
-		if len(counts) == 3 {
+		if len(top) == 3 {
 			break
 		}
+	}
+	return top
+}
+
+func (r Interests) Guidance() (string, int) {
+	var counts []string
+	for _, topic := range r.Top() {
+		counts = append(counts, fmt.Sprintf("%s（%d 个会话）", topic.Label, topic.Count))
 	}
 	if len(counts) == 0 {
 		return "\n本轮没有可核对的近期高频话题。只说证据不足，不要猜测、遍历会话或把既有偏好当作统计。\n", 0

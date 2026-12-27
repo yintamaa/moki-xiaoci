@@ -35,17 +35,45 @@ func (n *Node) Steer(ctx context.Context, taskID, ticket, text string) error {
 	return send(ctx, text)
 }
 
-func (n *Node) agyCatalog(ctx context.Context) ModelCatalog {
+type agyCache struct {
+	modelCache
+	owner *agent.Agy
+}
+
+func (n *Node) agyOptions(rows [][2]string) ModelCatalog {
+	out := ModelCatalog{Default: n.cfg.Agy.Model}
+	for _, model := range rows {
+		out.Models = append(out.Models, ModelOption{ID: model[0], Name: model[1]})
+	}
+	return out
+}
+
+// Discovery has already checked the version, login and model list on this
+// adapter. Clear its previous snapshot on a failed recheck.
+func (n *Node) rememberAgyCheck(cli *agent.Agy, rows [][2]string) {
 	cache := &n.agyModels
 	cache.Lock()
 	defer cache.Unlock()
-	if time.Now().Before(cache.until) {
+	cache.owner, cache.result, cache.until = cli, n.agyOptions(rows), time.Time{}
+	if len(rows) > 0 {
+		cache.until = time.Now().Add(5 * time.Minute)
+	}
+}
+
+func (n *Node) agyCatalog(ctx context.Context) ModelCatalog {
+	// Discovery may update the cache under infoMu. Resolve the active
+	// adapter before taking the catalog lock, never the other way round.
+	cli, _ := n.activeRuntime("agy").(*agent.Agy)
+	cache := &n.agyModels
+	cache.Lock()
+	defer cache.Unlock()
+	if cache.owner == cli && time.Now().Before(cache.until) {
 		return cache.result
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	bin := expandHome(n.cfg.Agy.Path)
-	if cli, ok := n.activeRuntime("agy").(*agent.Agy); ok {
+	if cli != nil {
 		bin = cli.Path
 	}
 	if bin == "" {
@@ -58,9 +86,7 @@ func (n *Node) agyCatalog(ctx context.Context) ModelCatalog {
 	out := ModelCatalog{Default: n.cfg.Agy.Model}
 	// Do not surface CLI output on error: account verification URLs may include tokens.
 	if err == nil {
-		for _, model := range agent.AgyModels(string(raw)) {
-			out.Models = append(out.Models, ModelOption{ID: model[0], Name: model[1]})
-		}
+		out = n.agyOptions(agent.AgyModels(string(raw)))
 	}
 	if ctx.Err() != nil {
 		out.Warning = "agy 模型检测超时，请检查 agy 登录状态后重试。"
@@ -76,6 +102,6 @@ func (n *Node) agyCatalog(ctx context.Context) ModelCatalog {
 			out.Warning = "agy 需要 Google 账号验证。请先在本机运行 agy login 完成验证。"
 		}
 	}
-	cache.result = out
+	cache.owner, cache.result = cli, out
 	return out
 }

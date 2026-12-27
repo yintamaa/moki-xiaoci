@@ -10,7 +10,7 @@ import (
 )
 
 func TestIsolatedChat(t *testing.T) {
-	for _, mode := range []string{"direct", "default", "escalate", "unsupported", "ignored"} {
+	for _, mode := range []string{"direct", "default", "whole", "escalate", "unsupported", "ignored"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "codex")
@@ -37,7 +37,7 @@ case "$thread" in
     echo '{"method":"item/agentMessage/delta","params":{"threadId":"abc","turnId":"turn","delta":"<NEED"}}'
     echo '{"method":"item/completed","params":{"threadId":"abc","item":{"type":"agentMessage","text":"<NEED_TOOLS>"}}}'
    else
-    echo '{"method":"item/agentMessage/delta","params":{"threadId":"abc","turnId":"turn","delta":"hello"}}'
+    if [ "$MODE" != whole ]; then echo '{"method":"item/agentMessage/delta","params":{"threadId":"abc","turnId":"turn","delta":"hello"}}'; fi
     echo '{"method":"item/completed","params":{"threadId":"abc","item":{"type":"agentMessage","text":"hello world"}}}'
    fi
    ;;
@@ -67,7 +67,7 @@ echo '{"method":"turn/completed","params":{"threadId":"abc","turn":{"id":"turn",
 			if mode == "default" {
 				spec.Effort = ""
 			}
-			direct := mode == "direct" || mode == "default"
+			direct := mode == "direct" || mode == "default" || mode == "whole"
 			checkouts := 0
 			spec.NativeWorkdir = func(context.Context) (string, error) { checkouts++; return dir, nil }
 			err := (&Codex{Path: path}).Run(ctx, spec, func(ev Event) {
@@ -83,10 +83,19 @@ echo '{"method":"turn/completed","params":{"threadId":"abc","turn":{"id":"turn",
 			}
 			r := results[0]
 			if direct {
-				if checkouts != 0 || !r.Chat || r.InputTokens != 123 || r.SessionID != "" || r.Text != "hello world" || preview != "hello" || live {
+				ms := r.ChatTiming
+				if ms == nil || ms.Initialized < 0 || ms.Initialized > ms.Thread || ms.Thread > ms.Turn || ms.Turn > ms.Completed ||
+					(ms.FirstDelta == nil) != (mode == "whole") || ms.FirstDelta != nil && (ms.Turn > *ms.FirstDelta || *ms.FirstDelta > ms.Completed) {
+					t.Fatalf("invalid timing %+v", ms)
+				}
+				wantPreview := "hello"
+				if mode == "whole" {
+					wantPreview = ""
+				}
+				if checkouts != 0 || !r.Chat || r.InputTokens != 123 || r.SessionID != "" || r.Text != "hello world" || preview != wantPreview || live {
 					t.Fatalf("%+v %q", r, preview)
 				}
-			} else if checkouts != 1 || r.Chat || r.Text != "native" || !live || strings.Contains(preview, "NEED") {
+			} else if checkouts != 1 || r.Chat || r.ChatTiming != nil || r.Text != "native" || !live || strings.Contains(preview, "NEED") {
 				t.Fatalf("%+v %q", r, preview)
 			}
 		})

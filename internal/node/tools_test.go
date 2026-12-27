@@ -260,3 +260,72 @@ esac
 		}
 	}
 }
+
+func TestAgyCatalogReusesVerifiedProbeButNeverSkipsRecheck(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	t.Setenv("HOME", dir)
+	calls := filepath.Join(dir, "calls")
+	t.Setenv("AGY_TEST_CALLS", calls)
+	t.Setenv("AGY_TEST_MODEL", "initial")
+	path := filepath.Join(dir, "agy")
+	err := os.WriteFile(path, []byte(`#!/bin/sh
+case "$*" in
+ --version) echo 'agy v1.6.4';;
+ 'login --status') [ -z "$AGY_TEST_DENIED" ];;
+ models)
+  echo 'checked' >>"$AGY_TEST_CALLS"
+  if [ "$AGY_TEST_MODEL" = "blocked" ]; then echo "Verification Required https://private"; exit 1; fi
+  echo "id  name"
+  echo "$AGY_TEST_MODEL  Example"
+  echo "link  https://private"
+  ;;
+ *) exit 1;;
+esac
+`), 0700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Name: "local", DataDir: t.TempDir(), Agy: RuntimeConfig{Enabled: true, Path: path, Model: "configured"}, Workspaces: []Workspace{{Name: "repo", Path: t.TempDir()}}}
+	n, err := New(cfg, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect := func(label string, reads int) {
+		t.Helper()
+		list, err := n.ProjectModels(ctx, "agy", "repo")
+		callsMade, _ := os.ReadFile(calls)
+		if err != nil || len(list.Models) != 1 || list.Default != "configured" || list.Models[0].ID != label || strings.Count(string(callsMade), "checked") != reads {
+			t.Fatal(list, err, string(callsMade))
+		}
+	}
+	n.Info(ctx)
+	expect("initial", 1)
+	expect("initial", 1)
+	t.Setenv("AGY_TEST_MODEL", "second")
+	if _, err := n.ChangeTool(ctx, "repo", "agy", "refresh", ""); err != nil {
+		t.Fatal(err)
+	}
+	expect("second", 2)
+	t.Setenv("AGY_TEST_DENIED", "yes")
+	if _, err := n.ChangeTool(ctx, "repo", "agy", "refresh", ""); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := n.ProjectModels(ctx, "agy", "repo"); err == nil || len(list.Models) != 0 {
+		t.Fatal("stale successful check exposed", list, err)
+	}
+	t.Setenv("AGY_TEST_DENIED", "")
+	if _, err := n.ChangeTool(ctx, "repo", "agy", "refresh", ""); err != nil {
+		t.Fatal(err)
+	}
+	expect("second", 3)
+	n.agyModels.until = time.Time{}
+	t.Setenv("AGY_TEST_MODEL", "blocked")
+	list, err := n.ProjectModels(ctx, "agy", "repo")
+	if err != nil || len(list.Models) != 0 || !list.VerificationRequired || strings.Contains(list.Warning, "private") {
+		t.Fatal(list, err)
+	}
+	t.Setenv("AGY_TEST_MODEL", "recovered")
+	expect("recovered", 5)
+}

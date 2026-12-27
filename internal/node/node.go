@@ -213,7 +213,7 @@ type Node struct {
 
 	quotaReads sync.Map // deduplicate simultaneous requests for the same adapter
 	models     modelCache
-	agyModels  modelCache
+	agyModels  agyCache
 	infoMu     sync.Mutex
 	info       *Info
 	toolMu     sync.Mutex

@@ -118,6 +118,18 @@ func TestMemoryInterestsOnlyVisibleInPersonalView(t *testing.T) {
 		}
 	}
 	const route = "/api/knowledge?tab=preferences&interests=1"
+	counts := func(n int) {
+		t.Helper()
+		w := do(h, "GET", "/api/knowledge/interest", "", nil)
+		var recent []map[string]any
+		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(w.Body.Bytes(), &recent) != nil || recent == nil || len(recent) != n {
+			t.Fatal(w.Code, w.Body)
+		}
+		if n == 1 && (len(recent[0]) != 2 || recent[0]["label"] != "交互和文案" || recent[0]["count"] != float64(3)) {
+			t.Fatal("only closed labels and distinct counts are allowed", recent)
+		}
+	}
+	counts(1)
 	get := func(path string) *memory.Interests {
 		t.Helper()
 		w := do(h, "GET", path, "", nil)
@@ -147,6 +159,7 @@ func TestMemoryInterestsOnlyVisibleInPersonalView(t *testing.T) {
 		t.Fatal(r)
 	}
 	post(header, hide, 200)
+	counts(0)
 	if r := get(route); r == nil || len(r.Recent) != 0 || len(r.Hidden) != 1 {
 		t.Fatal(r)
 	}
@@ -160,4 +173,5 @@ func TestMemoryInterestsOnlyVisibleInPersonalView(t *testing.T) {
 	if get(route) != nil {
 		t.Fatal("interests while paused")
 	}
+	counts(0)
 }

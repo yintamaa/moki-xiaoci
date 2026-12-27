@@ -1,5 +1,5 @@
 import { tr } from "@life-agent/language/locale";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "./memory.css";
 
 export type Receipt = {
@@ -16,6 +16,7 @@ export type Interests = {
   recent: (Category & { count: number; examples: { at: number; task: string; seq: number }[] })[];
   hidden?: Category[];
 };
+export type Frequency = { label: string; count: number };
 
 function reasonLabel(reason: Reference["reason"]) {
   const reasons = { project: tr("当前项目"), match: tr("内容相关"), product: tr("产品体验"), delivery: tr("交付进展"), default: tr("常用背景"), review: tr("回顾偏好") };
@@ -144,7 +145,49 @@ export function MemoryReceipt({ receipt, changed, undo, href }: {
   </div>;
 }
 
-export function MemoryContext({ items, interests, href }: { items?: Reference[]; interests?: number; href?: string }) {
+// Only the pending direct review can expand, and only until the first output.
+// A later question, pending input or tool call must not borrow older facts.
+export function waitingReview<T extends { type: string; payload: { text?: string; interests?: number; included?: Reference[]; queued?: boolean; mode?: string } }>(events: T[]): T | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.type === "state" && e.payload.text === "running" || e.type === "session" || e.type === "usage" || e.type === "thinking") continue;
+    const request = events[i - 1];
+    if (e.type !== "memory_context" || request?.type !== "user" || request.payload.queued || request.payload.mode) return;
+    const { included, interests } = e.payload;
+    if (included?.some(r => r.reason !== "review" || r.project || r.linked)) return;
+    if (interests !== undefined && (!Number.isSafeInteger(interests) || interests < 0)) return;
+    return included?.length || (interests ?? 0) > 0 ? e : undefined;
+  }
+}
+
+export type WatchTopics = (show: (topics: Frequency[]) => void) => () => void;
+
+// This panel is a live view of the workbench, never a generated response.
+// Keep only the most recent read in memory and fall back to the link.
+function PendingReview({ items, count, root, watch }: {
+  items?: Reference[]; count: number; root: string; watch: WatchTopics;
+}) {
+  const [topics, set] = useState<Frequency[]>([]);
+  useEffect(() => count ? watch(set) : undefined, [count, watch]);
+  const visible = items?.filter(item => item.title).slice(0, 2);
+  const preferences = root + "?tab=preferences";
+  return <div className="memory-wait">
+    {count > 0 && <a href={preferences + "&show=interests"}>
+      <span>{tr("近 7 天常提")}</span>
+      {topics.slice(0, Math.min(count, 3)).map(topic =>
+        <span key={topic.label}><strong>{tr(topic.label)}</strong>{tr("{0} 个会话", topic.count)}</span>)}
+      {!topics.length && <span>{tr("核对近期关注的 {0} 个方向", count)}</span>}
+    </a>}
+    {!!items?.length && <a href={preferences}>
+      <span>{tr("已保存的偏好")}</span>
+      {visible?.length ? visible.map(item => <strong key={item.id}>{item.title}</strong>) :
+        <span>{tr("原版本已变更或移除")}</span>}
+    </a>}
+  </div>;
+}
+
+export function MemoryContext({ items, interests, href, watch }: { items?: Reference[]; interests?: number; href?: string; watch?: WatchTopics }) {
+  if (watch && href) return <PendingReview items={items} count={interests ?? 0} root={href} watch={watch}/>;
   const recent = href && interests && Number.isSafeInteger(interests) && interests > 0 ?
     <a className="memory-recent-link" href={href + "?tab=preferences&show=interests"}>{tr("核对近期关注的 {0} 个方向", interests)}</a> : null;
   if (!items?.length) return recent;

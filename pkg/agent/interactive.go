@@ -150,6 +150,8 @@ func (c *Codex) runInteractive(ctx context.Context, s Spec, emit func(Event)) (e
 }
 
 func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (err error) {
+	started := time.Now()
+	var timing ChatTiming
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := toolcmd.CommandContext(ctx, c.path(), "app-server")
@@ -285,6 +287,7 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 				}
 				switch id {
 				case "1":
+					timing.Initialized = time.Since(started).Milliseconds()
 					if err = enc.Encode(map[string]any{"method": "initialized", "params": map[string]any{}}); err != nil {
 						return err
 					}
@@ -309,6 +312,7 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 						return err
 					}
 				case "2":
+					timing.Thread = time.Since(started).Milliseconds()
 					var res struct {
 						Thread               struct{ ID string }
 						Model                string
@@ -349,6 +353,7 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 						return err
 					}
 				case "3":
+					timing.Turn = time.Since(started).Milliseconds()
 					var res struct{ Turn struct{ ID string } }
 					if json.Unmarshal(m.Result, &res) != nil || res.Turn.ID == "" {
 						return errors.New("Codex 未返回回合 ID")
@@ -418,6 +423,10 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 				}
 			case "item/agentMessage/delta":
 				if turn != "" && p.TurnID == turn {
+					if s.Chat != nil && timing.FirstDelta == nil && p.Delta != "" {
+						elapsed := time.Since(started).Milliseconds()
+						timing.FirstDelta = &elapsed
+					}
 					partial.add(p.ItemID, p.Delta, s)
 				}
 			case "item/started":
@@ -457,6 +466,8 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 						return errNativeRequired
 					}
 					result.Chat = true
+					timing.Completed = time.Since(started).Milliseconds()
+					result.ChatTiming = &timing
 				} else {
 					result.SessionID = thread
 				}

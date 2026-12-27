@@ -27,6 +27,13 @@
 .memory-mode [role=switch] span { width:8px; height:8px; border-radius:50%; background:var(--muted); }
 .memory-mode [aria-checked=true] span { background:var(--ok); }
 .memory-recent-link { display:inline-flex; align-items:center; min-height:36px; color:var(--accent); font-size:13px; text-underline-offset:3px; }
+.memory-wait { display:grid; gap:4px; border-inline-start:2px solid var(--border); padding-inline-start:12px; font-size:13px; color:var(--text-2); }
+.memory-wait a { color:inherit; display:grid; gap:3px; padding-block:6px; text-decoration:none; line-height:1.5; }
+.memory-wait a:hover strong, .memory-wait a:focus-visible strong { color:var(--accent); text-decoration:underline; }
+.memory-wait a > span { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 10px; }
+.memory-wait strong { color:var(--text); font-weight:500; overflow-wrap:anywhere; }
+.memory-wait a > span:first-child { font-size:12px; color:var(--accent); }
+.memory-wait a > span:first-child::after { content:"›"; }
 .memory-interests, .memory-hint { color:var(--text-2); font-size:13px; line-height:1.6; overflow-wrap:anywhere; }
 .memory-interests strong { color:var(--text); font-weight:600; }
 .memory-interests summary { cursor:pointer; padding-block:10px; }
