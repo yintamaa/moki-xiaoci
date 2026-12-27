@@ -50,7 +50,8 @@ function mood(s: AssistantState | null): { mood: HedgehogMood; line: string } {
   const questions = s.main.team?.retired ? 0 : Object.keys(s.main.team?.questions ?? {}).length;
   if (s.approvals?.length) return { mood: "waiting", line: tr("{0} 个操作等你批准", s.approvals.length) };
   if (questions) return { mood: "waiting", line: tr("{0} 个问题等你回复", questions) };
-  if (s.busy) return { mood: "thinking", line: s.queued ? tr("在想事情，你还有 {0} 条消息排着", s.queued) : tr("在想事情…") };
+  if (s.busy) return { mood: "busy", line: s.queued ? tr("还有 {0} 条消息在排队", s.queued)
+    : s.main.status === "queued" ? tr("正在排队") : s.preview ? tr("正在回答") : tr("正在处理") };
   if (needs) return { mood: "waiting", line: tr("{0} 项任务等你确认", needs) };
   if (review) return { mood: "thinking", line: tr("{0} 项任务等小刺验收", review) };
   if (running) return { mood: "busy", line: tr("{0} 项任务进行中", running) };
