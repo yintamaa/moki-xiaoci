@@ -8,6 +8,7 @@ export type Receipt = {
 };
 export type Reference = {
   id: string; updated: number; title?: string; project?: string; linked?: boolean;
+  personal?: boolean; example?: { task: string; reply: number };
   reason?: "match" | "project" | "default" | "product" | "delivery" | "review";
 };
 export type Activity = { updated: number; task: string; at: number; count: number; reply?: number; reason?: Reference["reason"] };
@@ -60,11 +61,28 @@ export function MemoryActivity({ usage, updated, href, stamp }: {
   </div>;
 }
 
+type MemoryEvent = { payload: {
+  memory?: Receipt; memory_changed?: boolean; included?: Reference[];
+} };
+
+function hideReference(item: Reference) {
+  return { ...item, title: undefined, example: undefined };
+}
+
+// Only keep the original receipt when the conversation leaves the screen.
+// Resolve labels and example links again on the next authorized read.
+export function maskMemoryEvents<T extends MemoryEvent>(events: T[]): T[] {
+  if (!events.some(e => e.payload.included?.some(ref => ref.title || ref.example) ||
+    (e.payload.memory?.id && !e.payload.memory_changed))) return events;
+  return events.map(e => {
+    if (!e.payload.included && !e.payload.memory?.id) return e;
+    return { ...e, payload: { ...e.payload, memory_changed: true, included: e.payload.included?.map(hideReference) } };
+  });
+}
+
 // New events arrive incrementally. Retire stale actions and titles even
 // when the original item is still mounted on the same timeline.
-export function appendMemoryEvents<T extends { payload: {
-  memory?: Receipt; memory_changed?: boolean; included?: Reference[];
-} }>(previous: T[], incoming: T[]): T[] {
+export function appendMemoryEvents<T extends MemoryEvent>(previous: T[], incoming: T[]): T[] {
   const retired = new Set(incoming.map(e => e.payload.memory?.replaced_id).filter(Boolean));
   const all = [...previous, ...incoming];
   if (!retired.size) return all;
@@ -73,7 +91,7 @@ export function appendMemoryEvents<T extends { payload: {
     if (!retired.has(memory?.id) && !included?.some(item => retired.has(item.id))) return event;
     if (memory?.action === "forgotten" && memory.replaced_id === memory.id) return event;
     return { ...event, payload: { ...event.payload, memory_changed: true,
-      included: included?.map(item => retired.has(item.id) ? { ...item, title: undefined } : item) } };
+      included: included?.map(item => retired.has(item.id) ? hideReference(item) : item) } };
   });
 }
 
@@ -161,15 +179,22 @@ export function waitingReview<T extends { type: string; payload: { text?: string
 }
 
 export type WatchTopics = (show: (topics: Frequency[]) => void) => () => void;
+type AnswerHref = (task: string, seq: number) => string;
+
+function exampleLink(ref: Reference, href?: AnswerHref) {
+  const ex = ref.example;
+  if (href && ref.reason === "review" && ref.personal && !ref.project && !ref.linked && ref.title &&
+    ex?.task && Number.isSafeInteger(ex.reply) && ex.reply > 0) return href(ex.task, ex.reply);
+}
 
 // This panel is a live view of the workbench, never a generated response.
 // Keep only the most recent read in memory and fall back to the link.
-function PendingReview({ items, count, root, watch }: {
-  items?: Reference[]; count: number; root: string; watch: WatchTopics;
+function PendingReview({ items, count, root, watch, answerHref }: {
+  items?: Reference[]; count: number; root: string; watch: WatchTopics; answerHref?: AnswerHref;
 }) {
   const [topics, set] = useState<Frequency[]>([]);
   useEffect(() => count ? watch(set) : undefined, [count, watch]);
-  const visible = items?.filter(item => item.title).slice(0, 2);
+  const visible = items?.filter((item): item is Reference & { title: string } => !!item.title).slice(0, 2);
   const preferences = root + "?tab=preferences";
   return <div className="memory-wait">
     {count > 0 && <a href={preferences + "&show=interests"}>
@@ -178,26 +203,62 @@ function PendingReview({ items, count, root, watch }: {
         <span key={topic.label}><strong>{tr(topic.label)}</strong>{tr("{0} 个会话", topic.count)}</span>)}
       {!topics.length && <span>{tr("核对近期关注的 {0} 个方向", count)}</span>}
     </a>}
-    {!!items?.length && <a href={preferences}>
-      <span>{tr("已保存的偏好")}</span>
-      {visible?.length ? visible.map(item => <strong key={item.id}>{item.title}</strong>) :
-        <span>{tr("原版本已变更或移除")}</span>}
-    </a>}
+    {!!items?.length && <div className="memory-wait-saved">
+      <a href={preferences}>
+        <span>{tr("已保存的偏好")}</span>
+        {!visible?.length && <span>{tr("原版本已变更或移除")}</span>}
+      </a>
+      {visible?.map(item => {
+        const example = exampleLink(item, answerHref);
+        return <div key={item.id}>
+          <a href={memoryHref(root, item)}><strong>{preferenceTitle(item.title)}</strong></a>
+          {example && <a className="memory-wait-link" href={example} aria-label={tr("查看「{0}」对应的答复", item.title)}>{tr("看原答复")}</a>}
+        </div>;
+      })}
+    </div>}
   </div>;
 }
 
-export function MemoryContext({ items, interests, href, watch }: { items?: Reference[]; interests?: number; href?: string; watch?: WatchTopics }) {
-  if (watch && href) return <PendingReview items={items} count={interests ?? 0} root={href} watch={watch}/>;
+// Only the immediately preceding direct review can supply examples for
+// the final visible answer. Previous turns must never label a new reply.
+export function ReviewAnswers({ turns, href }: {
+  turns: { type: string; payload: { is_error?: boolean; queued?: boolean; mode?: string; included?: Reference[] } }[];
+  href: AnswerHref;
+}) {
+  const [user, review, answer] = turns.slice(-3);
+  if (user?.type !== "user" || user.payload.queued || user.payload.mode || review?.type !== "memory_context" ||
+    answer?.type !== "result" || answer.payload.is_error) return null;
+  const links = new Map<string, string>();
+  for (const ref of review.payload.included ?? []) {
+    if (ref.reason !== "review" || ref.project || ref.linked) return null;
+    const link = exampleLink(ref, href);
+    if (link && ref.title && !links.has(link) && links.size < 2) links.set(link, ref.title);
+  }
+  if (!links.size) return null;
+  return <div className="memory-answers">
+    <span>{tr("对照当时的答复")}</span>
+    {[...links].map(([link, title]) => <a key={link} href={link} aria-label={tr("查看「{0}」对应的答复", title)}>
+      <span>{preferenceTitle(title)}</span><span aria-hidden="true">›</span>
+    </a>)}
+  </div>;
+}
+
+export function MemoryContext({ items, interests, href, watch, answerHref }: {
+  items?: Reference[]; interests?: number; href?: string; watch?: WatchTopics; answerHref?: AnswerHref;
+}) {
+  if (watch && href) return <PendingReview items={items} count={interests ?? 0} root={href} watch={watch} answerHref={answerHref}/>;
   const recent = href && interests && Number.isSafeInteger(interests) && interests > 0 ?
     <a className="memory-recent-link" href={href + "?tab=preferences&show=interests"}>{tr("核对近期关注的 {0} 个方向", interests)}</a> : null;
   if (!items?.length) return recent;
   const review = items.every(item => item.reason === "review");
+  const single = answerHref && !review && items.length === 1 && items[0].personal && !items[0].project && !items[0].linked && items[0].title;
   return <><details className="memory-context">
-    <summary>{review ? tr("回顾了 {0} 条个人偏好", items.length) : tr("本轮附带 {0} 条记忆", items.length)}</summary>
+    <summary>{single ? tr("本次参考 · {0}", preferenceTitle(single)) :
+      review ? tr("回顾了 {0} 条个人偏好", items.length) : tr("本轮附带 {0} 条记忆", items.length)}</summary>
     <ul>{items.map(item => <li key={item.id}>
       {item.project && <b>#{item.project} · </b>}
       {!item.title ? tr("原版本已变更或移除") : <>
-        {href && !item.linked ? <a href={memoryHref(href, item)}>{item.title}</a> : item.title}
+        {href && !item.linked ? <a href={memoryHref(href, item)}>{single ? tr("查看或修改偏好") : item.title}</a> : item.title}
         {!review && !item.project && reasonLabel(item.reason) && <span> · {reasonLabel(item.reason)}</span>}
       </>}
     </li>)}</ul>

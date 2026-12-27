@@ -119,6 +119,43 @@ test("only an unanswered direct review may show live topics and at most two curr
   assert.doesNotMatch(render({}), /memory-wait/);
 });
 
+test("personal review links the right answers and retires edited versions", async t => {
+  const { MemoryContext, ReviewAnswers, appendMemoryEvents, maskMemoryEvents } = await load(t, "memory");
+  const href = (id, seq) => "#/session?id=" + encodeURIComponent(id) + "&event=" + seq;
+  const example = { task: "example&id=other", reply: 14 };
+  const item = { id: "q", title: "简短汇报", updated: 4, personal: true, reason: "review", example };
+  const user = { type: "user", payload: {} }, answer = { type: "result", payload: {} };
+  const receipt = (...included) => ({ type: "memory_context", payload: { included } });
+  const render = (...turns) => renderToStaticMarkup(createElement(ReviewAnswers, { turns, href }));
+  const context = (items, extra) => renderToStaticMarkup(createElement(MemoryContext,
+    { items, href: "#/memory", answerHref: href, ...extra }));
+  const many = receipt(item, { ...item, id: "dup" },
+    { ...item, id: "c", title: "先说结论", example: { ...example, reply: 22 } },
+    { ...item, id: "d", title: "最后一条", example: { ...example, reply: 33 } });
+  const html = render(user, many, answer);
+  assert.match(html, /对照当时的答复.*example%26id%3Dother&amp;event=14.*event=22/);
+  assert.equal((html.match(/<a /g) ?? []).length, 2);
+  assert.doesNotMatch(html, /最后一条/);
+  for (const change of [{personal:false}, {project:"P"}, {title:undefined}, {linked:true}, {reason:"default"},
+    {example:undefined}, {example:{task:"bad",reply:-1}}]) {
+    assert.equal(render(user, receipt({...item, ...change}), answer), "");
+  }
+  for (const turns of [[many, answer], [user, many, user, answer], [user, many, { ...answer, payload:{is_error:true} }],
+    [{ ...user, payload:{queued:true} }, many, answer], [user, many, answer, user]]) assert.equal(render(...turns), "");
+  assert.match(context([item], { watch: () => () => {} }), /已保存的偏好.*简短汇报.*看原答复/);
+  assert.match(context([{ ...item, reason:"delivery" }]), /本次参考 · 简短汇报.*查看或修改偏好/);
+  assert.doesNotMatch(context([{ ...item, reason:"delivery" }], { answerHref:undefined }), /本次参考/);
+  const edited = appendMemoryEvents([receipt(item)], [{ payload:{ memory:{replaced_id:"q"} } }]);
+  assert.equal(edited[0].payload.included[0].example, undefined);
+  assert.equal(render(user, edited[0], answer), "");
+  const masked = maskMemoryEvents([user, many, answer]);
+  assert.equal(render(...masked), "");
+  assert.equal(maskMemoryEvents(masked), masked);
+  assert(!masked[1].payload.included.some(ref => ref.title || ref.example));
+  assert.equal(masked[0], user);
+  assert.equal(render(user, many, answer), html);
+});
+
 test("already handled preferences have no duplicate save action on brief acknowledgements", async t => {
   const { memoryReplies } = await load(t, "memory");
   const request = { type:"user", seq:1, payload:{ memory:{ action:"saved" } } };

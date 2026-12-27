@@ -6,6 +6,15 @@
 .memory-receipt span { flex-basis:100%; }
 .memory-context { color:var(--text-2); font-size:12px; line-height:1.6; margin:4px 0; overflow-wrap:anywhere; }
 .memory-context summary { cursor:pointer; padding:5px 0; }
+.memory-answers {
+  display:grid; gap:2px; justify-items:start; margin:10px 0 4px; max-width:100%;
+  color:var(--text-2); line-height:1.5; font-size:13px;
+}
+.memory-answers a {
+  display:inline-flex; align-items:center; gap:8px; max-width:100%; color:var(--accent);
+  min-height:30px; overflow-wrap:anywhere; text-decoration:none;
+}
+.memory-answers a:hover span:first-child { text-decoration:underline; text-underline-offset:3px; }
 .memory-context ul { padding-left:20px; margin:4px 0; }
 .memory-context li { padding-block:3px; }
 .memory-context a, .memory-filter a, .memory-activity a { color:var(--accent); text-underline-offset:3px; }
@@ -34,6 +43,9 @@
 .memory-wait strong { color:var(--text); font-weight:500; overflow-wrap:anywhere; }
 .memory-wait a > span:first-child { font-size:12px; color:var(--accent); }
 .memory-wait a > span:first-child::after { content:"›"; }
+.memory-wait-saved > div { display:flex; align-items:center; gap:16px; }
+.memory-wait-saved a { align-content:center; min-width:0; padding-block:3px; }
+.memory-wait-saved .memory-wait-link { flex:none; color:var(--accent); font-size:12px; text-decoration:underline; text-underline-offset:3px; }
 .memory-interests, .memory-hint { color:var(--text-2); font-size:13px; line-height:1.6; overflow-wrap:anywhere; }
 .memory-interests strong { color:var(--text); font-weight:600; }
 .memory-interests summary { cursor:pointer; padding-block:10px; }
@@ -48,6 +60,7 @@
 .memory-interest button:disabled { opacity:.55; cursor:default; }
 .memory-interest button:hover { text-decoration:underline; }
 @media (pointer:coarse) {
+  .memory-answers a, .memory-wait-saved a { min-height:44px; }
   .memory-interest a, .memory-interest button, .memory-recent-link { min-height:44px; }
   .memory-interests summary { padding-block:12px; }
   .memory-receipt a,.memory-receipt button,.memory-context summary { padding-block:11px; }

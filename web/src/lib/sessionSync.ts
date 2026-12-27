@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { api, ApiError, subscribe } from "../api";
-import { appendMemoryEvents } from "../packages/memory";
+import { appendMemoryEvents, maskMemoryEvents } from "../packages/memory";
 import { coalesce, createReadRecovery, createSessionCache, observeTail } from "../packages/session-sync";
 import type { OutsideSession, Task, TaskEvent } from "../types";
 import { outsideKey, parseOutsideKey } from "./agents";
@@ -15,14 +15,7 @@ const cache = createSessionCache<TaskEvent>({
   },
   pageSize: key => parseOutsideKey(key) ? 400 : 500,
   append: appendMemoryEvents,
-  mask(events) {
-    if (!events.some(e => e.payload.included?.some(ref => ref.title) || (e.payload.memory?.id && !e.payload.memory_changed))) return events;
-    return events.map(e => {
-      if (!e.payload.included && !e.payload.memory?.id) return e;
-      return { ...e, payload: { ...e.payload, memory_changed: true,
-        included: e.payload.included?.map(ref => ({ ...ref, title: undefined })) } };
-    });
-  },
+  mask: maskMemoryEvents,
   revoked: e => e instanceof ApiError && (e.status === 401 || e.status === 403),
 });
 

@@ -24,14 +24,14 @@ func TestSlowChatLogsElapsedValuesOnly(t *testing.T) {
 	if buf.Len() != 0 {
 		t.Fatal(buf.String())
 	}
-	first := int64(28715)
-	logSlowChat(logger, &agent.ChatTiming{FirstDelta: &first, Completed: 30_000})
-	if !strings.Contains(buf.String(), "first_delta_ms=28715 completed_ms=30000") {
+	first, last := int64(28715), int64(23000)
+	logSlowChat(logger, &agent.ChatTiming{FirstDelta: &first, Completed: 30_000, RetryNotices: 2, LastRetry: &last})
+	if !strings.Contains(buf.String(), "retry_notices=2 last_retry_ms=23000 first_delta_ms=28715 completed_ms=30000") {
 		t.Fatal(buf.String())
 	}
 	buf.Reset()
 	logSlowChat(slog.New(slog.NewJSONHandler(&buf, nil)), &agent.ChatTiming{Completed: 32_000})
-	if !strings.Contains(buf.String(), `"first_delta_ms":null`) {
+	if !strings.Contains(buf.String(), `"first_delta_ms":null`) || !strings.Contains(buf.String(), `"last_retry_ms":null`) {
 		t.Fatal(buf.String())
 	}
 }

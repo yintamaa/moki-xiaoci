@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,7 @@ func TestMemoryActivityOnlyLinksTheMatchingAnswer(t *testing.T) {
 		{"cancelled", "cancelled", "其他答复", false},
 		{"empty", "state", "   \n", false},
 		{"control", "state", "```xiaoci\n{}\n```", false},
+		{"failed", "state", "a runtime error", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			now = now.Add(time.Second)
@@ -65,7 +67,7 @@ func TestMemoryActivityOnlyLinksTheMatchingAnswer(t *testing.T) {
 			}
 			push("memory_context", map[string]any{"included": []memory.Reference{ref}})
 			push(tc.boundary, map[string]string{"text": "something else"})
-			first := push("result", map[string]string{"text": tc.answer})
+			first := push("result", map[string]any{"text": tc.answer, "is_error": tc.name == "failed"})
 			push("user", map[string]string{"text": "next"})
 			push("result", map[string]string{"text": "unrelated"})
 			got, err := s.RecentMemory(ctx, []Knowledge{item}, now)
@@ -78,6 +80,68 @@ func TestMemoryActivityOnlyLinksTheMatchingAnswer(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReviewLabelsResolveOnlyEarlierPersonalAnswers(t *testing.T) {
+	ctx, s := t.Context(), newStore(t)
+	now := time.Now()
+	pref, err := s.SaveKnowledge(ctx, Knowledge{State: "active", Kind: "偏好", Title: "顺序", Body: "不回传个人正文"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := memory.Reference{ID: pref.ID, Updated: pref.Updated, Reason: "delivery"}
+	push := func(kind string, payload any) int64 {
+		t.Helper()
+		at := now.Add(-time.Minute)
+		if kind == "result" {
+			at = now.Add(-10 * time.Second)
+		}
+		seq, err := s.AppendTaskEvent(ctx, "previous", kind, payload, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return seq
+	}
+	push("memory_context", map[string]any{"included": []memory.Reference{ref}})
+	answer := push("result", map[string]any{"text": "不回传旧回答"})
+	check := func(at time.Time, ref memory.Reference, want bool) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"included": []memory.Reference{ref}})
+		events := []TaskEvent{{Type: "memory_context", At: at, Payload: raw}}
+		if err := s.LabelMemoryEvents(ctx, events); err != nil {
+			t.Fatal(err)
+		}
+		got := string(events[0].Payload)
+		if strings.Contains(got, "不回传") || strings.Contains(got, "previous") != want ||
+			strings.Contains(got, `"example"`) != want || strings.Contains(string(raw), "previous") {
+			t.Fatal(got)
+		}
+		if want {
+			var rows struct {
+				Included []struct{ Example MemoryActivity }
+			}
+			if err := json.Unmarshal(events[0].Payload, &rows); err != nil || len(rows.Included) != 1 ||
+				rows.Included[0].Example.Reply != answer || rows.Included[0].Example.Task != "previous" {
+				t.Fatal(got)
+			}
+		}
+	}
+	check(now, ref, false)
+	ref.Reason = "review"
+	check(now, ref, true)
+	check(now.Add(-2*time.Minute), ref, false)
+	check(now.Add(-30*time.Second), ref, false) // request in flight at review time
+	check(now.Add(-10*time.Second), ref, false) // same millisecond is ambiguous
+	ref.Project = "workspace"
+	check(now, ref, false)
+	ref.Project = ""
+	ref.Updated--
+	check(now, ref, false)
+	ref.Updated++
+	if err := s.DeleteKnowledge(ctx, pref.ID, pref.Updated); err != nil {
+		t.Fatal(err)
+	}
+	check(now, ref, false)
 }
 
 func TestMemoryPreferencesFilterBeforeLimit(t *testing.T) {

@@ -328,6 +328,7 @@ func digestible(text string) bool {
 // revisions; deleting or editing a memory cannot expose its old title here.
 func (s *Store) LabelMemoryEvents(ctx context.Context, events []TaskEvent) error {
 	ids := map[string]bool{}
+	reviewed := map[string]int64{}
 	type payload struct {
 		Included  []memory.Reference `json:"included"`
 		Interests int                `json:"interests"`
@@ -349,6 +350,9 @@ func (s *Store) LabelMemoryEvents(ctx context.Context, events []TaskEvent) error
 		}
 		for _, ref := range p.Included {
 			ids[ref.ID] = true
+			if e.Type == "memory_context" && ref.Reason == "review" && ref.Project == "" {
+				reviewed[ref.ID] = max(reviewed[ref.ID], ref.Updated)
+			}
 		}
 		found[i] = p
 	}
@@ -359,26 +363,40 @@ func (s *Store) LabelMemoryEvents(ctx context.Context, events []TaskEvent) error
 	if err != nil {
 		return err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,title,updated,state FROM knowledge WHERE id IN (SELECT key FROM json_each(?))`, string(keys))
+	rows, err := s.db.QueryContext(ctx, `SELECT id,title,updated,state,kind,project FROM knowledge WHERE id IN (SELECT key FROM json_each(?))`, string(keys))
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	titles := map[string]Knowledge{}
+	var eligible []Knowledge
 	for rows.Next() {
 		var k Knowledge
-		if err = rows.Scan(&k.ID, &k.Title, &k.Updated, &k.State); err != nil {
+		if err = rows.Scan(&k.ID, &k.Title, &k.Updated, &k.State, &k.Kind, &k.Project); err != nil {
 			return err
 		}
 		titles[k.ID] = k
+		if k.Updated > 0 && reviewed[k.ID] == k.Updated && personalPreference(k) {
+			eligible = append(eligible, k)
+		}
 	}
 	if err = rows.Err(); err != nil {
 		return err
 	}
+	// Resolve optional links only for direct reviews. Do not store conversation
+	// IDs in the receipt, feed them to the model or fail a transcript if the
+	// supplementary read is unavailable. Empty input skips the query.
+	activity, _ := s.RecentMemory(ctx, eligible, time.Now())
+	type example struct {
+		Task  string `json:"task"`
+		Reply int64  `json:"reply"`
+	}
 	type label struct {
 		memory.Reference
-		Title  string `json:"title,omitempty"`
-		Linked bool   `json:"linked,omitempty"`
+		Title    string   `json:"title,omitempty"`
+		Linked   bool     `json:"linked,omitempty"`
+		Personal bool     `json:"personal,omitempty"`
+		Example  *example `json:"example,omitempty"`
 	}
 	for i, p := range found {
 		if len(p.Included) > 0 && events[i].Type == "memory_context" {
@@ -388,6 +406,11 @@ func (s *Store) LabelMemoryEvents(ctx context.Context, events []TaskEvent) error
 				if k, ok := titles[ref.ID]; ok && k.Updated == ref.Updated && (k.State == "active" || k.State == "linked") {
 					entry.Title = k.Title
 					entry.Linked = k.State == "linked"
+					entry.Personal = ref.Project == "" && personalPreference(k)
+					if a := activity[ref.ID]; entry.Personal && ref.Reason == "review" &&
+						a.Updated == ref.Updated && a.Reply > 0 && a.At <= a.replyAt && a.replyAt < events[i].At.UnixMilli() {
+						entry.Example = &example{Task: a.Task, Reply: a.Reply}
+					}
 				}
 				labels = append(labels, entry)
 			}

@@ -32,6 +32,13 @@ case "$thread" in
     case "$start" in *'"effort":"high"'*'short prompt'*'"model":"custom"'*) ;; *) exit 3;; esac
    fi
    echo '{"id":3,"result":{"turn":{"id":"turn"}}}'
+   echo '{"method":"error","params":{"threadId":"other","turnId":"turn","willRetry":true}}'
+   echo '{"method":"error","params":{"threadId":"abc","turnId":"previous","willRetry":true}}'
+   echo '{"method":"error","params":{"threadId":"abc","turnId":"turn","willRetry":false}}'
+   if [ "$MODE" = direct ]; then
+    echo '{"method":"error","params":{"threadId":"abc","turnId":"turn","willRetry":true,"error":{"message":"private"}}}'
+    echo '{"method":"error","params":{"threadId":"abc","turnId":"turn","willRetry":true}}'
+   fi
    echo '{"method":"thread/tokenUsage/updated","params":{"threadId":"abc","turnId":"turn","tokenUsage":{"last":{"inputTokens":123}}}}'
    if [ "$MODE" = escalate ]; then
     echo '{"method":"item/agentMessage/delta","params":{"threadId":"abc","turnId":"turn","delta":"<NEED"}}'
@@ -87,6 +94,13 @@ echo '{"method":"turn/completed","params":{"threadId":"abc","turn":{"id":"turn",
 				if ms == nil || ms.Initialized < 0 || ms.Initialized > ms.Thread || ms.Thread > ms.Turn || ms.Turn > ms.Completed ||
 					(ms.FirstDelta == nil) != (mode == "whole") || ms.FirstDelta != nil && (ms.Turn > *ms.FirstDelta || *ms.FirstDelta > ms.Completed) {
 					t.Fatalf("invalid timing %+v", ms)
+				}
+				if mode == "direct" {
+					if ms.RetryNotices != 2 || ms.LastRetry == nil || *ms.LastRetry < ms.Turn || *ms.LastRetry > *ms.FirstDelta {
+						t.Fatalf("invalid retry timing %+v", ms)
+					}
+				} else if ms.RetryNotices != 0 || ms.LastRetry != nil {
+					t.Fatal("counted another turn or non-retry notification")
 				}
 				wantPreview := "hello"
 				if mode == "whole" {

@@ -488,6 +488,7 @@ export const chat = {
   "正在回答": "Responding",
   "正在处理": "Working",
   "正在思考": "Thinking",
+  "等待回复": "Waiting for a reply",
   // voice-draft
   "浏览器可能把音频发给语音识别服务。仅转写到草稿，不自动发送。开始中文听写？": "Your browser may send audio to a speech recognition service. Only your draft will change. Start dictation in Chinese?",
   "听写失败，请检查麦克风权限或使用系统听写。": "Dictation failed. Check microphone access or use system dictation.",

@@ -150,6 +150,19 @@ func TestPhoneSimulator(t *testing.T) {
 	must(t, err)
 	_, err = db.AppendTaskEvent(ctx, mainID, "today_context", map[string]any{"check_in": snapshot}, time.Now())
 	must(t, err)
+	offline := os.Getenv("MOKI_TEST_SECOND_OFFLINE")
+	if offline != "" {
+		// The second device will review this same preference in its next
+		// question. Use real event sequence numbers for the example link.
+		short := "我回来了，先看什么？"
+		used, err := db.MemoryContext(ctx, short, memory.Plan(short), 2200)
+		must(t, err)
+		if len(used.Included) != 1 || used.Included[0].Project != "" {
+			t.Fatal("missing personal preference")
+		}
+		_, err = db.AppendTaskEvent(ctx, mainID, "memory_context", map[string]any{"included": used.Included}, time.Now())
+		must(t, err)
+	}
 	answer := "先看逾期的那一件，确认是否还需要处理。"
 	tm.AppliedResult, err = db.AppendTaskEvent(ctx, mainID, "result", map[string]string{"text": answer}, time.Now())
 	must(t, err)
@@ -184,7 +197,6 @@ func TestPhoneSimulator(t *testing.T) {
 	if platform == "ios" {
 		app.Feed = push.NewFeed()
 	}
-	offline := os.Getenv("MOKI_TEST_SECOND_OFFLINE")
 	h, err := NewHub(t.Context(), dir, "测试工作台", app.Work.ServePairedNode)
 	must(t, err)
 	// Both machines have the same hostname. The public label should

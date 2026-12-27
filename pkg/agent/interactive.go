@@ -368,6 +368,7 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 			}
 			var p struct {
 				ThreadID, TurnID, Command, Reason, GrantRoot, Delta, ItemID string
+				WillRetry                                                   bool
 				TokenUsage                                                  json.RawMessage
 				Turn                                                        struct {
 					ID, Status string
@@ -417,6 +418,14 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 				continue
 			}
 			switch m.Method {
+			case "error":
+				// Count only retries announced by this runtime. Never copy the
+				// error body or retry a request on behalf of the app-server.
+				if s.Chat != nil && turn != "" && p.TurnID == turn && p.WillRetry {
+					elapsed := time.Since(started).Milliseconds()
+					timing.RetryNotices++
+					timing.LastRetry = &elapsed
+				}
 			case "thread/tokenUsage/updated":
 				if turn == "" || p.TurnID == turn {
 					meter.observe(p.TokenUsage, turn != "")

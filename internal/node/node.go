@@ -491,12 +491,16 @@ func logSlowChat(logger *slog.Logger, ms *agent.ChatTiming) {
 	if ms == nil || ms.Completed < 30_000 {
 		return
 	}
-	var first any
+	var first, retry any
 	if ms.FirstDelta != nil {
 		first = *ms.FirstDelta
 	}
+	if ms.LastRetry != nil {
+		retry = *ms.LastRetry
+	}
 	logger.Info("slow isolated chat", "initialized_ms", ms.Initialized, "thread_ms", ms.Thread,
-		"turn_ms", ms.Turn, "first_delta_ms", first, "completed_ms", ms.Completed)
+		"turn_ms", ms.Turn, "retry_notices", ms.RetryNotices, "last_retry_ms", retry,
+		"first_delta_ms", first, "completed_ms", ms.Completed)
 }
 
 func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) error {

@@ -9,6 +9,10 @@ import (
 	"github.com/yintamaa/life-agent/pkg/memory"
 )
 
+func personalPreference(k Knowledge) bool {
+	return k.State == "active" && k.Kind == "偏好" && k.Project == ""
+}
+
 // MemoryActivity describes prepared inputs only. A response may have failed,
 // been stopped early or simply ignored a suggestion.
 type MemoryActivity struct {
@@ -18,6 +22,7 @@ type MemoryActivity struct {
 	At      int64  `json:"at"`
 	Reply   int64  `json:"reply,omitempty"`
 	Reason  string `json:"reason,omitempty"`
+	replyAt int64  // Used only to rule out answers arriving after a review.
 }
 
 // Read receipts only when the user opens the library. No second copy of the
@@ -36,9 +41,10 @@ func (s *Store) RecentMemory(ctx context.Context, items []Knowledge, now time.Ti
 	// Only the next unambiguous result can be this delivery's answer. If
 	// another input arrives first, fall back to opening the conversation.
 	// Only read enough of an answer to reject empty/control-only results.
-	rows, err := s.db.QueryContext(ctx, `SELECT m.task_id,m.at,m.payload,coalesce(r.seq,0),
+	rows, err := s.db.QueryContext(ctx, `SELECT m.task_id,m.at,m.payload,coalesce(r.seq,0),coalesce(r.at,0),
  CASE WHEN json_valid(r.payload) THEN
-   CASE WHEN json_type(r.payload,'$.text')='text' THEN substr(json_extract(r.payload,'$.text'),1,128) ELSE '' END
+   CASE WHEN json_type(r.payload,'$.text')='text' AND coalesce(json_extract(r.payload,'$.is_error'),0)=0
+        THEN substr(json_extract(r.payload,'$.text'),1,128) ELSE '' END
  ELSE '' END
  FROM task_events m
  LEFT JOIN task_events r ON r.task_id=m.task_id AND r.type='result' AND r.at<=? AND r.seq=(
@@ -55,9 +61,9 @@ func (s *Store) RecentMemory(ctx context.Context, items []Knowledge, now time.Ti
 			Included []memory.Reference `json:"included"`
 		}
 		var task, preview string
-		var at, reply int64
+		var at, reply, replyAt int64
 		var payload []byte
-		if err := rows.Scan(&task, &at, &payload, &reply, &preview); err != nil {
+		if err := rows.Scan(&task, &at, &payload, &reply, &replyAt, &preview); err != nil {
 			return nil, err
 		}
 		if json.Unmarshal(payload, &event) != nil {
@@ -74,6 +80,7 @@ func (s *Store) RecentMemory(ctx context.Context, items []Knowledge, now time.Ti
 				stat = MemoryActivity{Updated: ref.Updated, Task: task, At: at, Reason: ref.Reason}
 				if dialog.Visible(preview) != "" {
 					stat.Reply = reply
+					stat.replyAt = replyAt
 				}
 			}
 			stat.Count++

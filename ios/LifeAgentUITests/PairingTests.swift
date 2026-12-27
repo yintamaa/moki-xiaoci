@@ -535,6 +535,12 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(control("近 7 天常提").waitForExistence(timeout: 10))
         XCTAssertTrue(control("交互和文案").waitForExistence(timeout: 10))
         XCTAssertTrue(control("3 个会话").waitForExistence(timeout: 10))
+        let pastAnswer = web.links.matching(NSPredicate(format: "label CONTAINS %@", "小刺单独记住的习惯」对应的答复")).firstMatch
+        XCTAssertTrue(pastAnswer.waitForExistence(timeout: 10), web.debugDescription)
+        pastAnswer.tap()
+        XCTAssertTrue(control("匹配消息").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("先看逾期的那一件").waitForExistence(timeout: 10))
+        control("继续对话").tap()
         let savedPreferences = web.links.matching(NSPredicate(format: "label CONTAINS %@", "已保存的偏好")).firstMatch
         XCTAssertTrue(savedPreferences.waitForExistence(timeout: 10))
         savedPreferences.tap()

@@ -12,10 +12,10 @@ import { useAssistantStop } from "./useAssistantStop";
 import { TurnButton, TurnOptions } from "../packages/composer/TurnStop";
 import { drafts, useHasDraft, useSessionDraft } from "../lib/useSessionDraft";
 import { ApprovalCard } from "./TaskDetail";
-import { RUNTIME_LABEL } from "../lib/task";
+import { RUNTIME_LABEL, sessionHref } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { Contribute, TurnMemory } from "./Knowledge";
-import { MemoryContext, PreferenceLink, memoryReplies, waitingReview, type Frequency, type WatchTopics } from "../packages/memory";
+import { MemoryContext, PreferenceLink, ReviewAnswers, memoryReplies, waitingReview, type Frequency, type WatchTopics } from "../packages/memory";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, RefreshCw, Plus, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, req, subscribe } from "../api";
@@ -265,7 +265,7 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
         const p = e.payload;
         switch (e.type) {
           case "memory_context": return <MemoryContext key={state.main?.id + "/" + e.seq} items={p.included} interests={p.interests}
-            href="#/memory" watch={e === waiting ? watchTopics : undefined}/>;
+            href="#/memory" answerHref={sessionHref} watch={e === waiting ? watchTopics : undefined}/>;
           case "today_context": return <TodayLink key={e.seq} snapshot={p.check_in} latest={e === latest}/>;
           case "user":
             return (
@@ -285,7 +285,12 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
             return (
               <div key={e.seq} className="chat-row is-xiaoci">
                 <Hedgehog mood="idle" size={32} animate={false} className="chat-avatar" />
-                <div className="chat-bubble is-md"><Md text={text} session={p.is_error ? undefined : state.main?.id} seq={e.seq} />{!handled.has(e.seq) && <Contribute text={text} source={"小刺回复 · " + e.at} />}<TurnUsage {...p}/><span className="chat-time">{relTime(e.at)}</span></div>
+                <div className="chat-bubble is-md">
+                  <Md text={text} session={p.is_error ? undefined : state.main?.id} seq={e.seq} />
+                  {!state.busy && !state.queued && items[items.length - 1] === e && <ReviewAnswers turns={items} href={sessionHref}/>}
+                  {!handled.has(e.seq) && <Contribute text={text} source={"小刺回复 · " + e.at} />}
+                  <TurnUsage {...p}/><span className="chat-time">{relTime(e.at)}</span>
+                </div>
               </div>
             );
           }
