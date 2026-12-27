@@ -13,12 +13,15 @@ func TestMemoryFilterSceneKeepsScopeAndDefaults(t *testing.T) {
 	for q, want := range map[string][]string{
 		"小鸟为什么能飞？": {"lang:default"},
 		"项目进展如何":   {"sales:delivery", "lang:default"},
-		"电脑联调结束，平板仍需补测，准备怎么讲？":      {"sales:delivery", "lang:default"},
-		"怎么同步一下照片？":                 {"lang:default"},
-		"这两个页面怎么选？":                 {"ux:product", "lang:default"},
-		"给我一个关于交互的交付报告":             {"sales:default", "ux:default", "lang:default"},
-		"你对我的了解有哪些":                 {"sales:default", "ux:default", "lang:default"},
-		"How is the rollout going?": {"sales:delivery", "lang:default"},
+		"电脑联调结束，平板仍需补测，准备怎么讲？":                  {"sales:delivery", "lang:default"},
+		"怎么同步一下照片？":                             {"lang:default"},
+		"这两个页面怎么选？":                             {"ux:product", "lang:default"},
+		"给我一个关于交互的交付报告":                         {"sales:default", "ux:default", "lang:default"},
+		"你对我的了解有哪些":                             {"sales:default", "ux:default", "lang:default"},
+		"翻译这句「你真的在用我的偏好吗？」":                     {"lang:default"},
+		"他说我的偏好生效了吗，这句话什么意思？":                   {"lang:default"},
+		"Translate: Do you use my preferences?": {"lang:default"},
+		"How is the rollout going?":             {"sales:delivery", "lang:default"},
 	} {
 		var got []string
 		for _, r := range Plan(q).Context(hits, 3600).Included {

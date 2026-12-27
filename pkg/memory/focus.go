@@ -43,7 +43,10 @@ var (
 
 func questionFocus(text string) focus {
 	text = strings.TrimSpace(text)
-	if text == "" || IsPersonalReview(text) || aboutMemory.MatchString(strings.Trim(text, "，。？?！! \t")) {
+	// A phrase about preferences inside a translation or a quote does not
+	// justify adding unrelated product and delivery instructions.
+	if text == "" || IsPersonalReview(text) ||
+		(aboutMemory.MatchString(strings.Trim(text, "，。？?！! \t")) && directReview(text)) {
 		return allFocus
 	}
 	var f focus

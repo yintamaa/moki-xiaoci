@@ -43,6 +43,40 @@ func TestPersonalReviewOnlyDirectQuestions(t *testing.T) {
 	}
 }
 
+func TestPreferenceUseIsAReviewOnlyWhenAskedDirectly(t *testing.T) {
+	for _, q := range []string{
+		"小刺，你真的在用我的偏好吗？", "你有没有实际用过我的偏好？", "你用过我哪些偏好？",
+		"我的偏好生效了吗？", "我怎么知道我的偏好生效了？", "我的偏好还在起作用吗？",
+		"小刺，你是怎么用我的偏好的？", "你有按我的习惯回答吗？", "你会按我的偏好做什么？",
+		"我的 PA 有用过我的偏好吗？", "你最近参考过我的偏好吗？举个例子。",
+		"你有用到我的工作偏好没？", "小刺，你真的懂我吗？", "你现在知道我喜欢什么了吗？",
+		"小刺，我的偏好到底生效了没？", "你平时真的会用我的偏好吗", "你最近用到我的偏好了吗？",
+		"你都用过我哪些偏好？", "你实际用到过我的偏好吗？", "我说过的偏好有用上吗？",
+		"之前存的偏好还生效吗？", "我的偏好有被用到吗？", "小刺，我的个人偏好还有效吗？",
+		"Have my preferences been used?", "Have you actually used my preferences?",
+		"Do you actually use my preferences?", "Have you used my preferences?", "Are my preferences active?",
+	} {
+		if !IsPersonalReview(q) {
+			t.Error("missed usage question", q)
+		}
+	}
+	for _, q := range []string{
+		"按我的偏好给这段话润色", "你会按我的偏好做什么菜？", "你知道我喜欢什么电影吗？",
+		"你用过我的偏好设置页吗？", "我的偏好生效了吗这句话怎么写自然？",
+		"请转述：我的偏好生效了吗？", "我同事问你真的在用我的偏好吗？", "你按我的偏好改这个页面",
+		"我把这句发给你：你真的在用我的偏好吗？", "小刺，别用我的偏好。我的偏好生效了吗？",
+		"#项目 你有用到我的偏好没？", "Can you use my preferences to draft a speech?",
+		"Have you used my preferences to write this?", "Are my preferences active on my phone?",
+		"我的偏好设置页生效了没有？", "按我的喜好推荐午餐。", "我的偏好生效后，按钮跑到哪儿去了？",
+		"你有给她看过我的个人偏好吗？", "你有参考我的偏好设置界面吗？", "别人是怎么用我的偏好的？",
+		"我的偏好生效了。", "你用我的偏好回答。", "我的偏好还没生效。", "Are my preferences?",
+	} {
+		if IsPersonalReview(q) {
+			t.Error("unexpected usage review", q)
+		}
+	}
+}
+
 func TestPersonalReviewTrustAndBounds(t *testing.T) {
 	entry := func(id string) Knowledge {
 		return Knowledge{ID: id, Updated: 17, Kind: "偏好", Title: "sensitive-title-" + id, Body: "sensitive-body-" + id, State: "active", Source: "三个话题的相同偏好 · spoof"}

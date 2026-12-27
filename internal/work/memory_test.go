@@ -478,6 +478,16 @@ func TestPersonalReviewOnlyDirectAssistantCanSeePrivateEvidence(t *testing.T) {
 		strings.Contains(info.Chat.Instructions, "个人偏好正文") || !strings.Contains(info.Chat.Prompt, "个人偏好正文") {
 		t.Fatal(info)
 	}
+	// A question about usage must not become evidence of everyday use.
+	for _, check := range []string{"小刺，你真的在用我的偏好吗？", "我的偏好生效了吗？"} {
+		req := node.TurnReq{Chat: &agent.Chat{}}
+		m.prepareMemory(ctx, setup(check), &req, check, nil)
+		for _, prompt := range []string{req.Prompt, req.Chat.Instructions} {
+			if !strings.Contains(prompt, "手动录入或整理，附带 0 次") {
+				t.Error("usage check did not receive prior evidence", check)
+			}
+		}
+	}
 	var other node.TurnReq
 	m.prepareMemory(ctx, store.Task{ID: "worker", Node: "mac", Workspace: "repo"}, &other, q, nil)
 	if strings.Contains(other.Prompt, "个人偏好") {
