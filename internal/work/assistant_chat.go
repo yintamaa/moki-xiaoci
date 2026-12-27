@@ -19,6 +19,13 @@ const priorityInstructions = "本轮仅为今日重点准备建议或草稿。�
 // Keep the ordinary prompt intact for older nodes, native escalation and
 // existing sessions. Rebuild a bounded bridge only until a native thread exists.
 func (m *Manager) prepareAssistant(ctx context.Context, t store.Task, turn *node.TurnReq) {
+	m.prepareChat(ctx, t, turn)
+	if turn.Main && !turn.ReadOnly && isCheckIn(t) {
+		m.prepareCheckIn(ctx, t, turn)
+	}
+}
+
+func (m *Manager) prepareChat(ctx context.Context, t store.Task, turn *node.TurnReq) {
 	priority := turn.Main && t.Team != nil && t.Team.Priorities.Active != nil
 	if turn.Main && !turn.ReadOnly && t.Team != nil && len(t.Team.InFlightInbox) > 0 {
 		turn.Prompt += "\n" + dialog.AnswerGuidance

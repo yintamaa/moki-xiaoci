@@ -17,6 +17,7 @@ export type Reminder = { today: string; next_day: number; attention_at?: number;
 export type Brief = { items: Item[]; ai: boolean; today?: string; now?: number; auto_todo?: boolean; editable?: boolean; summary?: Reminder["summary"] };
 export type Action = { id: string; revision: number; state: State; personal?: Item };
 type Props = {
+  highlight?: string; expected?: number;
   onCollect?: (item: Item) => Promise<string>;
   onPersonal?: (id: string) => void;
   setCapture?: (enabled: boolean) => Promise<void>;
@@ -129,7 +130,7 @@ export function DailyReminder({ load, seen, dismiss, open }: {
   </aside>;
 }
 
-export function PriorityBrief({ onCollect, onPersonal, setCapture, compact, home, version, sync, load, change, onExpand, onChat, initial, settings, onDelegate, onBrief, receiptHref }: Props) {
+export function PriorityBrief({ onCollect, onPersonal, setCapture, compact, home, version, sync, load, change, onExpand, onChat, initial, settings, onDelegate, onBrief, receiptHref, highlight, expected }: Props) {
   const [brief, setBrief] = useState<Brief | undefined>(initial);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -172,6 +173,24 @@ export function PriorityBrief({ onCollect, onPersonal, setCapture, compact, home
   const items = brief?.items ?? [];
   const open = items.filter(item => item.state === "open");
   const urgent = open.filter(item => item.rank < 2).length;
+  const target = useRef<HTMLElement>(null);
+  const reached = useRef("");
+  const matches = (row: Item) => !row.personal && row.id === highlight && row.revision === expected && row.state === "open" && row.reason !== "对方已撤销";
+  const match = highlight ? open.findIndex(matches) : -1;
+  useEffect(() => {
+    if (!highlight) { reached.current = ""; return; }
+    const key = expected + ":" + highlight;
+    if (!brief || failed || compact || reached.current === key) return;
+    if (match >= 0 && (group !== "open" || (match >= 3 && !more))) {
+      setGroup("open"); setMore(true); return;
+    }
+    const element = match < 0 ? heading.current : target.current;
+    if (!element) return;
+    reached.current = key;
+    if (match < 0) setNotice(tr("原事项已变化，已显示最新重点"));
+    element.focus({ preventScroll: true });
+    element.scrollIntoView({ block: "center" });
+  }, [highlight, expected, compact, failed, brief, group, more, match]);
   if (compact) return open.length > 0 ? <button className="priority-link" onClick={onExpand}>
     <b>{urgent ? tr("{0} 件优先", urgent) : tr("{0} 件待办", open.length)}</b><span>{open[0].title}</span><span>›</span>
   </button> : null;
@@ -213,7 +232,8 @@ export function PriorityBrief({ onCollect, onPersonal, setCapture, compact, home
     {notice && <div role="status">{notice} {undo && <button disabled={busy} onClick={() => void act(undo)}>{tr("撤销")}</button>}</div>}
     {brief && current.length === 0 && !failed && (!home || group !== "open") && <p>{group === "open" ? tr("暂未发现需要优先处理的事项。") : tr("这一栏已清空")}</p>}
     {(group === "done" || group === "ignored") && <small>{tr("仅显示最近 7 天的聊天事项")}</small>}
-    {(more ? current : current.slice(0, 3)).map((item, index) => <article key={`${item.personal ? "personal" : "chat"}:${item.id}`}>
+    {(more ? current : current.slice(0, 3)).map((item, index) => <article key={`${item.personal ? "personal" : "chat"}:${item.id}`}
+      ref={matches(item) ? target : undefined} tabIndex={matches(item) ? -1 : undefined}>
       {home && <span className="priority-order" aria-hidden>{index + 1}</span>}
       <div className="priority-meta">
         {group === "open" && timing(item, brief) && <b className={item.rank < 2 ? "urgent" : ""}>{timing(item, brief)}</b>}

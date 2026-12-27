@@ -600,8 +600,8 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 		_ = m.setTeam(ctx, t.ID, tm)
 		return
 	}
-	// A response to a quoted item is a draft, never a dispatch command.
-	if answered && !chatOnly && draft == nil {
+	// Drafts and standalone agenda questions are answers, never dispatch commands.
+	if answered && !chatOnly && draft == nil && !isCheckIn(t) {
 		acts, found, perr := parseActions(t.Result)
 		var applied, errs, started []string
 		if perr != nil {

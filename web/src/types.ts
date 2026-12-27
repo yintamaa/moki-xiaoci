@@ -170,9 +170,10 @@ export interface TeamState {
 export type TaskEventType =
   | "user" | "session" | "state" | "text" | "thinking" | "tool" | "tool_result" | "usage"
   | "approval" | "approval_decided" | "log" | "error" | "result" | "team_round" | "team_results"
-  | "supervision" | "assistant_actions" | "memory_context";
+  | "supervision" | "assistant_actions" | "memory_context" | "today_context";
 
 export interface TaskEventPayload {
+  check_in?: import("./packages/priority/checkIn").CheckIn;
   memory?: import("./packages/memory").Receipt;
   memory_changed?: boolean;
   included?: import("./packages/memory").Reference[];

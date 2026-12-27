@@ -8,6 +8,8 @@ import { sendFailure, useSubmission } from "../lib/useTaskDraft";
 import { ActionDialog, useConfirmation } from "../packages/controls";
 import { Contribute, TurnMemory } from "./Knowledge";
 import { MemoryContext, memoryReplies } from "../packages/memory";
+import { TodayLink } from "./InboxPriorities";
+import { latestCheckIn } from "../packages/priority/checkIn";
 import { TurnUsage } from "../packages/usage";
 import {
   ArrowUpLeft, Ban, Brain, Check, ChevronRight, CircleAlert, Copy, FileText, Reply, SendHorizontal, ShieldAlert,
@@ -229,9 +231,11 @@ function StateDivider({ ev }: { ev: TaskEvent }) {
   );
 }
 
-export function EventView({ ev, learned, session }: { ev: TaskEvent; learned?: boolean; session?: string }) {
+export function EventView({ ev, learned, session, latest }: { ev: TaskEvent; learned?: boolean; session?: string; latest?: boolean }) {
   const p = ev.payload;
   switch (ev.type) {
+    case "today_context":
+      return <TodayLink snapshot={p.check_in} latest={!!latest}/>;
     case "memory_context":
       return <MemoryContext items={p.included} href="#/memory"/>;
     case "user":
@@ -383,6 +387,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
 
   const rows = useMemo(() => toRows(toItems(events)), [events]);
   const handled = useMemo(() => memoryReplies(events), [events]);
+  const latest = useMemo(() => latestCheckIn(events), [events]);
   const byId = useMemo(() => Object.fromEntries(approvals.map((a) => [a.id, a])), [approvals]);
   const reply = task?.conversation_id ? extractReply(task.result) : null;
 
@@ -519,7 +524,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
           <Fragment key={r.it.ev.seq}>
             {r.it.kind === "tool" ? <ToolRow ev={r.it.ev} result={r.it.result} />
               : r.it.ev.type === "approval" ? <ApprovalCard ev={r.it.ev} approval={r.it.ev.payload.id ? byId[r.it.ev.payload.id] : undefined} onDecided={onChanged} />
-              : <EventView ev={r.it.ev} session={task.id} learned={handled.has(r.it.ev.seq)} />}
+              : <EventView ev={r.it.ev} session={task.id} learned={handled.has(r.it.ev.seq)} latest={latest === r.it.ev} />}
           </Fragment>
         ))}
         {task.error && task.status === "failed" && !events.some((e) => e.type === "state" && e.payload.text === "failed") && (

@@ -6,6 +6,8 @@ import { postJSON, req } from "../api";
 import { receiptHref } from "../lib/task";
 import { DailyReminder, PriorityBrief, reminderSeen, type Action, type Brief, type Item, type Reminder } from "../packages/priority";
 import { messageSummary, messageText } from "../packages/message-display";
+import { CheckInLink } from "../packages/priority/CheckInLink";
+import type { CheckIn } from "../packages/priority/checkIn";
 import type { Source } from "../types";
 
 const admin = { "X-Lifeagent-Admin": "1" };
@@ -31,11 +33,25 @@ const dismiss = (day: string, at?: number) => {
 };
 const loadReminder = () => req<Reminder>("/api/priorities?view=reminder");
 
+const displayItem = (item: Item) => item.personal || (item.source && item.source !== "extension:larkx:larkx") ? item : {
+  ...item, title: messageSummary(item.title), text: messageText(item.text),
+};
+
+const loadToday = async () => {
+  const brief = await req<Brief>("/api/priorities?view=today");
+  return { ...brief, items: brief.items.map(displayItem) };
+};
+
+export function TodayLink({ snapshot, latest }: { snapshot?: CheckIn; latest: boolean }) {
+  return snapshot ? <CheckInLink snapshot={snapshot} latest={latest} load={loadToday} receipt={receiptHref}/> : null;
+}
+
 export function WorkdayReminder({ open }: { open: () => void }) {
   return <DailyReminder load={loadReminder} seen={seen} dismiss={dismiss} open={open}/>;
 }
 
-export function InboxPriorities({ sources, filters, compact = false, home, version = 0, onExpand, onChat, onBrief, onDelegate, onPersonal, sourceStatus }: {
+export function InboxPriorities({ sources, filters, compact = false, home, version = 0, onExpand, onChat, onBrief, onDelegate, onPersonal, sourceStatus, highlight, revision: expected }: {
+  highlight?: string; revision?: number;
   sources: Source[]; filters?: string[]; compact?: boolean; home?: boolean; version?: number;
   onExpand?: () => void; onChat: (id: string) => void;
   onPersonal?: (id: string) => void;
@@ -50,15 +66,13 @@ export function InboxPriorities({ sources, filters, compact = false, home, versi
   const load = useCallback(async () => {
     const brief = await req<Brief>(home ? "/api/priorities?view=today" : "/api/priorities");
     const items = (brief.items ?? []).filter(item => !filters?.length || filters.includes(item.source || "extension:larkx:larkx"));
-    return { ...brief, items: items.map(item => item.personal || (item.source && item.source !== "extension:larkx:larkx") ? item : {
-      ...item, title: messageSummary(item.title), text: messageText(item.text),
-    }) };
+    return { ...brief, items: items.map(displayItem) };
   }, [home, filters]);
   const last = source?.last_sync_at ? new Date(source.last_sync_at) : null;
   const synced = last && tr("飞书上次同步 {0}", last.toLocaleString(locale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }));
   const status = sourceStatus || (!source || source.state === "ok" ? "" : source.state === "syncing" ? tr("飞书正在同步") : tr("飞书未连接，显示已保存事项"));
   const sync = [status, synced].filter(Boolean).join(" · ") || (sources.length ? tr("已接入的聊天") : tr("尚未连接消息来源"));
   const settings = home && source && <InboxTriage onChange={() => setRevision(value => value + 1)} />;
-  return <PriorityBrief key={JSON.stringify(filters)} onCollect={item => collect("message:" + item.id, item.title, item.conversation, item.chat, item.due, item.day)}
+  return <PriorityBrief highlight={highlight} expected={expected} key={JSON.stringify(filters)} onCollect={item => collect("message:" + item.id, item.title, item.conversation, item.chat, item.due, item.day)}
     {...{ compact, home, load, change, sync, onExpand, onChat, onDelegate, onPersonal, settings, setCapture, receiptHref }} onBrief={updated} version={version + revision} />;
 }

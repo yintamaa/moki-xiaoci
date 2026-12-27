@@ -129,6 +129,22 @@ func TestPhoneSimulator(t *testing.T) {
 	tm.Priorities.Active = nil
 	tm.AppliedResult = seq
 	must(t, db.FinishPriority(ctx, mainID, tm, *active, seq))
+	// Resolve the latest check-in against the live local todo, without
+	// including the title in either the answer or the check-in receipt.
+	must(t, db.SavePersonal(ctx, todo.Change{ID: "overdue", Title: "核对青枫计划的交付范围", Due: time.Now().AddDate(0, 0, -1).Format(time.DateOnly)}))
+	snapshot, err := db.CheckIn(ctx, time.Now(), 0, false)
+	must(t, err)
+	if snapshot.Next != "late" || snapshot.First == nil || snapshot.First.ID != "overdue" {
+		t.Fatalf("expected overdue personal item, got %+v", snapshot)
+	}
+	_, err = db.AppendTaskEvent(ctx, mainID, "user", map[string]string{"text": "我回来了，先看什么？"}, time.Now())
+	must(t, err)
+	_, err = db.AppendTaskEvent(ctx, mainID, "today_context", map[string]any{"check_in": snapshot}, time.Now())
+	must(t, err)
+	answer := "先看逾期的那一件，确认是否还需要处理。"
+	tm.AppliedResult, err = db.AppendTaskEvent(ctx, mainID, "result", map[string]string{"text": answer}, time.Now())
+	must(t, err)
+	must(t, db.UpdateTask(ctx, mainID, store.TaskPatch{Result: &answer, Team: &tm}))
 	must(t, db.SetCursor(ctx, "assistant", "main", mainID))
 	app.Work = work.New(db)
 	app.Work.OnNodes = func() { app.Notify("nodes") }

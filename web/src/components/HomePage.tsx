@@ -36,7 +36,8 @@ const submission = assistantSubmissions.today;
  * 今天：打开就回答「现在有什么要我管」。
  * 待处理和消息分开查看，运行概览按需展示 Agent 动态、消息渠道和设备通知。
  */
-export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpenConversation, onPeek, onSessions, onNavigate, tasks, tasksState, onRefreshTasks, sessions }: {
+export function HomePage({ params, emptyNodes, peek, onPreview, counts, onCounts, onOpenConversation, onPeek, onSessions, onNavigate, tasks, tasksState, onRefreshTasks, sessions }: {
+  params: URLSearchParams;
   emptyNodes: boolean;
   peek?: string | null;
   onPreview: (id: string) => void;
@@ -178,6 +179,17 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
   const blocked = !!source && (!current || current.revision !== source.revision || !mayDelegate(current));
   const canDelegate = !!source && !pending && !asking && !blocked && !!draft.trim() && !!material.trim() && !models.incomplete;
   const [section, setSection] = useState<"decisions" | "messages" | "failures">("decisions");
+  const decisionTab = useRef<HTMLButtonElement>(null);
+  const focus = params.get("focus");
+  useEffect(() => {
+    if (!loaded) return;
+    if (focus === "activity" && !drawer.current?.open) drawer.current?.showModal();
+    if (focus === "decisions") {
+      setSection("decisions");
+      decisionTab.current?.focus({ preventScroll: true });
+      decisionTab.current?.scrollIntoView({ block: "center" });
+    }
+  }, [focus, loaded]);
   useEffect(() => {
     if (section === "failures" && !failed.length) setSection("decisions");
   }, [section, failed.length]);
@@ -294,6 +306,7 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
   );
   const highlights = (
     <InboxPriorities home sources={sources} version={refreshBrief} onBrief={setBrief} onDelegate={agentOff ? undefined : delegate}
+      highlight={params.get("highlight") || undefined} revision={Number(params.get("revision"))}
       onPersonal={id => onNavigate(`personal?item=${encodeURIComponent(id)}`)}
       sourceStatus={!loaded ? tr("正在检查消息连接…") : failedFeeds.sources ? tr("消息连接状态未知，显示已保存事项") : undefined}
       onChat={id => {
@@ -374,7 +387,7 @@ export function HomePage({ emptyNodes, peek, onPreview, counts, onCounts, onOpen
         {note && <div className="notice home-note" role="status">{note}</div>}
 
         <div className="desk-switch">
-          <button aria-pressed={section === "decisions"} onClick={() => setSection("decisions")}>{tr("待处理")} <span>{askCount}</span></button>
+          <button ref={decisionTab} aria-pressed={section === "decisions"} onClick={() => setSection("decisions")}>{tr("待处理")} <span>{askCount}</span></button>
           <button aria-pressed={section === "messages"} onClick={() => setSection("messages")}>{tr("消息")} <span>{counts?.needs ?? needs.length}</span></button>
           {failed.length > 0 && <button aria-pressed={section === "failures"} onClick={() => setSection("failures")}>{tr("失败任务")} <span>{failed.length}</span></button>}
         </div>

@@ -5,6 +5,8 @@ import { turnProgress } from "../packages/topics/progress";
 import { ViewTabs } from "../packages/controls";
 import { stripActions, TopicHistory, type Line, type Topic } from "../packages/topics";
 import { DraftText } from "../packages/priority";
+import { TodayLink } from "./InboxPriorities";
+import { latestCheckIn } from "../packages/priority/checkIn";
 import { composerKeyDown, composerHints, sendOnEnter } from "../packages/composer";
 import { useAssistantStop } from "./useAssistantStop";
 import { TurnButton, TurnOptions } from "../packages/composer/TurnStop";
@@ -227,13 +229,15 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
   const byId = new Map(notes.map((n) => [n.id, n]));
   const [open, setOpen] = useState<Record<number, boolean>>({});
   const handled = memoryReplies(events);
-  const items = events.filter((e) => ["user", "result", "assistant_actions", "supervision", "error", "memory_context"].includes(e.type));
+  const items = events.filter((e) => ["user", "result", "assistant_actions", "supervision", "error", "memory_context", "today_context"].includes(e.type));
+  const latest = latestCheckIn(items);
   return (
     <div className="chat">
       {items.map((e) => {
         const p = e.payload;
         switch (e.type) {
           case "memory_context": return <MemoryContext key={e.seq} items={p.included} href="#/memory"/>;
+          case "today_context": return <TodayLink key={e.seq} snapshot={p.check_in} latest={e === latest}/>;
           case "user":
             return (
               <div key={e.seq} className="chat-row is-user">

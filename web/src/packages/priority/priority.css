@@ -2,6 +2,15 @@
 .priority-reminder button { min-height: 42px; padding: 6px 0; cursor: pointer; text-align: left; font-size: 13px; }
 .priority-reminder button:first-child { flex: 1; }
 .priority-reminder button:last-child { font-size: 12px; color: var(--text-2,#615b53); }
+.check-in { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 100%;
+  padding: 5px 10px; align-self: flex-start; border-radius: 10px; font-size: 13px; line-height: 1.55;
+  color: var(--accent,#694324); background: var(--accent-soft,#f2ebe2); text-decoration: none; }
+.check-in > span { flex-shrink: 0; }
+.check-in strong { color: var(--text,#29241e); font-weight: 500; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.check-in button { padding-inline: 8px; color: inherit; min-height: 44px; cursor: pointer; }
+.check-in:hover strong { text-decoration: underline; }
+.priority article:focus { outline: 2px solid var(--accent,#694324); outline-offset: 2px; }
 .priority-reminder span { white-space: nowrap; font-weight: 600; color: var(--accent,#814b29); }
 .priority-reminder button:hover { text-decoration: underline; }
 .priority, .priority-link { color: var(--text,#29241e); font-size: 13px; line-height: 1.5; }

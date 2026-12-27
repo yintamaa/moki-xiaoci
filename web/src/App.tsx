@@ -498,7 +498,7 @@ export default function App() {
             setHash(parseHash());
           }} />
         ) : route === "today" ? (
-          <HomePage emptyNodes={emptyNodes} peek={peek} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
+          <HomePage params={hash.params} emptyNodes={emptyNodes} peek={peek} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
             onPeek={openRow} onNavigate={navigate} />
         ) : contentRoute === "personal" ? (
