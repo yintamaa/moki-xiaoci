@@ -3,6 +3,8 @@ package store
 import (
 	"fmt"
 	"testing"
+
+	"github.com/yintamaa/life-agent/pkg/workspace"
 )
 
 func TestTaskOriginMigrationAndLimit(t *testing.T) {
@@ -60,7 +62,7 @@ func TestTaskOriginSeparatesDelegatedWorkBeforeLimit(t *testing.T) {
 	ctx := t.Context()
 	for _, task := range []Task{
 		{ID: "lead", Status: TaskIdle, Team: &Team{Role: TeamLead, AutoStart: true}},
-		{ID: "sub", Status: TaskRunning, ParentID: "lead", Team: &Team{Role: TeamSub}},
+		{ID: "sub", Status: TaskRunning, ParentID: "lead", Team: &Team{Role: TeamSub}, WorkspaceTarget: &workspace.Location{Path: "/repo", Worktree: true}},
 		{ID: "note", Status: TaskRunning, ParentID: "main", Team: &Team{Role: TeamNote}},
 		{ID: "old-sub", Status: TaskRunning, Team: &Team{Role: TeamSub}},
 		{ID: "old-note", Status: TaskRunning, Team: &Team{Role: TeamNote}},
@@ -91,5 +93,14 @@ func TestTaskOriginSeparatesDelegatedWorkBeforeLimit(t *testing.T) {
 	}
 	if sub, err := s.GetTask(ctx, "sub"); err != nil || sub.Automatic || sub.PendingApprovals != 1 {
 		t.Fatal(sub, err)
+	}
+	rows, err := s.SessionTasks(ctx, []Task{{ID: "lead"}})
+	if err != nil || len(rows) != 1 || len(rows[0].Children) != 2 {
+		t.Fatal(rows, err)
+	}
+	for _, child := range rows[0].Children {
+		if child.ID == "sub" && (child.WorkspaceTarget == nil || !child.WorkspaceTarget.Matches("/repo", true)) {
+			t.Fatal("child lost the group for its original working directory")
+		}
 	}
 }

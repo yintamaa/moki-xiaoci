@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/yintamaa/life-agent/pkg/localproc"
 	"github.com/yintamaa/life-agent/pkg/pairing"
 )
 
@@ -100,17 +101,16 @@ func tailscaleCommand(ctx context.Context) *exec.Cmd {
 }
 
 func tailCommand(ctx context.Context, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "tailscale", args...)
+	cmd := localproc.Probe(ctx, "tailscale", args...)
 	if goruntime.GOOS == "darwin" {
 		// A Finder-launched Hub may not inherit the shell's CLI directory.
 		if cmd.Err != nil {
-			cmd = exec.CommandContext(ctx, "/Applications/Tailscale.app/Contents/MacOS/Tailscale", args...)
+			cmd = localproc.Probe(ctx, "/Applications/Tailscale.app/Contents/MacOS/Tailscale", args...)
 		}
 		// The macOS binary also contains the GUI. A background Hub does
 		// not have a terminal and must explicitly request CLI mode.
 		cmd.Env = append(cmd.Environ(), "TAILSCALE_BE_CLI=1")
 	}
-	cmd.WaitDelay = 200 * time.Millisecond
 	return cmd
 }
 

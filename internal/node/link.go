@@ -105,6 +105,8 @@ type Client struct {
 
 	quotas          map[string]localQuota
 	quotaGeneration uint64
+	quotaRequests   int
+	quotaIdle       chan struct{}
 }
 
 // NewClient opens the outbox under dataDir and wires itself as the node's hub.
@@ -478,6 +480,10 @@ func (c *Client) reader(ctx context.Context, conn *wsConn) error {
 }
 
 func (c *Client) handle(ctx context.Context, f Frame) (any, error) {
+	if f.Method == "usage_quota" {
+		c.startQuotaRequest()
+		defer c.finishQuotaRequest() // signal after dropping the admission lock
+	}
 	c.gate.RLock()
 	defer c.gate.RUnlock()
 	if c.retired {
@@ -597,7 +603,20 @@ func (c *Client) Close() error { return c.db.Close() }
 // leaves the original connection available.
 func (c *Client) Retire(commit func() error) error {
 	if !c.gate.TryLock() {
-		return errors.New("正在处理请求，请稍后切换")
+		// The original Hub checks quotas as soon as it starts. Let this
+		// read finish so joining does not require a second confirmation.
+		c.mu.Lock()
+		idle := c.quotaIdle
+		c.mu.Unlock()
+		if idle != nil {
+			select {
+			case <-idle:
+			case <-time.After(6 * time.Second):
+			}
+		}
+		if !c.gate.TryLock() {
+			return errors.New("正在处理请求，请稍后切换")
+		}
 	}
 	defer c.gate.Unlock()
 	guard := c.node.PauseForHubChange

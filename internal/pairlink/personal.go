@@ -171,6 +171,11 @@ func (h *Hub) personalNode(c *stream, id string, v hello, addr string) (bool, er
 	if err != nil {
 		return false, err
 	}
+	if v.Workbench && v.WorkbenchCapable {
+		if err := h.checkDesktopHost(); err != nil {
+			return false, err
+		}
+	}
 	h.Lock()
 	defer h.Unlock()
 	// The reply may have been lost after saving. The same authenticated
@@ -179,10 +184,14 @@ func (h *Hub) personalNode(c *stream, id string, v hello, addr string) (bool, er
 		h.data.Personal.Devices[id] == b.device.Ref && h.data.Personal.Allows(p.ID, b.device) {
 		return true, nil
 	}
-	q, err := h.requestPersonal(Peer{ID: id, Name: v.Name, LAN: true, Path: pairing.Tailscale}, b)
+	q, err := h.requestPersonal(Peer{ID: id, Name: v.Name, LAN: true, Path: pairing.Tailscale,
+		WorkbenchCapable: v.WorkbenchCapable}, b)
 	if err != nil || !q.automatic {
 		return false, err
 	}
+	// Only the first verified same-owner pairing from an embedded desktop.
+	// A reconnect or retry can never restore a permission the owner removed.
+	q.Workbench = v.Workbench && v.WorkbenchCapable && h.desktop != nil
 	if err := h.saveAutomatic(q); err != nil {
 		delete(h.pending, q.Key)
 		return false, err

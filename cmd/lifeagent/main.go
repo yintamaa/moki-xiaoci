@@ -310,6 +310,7 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 	worker.Entry = web.Entry(files)
 	worker.Preview = web.PreviewEnabled(files)
 	srv := api.NewServer(st, byID, stats, files)
+	defer srv.Close()
 	srv.GitHubToken = githubToken
 	srv.Auth = api.NewAuthenticator(cfg.Auth)
 	srv.Device = dev
@@ -431,6 +432,12 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 	srv.ConnectionChecks = hub.ConnectionChecks
 	srv.WorkspaceName = hub.WorkspaceName
 	srv.WorkspaceScope = hub.WorkspaceScope
+	srv.ComputerLabel = hub.ComputerLabel
+	srv.HostsDesktops = hub.HostsDesktops
+	if panelTransport != nil {
+		srv.SetDesktopPanel(panelTransport)
+	}
+	hub.ConfigureDesktop(srv.DesktopHandler(), srv.UsesSharedDesktop)
 	hub.ConfigureNetwork(srv.PhoneHandler())
 	worker.BeforeUpgrade = func() error {
 		return srv.PrepareUpgrade(func() error { return srv.Work.PrepareHubUpgrade(hub.PrepareUpgrade) })
@@ -442,8 +449,10 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 	mux.Handle("/api/pairing", pairing)
 	if panelTransport != nil {
 		mux.Handle("/api/this-node", srv.TrackWrites(api.LocalPanel(localPanel(panelTransport, hub))))
+		mux.Handle("/", srv.Browser(panelTransport))
+	} else {
+		mux.Handle("/", srv.Handler())
 	}
-	mux.Handle("/", srv.Handler())
 	hs := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	drained := make(chan struct{})
 	go func() {

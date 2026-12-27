@@ -8,9 +8,11 @@ import { isAgentTask, taskAgentState } from "../lib/agents";
 import { byPriority, organize, sessionProjects, sessionView, type Preference, type SessionEntry, type SessionView } from "../lib/sessionList";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
+import { computerNames } from "../packages/workspace-picker/computer";
+import { desk } from "../lib/desktop";
 import { outsideItem, taskItem } from "./AgentRow";
 
-const key = "lifeagent.sessions.v1";
+const key = desk.storageKey("lifeagent.sessions.v1");
 interface Settings {
   view: SessionView;
   prefs: Record<string, Preference>;
@@ -52,20 +54,26 @@ export function useSessions(tasks: Task[], outside: (OutsideSession & SessionOri
   const { prefs, view } = settings;
   const language = locale();
   const allEntries = useMemo(() => {
+    const names = computerNames(nodes);
     const agents = tasks.filter(isAgentTask);
     const parents = new Map(agents.map(t => [t.id, t]));
     const children = new Set(agents.map(t => t.parent_id).filter(Boolean));
     const nativeKey = (row: Pick<Task, "node" | "runtime" | "session_id">) => JSON.stringify([row.node, row.runtime, row.session_id]);
     const native = new Map(outside.filter(row => row.subagents?.length && row.session_id)
       .map(row => [nativeKey(row), row.subagents]));
-    const setWorkspace = (entry: SessionEntry, task: Pick<Task, "node" | "workspace">) => {
+    const setWorkspace = (entry: SessionEntry, task: Pick<Task, "node" | "workspace" | "workspace_target">) => {
       const ws = nodes.find(n => n.name === task.node)?.info?.workspaces?.find(w => w.name === task.workspace);
+      const target = task.workspace_target;
       entry.workspace = task.workspace;
-      entry.workspacePath = ws?.path;
-      entry.projectRoot = ws?.project_root || ws?.path;
+      entry.workspacePath = target?.path || ws?.path;
+      // A reused registration cannot move a conversation into another project.
+      // Only resolve a repository root through a matching live registration.
+      if (!target || (ws && ws.path === target.path && !!ws.worktree === target.worktree)) {
+        entry.projectRoot = ws?.project_root || ws?.path;
+      }
     };
     const internal = agents.map(t => {
-      const a = taskItem(t, titles);
+      const a = taskItem(t, titles, names(t.node));
       a.meta = [RUNTIME_LABEL[t.runtime] ?? t.runtime, t.workspace, a.meta].filter(Boolean).join(" · ");
       const entry = organize(a, t.node, t.workdir || t.workspace, t.runtime, t.session_id, prefs[a.id]);
       if (t.status === "idle" && a.state === "done" && !a.fallback) entry.reply = t.result;
@@ -79,7 +87,7 @@ export function useSessions(tasks: Task[], outside: (OutsideSession & SessionOri
     });
     const extra = agents.flatMap(parent => (parent.children ?? []).filter(child => !parents.has(child.id)).map(child => {
       const item = organize({
-        id: child.id, title: child.title, updatedAt: child.updated_at, meta: [child.node, child.workspace].join(" · "),
+        id: child.id, title: child.title, updatedAt: child.updated_at, meta: [names(child.node), child.workspace].join(" · "),
         state: child.status === "done" ? "stopped" : taskAgentState(child.status, child.pending_approvals),
       }, child.node, child.workspace, child.runtime, child.session_id, prefs[child.id]);
       item.automatic = true;
@@ -90,7 +98,7 @@ export function useSessions(tasks: Task[], outside: (OutsideSession & SessionOri
       return item;
     }));
     const external = outside.map(o => {
-      const a = outsideItem(o);
+      const a = outsideItem(o, names(o.node));
       const entry = organize(a, o.node, o.cwd, o.runtime, o.session_id, prefs[a.id]);
       entry.projectRoot = o.project_root;
       entry.automatic = o.automatic;
@@ -99,7 +107,12 @@ export function useSessions(tasks: Task[], outside: (OutsideSession & SessionOri
       entry.subagents = o.subagents;
       return entry;
     });
-    return [...internal, ...extra, ...external].sort(byPriority);
+    const entries = [...internal, ...extra, ...external];
+    for (const item of entries) {
+      const display = names(item.node);
+      if (display !== item.node || nodes.length > 1) item.computer = display;
+    }
+    return entries.sort(byPriority);
   }, [tasks, outside, titles, prefs, nodes, language]);
   const manual = useMemo(() => byOrigin(allEntries, "manual"), [allEntries]);
   const now = useNow(true, 60000);

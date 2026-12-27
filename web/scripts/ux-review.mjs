@@ -1,12 +1,12 @@
 import { decision, preflightPlan, verifyCandidate } from "./ux-integration.mjs";
-import { due, ready } from "./ux-team.mjs";
+import { due, lead, ready, reviewer } from "./ux-team.mjs";
 // Local adapter for the existing team API. No external destination or credentials.
 import { execFileSync } from "node:child_process";
 import { statfs, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { lowSpace, collect, strategy, nextStreak } from "./ux-cycle.mjs";
 import { history } from "./ux-history.mjs";
-import { evidence } from "./packages/ux-planning/index.mjs";
+import { evidence, holdReason, journeyReport } from "./packages/ux-planning/index.mjs";
 import { brief } from "./ux-brief.mjs";
 import { approvedStyle } from "./ux-style.mjs";
 import { repair } from "./ux-repair.mjs";
@@ -63,14 +63,27 @@ async function review() {
       catch (error) { state.collectionError = true; console.error(error.message); }
     }
     if (state.candidate && state.plan?.kind)
-      state.candidate.evidence = evidence(task.result, state.plan.kind);
+      state.candidate.evidence = evidence(task.result, state.plan.kind, state.plan.checkpoints);
     let outcome = interrupted ? "任务中断" : state.collectionError ? "候选采集失败" :
       state.candidate ? (state.candidate.typed ? "交互候选待整合" : "候选类型检查失败") : "未产生补丁";
-    if (state.candidate?.typed && state.plan?.kind && (!state.candidate.evidence || !state.candidate.peerReplied))
-      outcome = "设计证据或独立反馈缺失，保留补丁";
+    const checks = state.plan?.checkpoints ?? state.plan?.item?.checkpoints;
+    if (checks && eligible && task.id === state.task && lead(task)) {
+      const peer = children.length === 1 && reviewer(children[0]) && children[0].parent_id === task.id && children[0].status === "idle";
+      const result = state.plan.mode === "review" ? (peer ? children[0].result : undefined) : task.result;
+      const report = journeyReport(result, checks);
+      state.observations = report.observations;
+      if (!state.candidate && state.plan.mode !== "review" && !state.collectionError)
+        outcome = `未产生补丁，通过 ${report.passed.length}，失败 ${report.failed.length}，未测 ${report.unverified.length}，缺记录 ${report.missing.length}`;
+    }
+    if (state.candidate?.typed && state.plan?.kind) {
+      const reason = holdReason({ ...state.candidate, kind: state.plan.kind, checkpoints: state.plan.checkpoints });
+      if (reason === "incomplete") outcome = "设计证据或独立反馈缺失，保留补丁";
+      if (reason === "failed") outcome = "用户路径复验失败，保留补丁";
+      if (reason === "unverified") outcome = "用户路径尚未实测，保留补丁";
+    }
     if (eligible && task.id === state.task && state.plan?.mode === "review") {
       const { item } = state.plan;
-      const vote = decision(task, children, item.hash);
+      const vote = decision(task, children, item.hash, item.checkpoints);
       state.review = { hash: item.hash, vote,
         feedback: [task, ...children].map(t => t.result?.slice(-600)).filter(Boolean) };
       outcome = vote === "decline" ? "双方不采纳" : "整合保留，需复核";

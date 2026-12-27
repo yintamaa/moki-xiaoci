@@ -76,6 +76,10 @@ with tempfile.TemporaryDirectory(prefix="Moki 工作台 # ") as temp:
     else:
         subprocess.run(["unzip", "-q", str(archive)], cwd=temp, check=True)
     root = Path(temp) / name
+    guide = (root / "README.txt").read_text(encoding="utf-8-sig")
+    for entry in ["加入工作台", "允许访问工作台", "新建会话 → 选择工作区", "高级 · 其他工作台"]:
+        assert entry in guide, ("missing shared-workbench entry", entry)
+    assert "设备配对 → 本机接任务" not in guide
     env = {"HOME": temp, "LIFEAGENT_NO_OPEN": "1", "PATH": "/usr/bin:/bin"}
     if windows:
         env.update({key: os.environ[key] for key in ("SystemRoot", "COMSPEC", "PATHEXT", "TEMP", "TMP")})

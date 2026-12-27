@@ -11,7 +11,7 @@ import (
 )
 
 func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
-	if !phoneManager(r) && (UserFrom(r.Context()) != "local" || r.Header.Get("Sec-Fetch-Site") != "same-origin" || (r.Method == "POST" && r.Header.Get("Origin") == "")) {
+	if !pairedManager(r) && (UserFrom(r.Context()) != "local" || r.Header.Get("Sec-Fetch-Site") != "same-origin" || (r.Method == "POST" && r.Header.Get("Origin") == "")) {
 		writeErr(w, 403, "请在运行服务的电脑上用本机地址打开设置")
 		return
 	}

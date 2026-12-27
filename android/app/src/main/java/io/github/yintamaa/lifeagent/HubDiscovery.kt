@@ -28,7 +28,7 @@ internal class HubDiscovery(context: Context, val changed: (List<NearbyHub>, Str
     private var resolving = false
     @Volatile private var closed = false
     @Volatile private var socket: DatagramSocket? = null
-    private var hint = "正在查找可加入的 Hub…"
+    private var hint = "正在查找附近的工作台…"
 
     fun start() {
         runCatching { nsd.discoverServices(NearbyHub.SERVICE, NsdManager.PROTOCOL_DNS_SD, this) }
@@ -36,7 +36,7 @@ internal class HubDiscovery(context: Context, val changed: (List<NearbyHub>, Str
         Thread { runCatching { tail() } }.start()
         ui.postDelayed({
             if (!closed && hint.startsWith("正在")) {
-                hint = "暂未发现可加入的 Hub"
+                hint = "暂未发现附近的工作台"
                 render()
             }
         }, 5000)

@@ -16,7 +16,7 @@ func (s *Server) usageQuota(w http.ResponseWriter, r *http.Request) {
 	}
 	// A cross-site subresource or prefetch must not trigger native probes.
 	site, dest := r.Header.Get("Sec-Fetch-Site"), r.Header.Get("Sec-Fetch-Dest")
-	if !isPhone(r) && (site != "" && site != "same-origin" && site != "none" ||
+	if !isPaired(r) && (site != "" && site != "same-origin" && site != "none" ||
 		dest != "" && dest != "empty" || strings.Contains(r.Header.Get("Sec-Purpose"), "prefetch") || r.Header.Get("Purpose") == "prefetch") {
 		writeErr(w, http.StatusForbidden, "请从工作台查看套餐额度")
 		return

@@ -156,3 +156,75 @@ test("only complete new design records enter review, preserving legacy proposals
   assert.equal(run({ evidence }).pending[0].task, plan.task);
   assert.equal(summarize([{ cycle: 90, candidate }], "").pending.length, 1);
 });
+
+test("a second desktop must open the original session, reopen it and recover before review", async () => {
+  const { summarize } = await import("../scripts/ux-history.mjs");
+  const { adaptConflict, evidence, journeyReport, requiresHold } = await import("../scripts/packages/ux-planning/index.mjs");
+  const { brief } = await import("../scripts/ux-brief.mjs");
+  const { verifyCandidate } = await import("../scripts/ux-integration.mjs");
+  const plan = strategy(0, [], [], 5, [1, 2, 3, 4]);
+  assert.deepEqual(Object.keys(plan.checkpoints),
+    ["entry", "history", "primary", "secondary", "android", "ios", "recovery", "upgrade"]);
+  const prompt = brief("head", "out", "prior", plan);
+  assert.ok(prompt.includes(plan.task));
+  for (const step of Object.values(plan.checkpoints)) assert.ok(prompt.includes(step));
+  assert.match(prompt, /没有补丁.*observations/);
+  const report = { baseline: "no projects", candidate: "shared", alternative: "separate tabs",
+    desktop: "keyboard", mobile: "touch", cost: "cost", counterexample: "offline", replay: "steps" };
+  const candidate = { hash: "c".repeat(64), peerReplied: true, typed: true };
+  const record = observations => {
+    const result = "UX_DESIGN=" + JSON.stringify({ ...report, observations });
+    return { cycle: 5, plan, observations: journeyReport(result, plan.checkpoints).observations,
+      candidate: { ...candidate, evidence: evidence(result, plan.kind, plan.checkpoints) } };
+  };
+  const collect = observations => summarize([record(observations)], "");
+  const opened = Object.fromEntries(Object.keys(plan.checkpoints).filter(id => id !== "recovery")
+    .map(id => [id, { state: "passed", detail: "record " + id }]));
+  const recovery = { state: "passed", detail: "offline, then a single send on A" };
+  for (const [observations, reason] of [
+    [undefined, "incomplete"], [opened, "incomplete"], [{ ...opened, other: recovery }, "incomplete"],
+    [{ ...opened, recovery: { ...recovery, detail: " " } }, "incomplete"],
+    [{ ...opened, recovery: { state: "unverified", detail: "phone unavailable" } }, "unverified"],
+    [{ ...opened, recovery: { state: "failed", detail: "two sends" } }, "failed"]
+  ]) {
+    const ledger = collect(observations);
+    assert.equal(ledger.pending.length, 0);
+    const item = ledger.held[0];
+    assert.equal(item.holdReason, reason);
+    await assert.rejects(verifyCandidate("", "", item),
+      { incomplete: /缺少验证记录/, failed: /复验失败/, unverified: /尚未实测/ }[reason]);
+  }
+  const item = collect({ ...opened, recovery }).pending[0];
+  for (const id of Object.keys(plan.checkpoints))
+    assert.equal(collect({ ...opened, recovery, [id]: undefined }).pending.length, 0);
+  assert.equal(requiresHold(item), false);
+  assert.equal(requiresHold({ ...item, evidence: report }), true);
+  const review = { mode: "review", item };
+  const reviewPrompt = brief("head", "out", "prior", review);
+  assert.match(reviewPrompt, /复核者.*UX_REVIEW.*observations/);
+  for (const step of Object.values(plan.checkpoints)) assert.ok(reviewPrompt.includes(step));
+  const fresh = adaptConflict(review);
+  assert.deepEqual(fresh.checkpoints, plan.checkpoints);
+  assert.equal(fresh.task, plan.task);
+  assert.equal(fresh.evidence, undefined);
+
+  const partial = record({ entry: opened.entry, history: { state: "failed", detail: "empty after restart" },
+    android: { state: "unverified", detail: "no phone" } });
+  const absent = summarize([{ ...partial, candidate: undefined }], "");
+  assert.equal(absent.pending.length + absent.held.length, 0);
+  const [summary] = absent.assessments;
+  assert.deepEqual(summary.passed, ["entry"]);
+  assert.deepEqual(summary.failed, ["history"]);
+  assert.deepEqual(summary.unverified, ["android"]);
+  assert.deepEqual(summary.missing, ["primary", "secondary", "ios", "recovery", "upgrade"]);
+  assert.equal(summary.observations.android.detail, "no phone");
+
+  // The same diff can show up in another round. A simpler journey does not
+  // erase the unresolved checks, regardless of decision file order.
+  const ordinary = { cycle: 6, plan: { mode: "design", kind: "local" }, candidate: { ...candidate, evidence: report } };
+  assert.equal(summarize([ordinary], "").pending.length, 1);
+  for (const rows of [[partial, ordinary], [ordinary, partial]])
+    assert.equal(summarize(rows, "").pending.length, 0);
+  const retry = { ...record({ ...opened, recovery }), cycle: 7 };
+  assert.equal(summarize([retry, ordinary, partial], "").pending[0].cycle, 7);
+});

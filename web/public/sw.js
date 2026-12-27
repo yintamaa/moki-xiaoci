@@ -38,16 +38,22 @@ async function decide(id, allow) {
 }
 
 async function focusOrOpen(url) {
-  const target = new URL(url, self.registration.scope).href;
+  // This subscription belongs to the original workspace. A second computer
+  // may now open a shared workspace by default at the same browser origin.
+  const local = new URL(self.registration.scope);
+  const target = new URL(url, local);
+  if (target.origin !== local.origin || target.pathname !== local.pathname) return;
+  if (["localhost", "127.0.0.1", "[::1]"].includes(local.hostname)) target.searchParams.set("local", "1");
   const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   for (const w of wins) {
-    if (new URL(w.url).origin === new URL(target).origin) {
+    const open = new URL(w.url);
+    if (open.origin === local.origin && open.pathname === local.pathname) {
       await w.focus();
-      if ("navigate" in w) return w.navigate(target);
+      if ("navigate" in w) return w.navigate(target.href);
       return;
     }
   }
-  return self.clients.openWindow(target);
+  return self.clients.openWindow(target.href);
 }
 
 self.addEventListener("notificationclick", (event) => {

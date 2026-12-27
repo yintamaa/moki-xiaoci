@@ -1,3 +1,4 @@
+import { useComputerName } from "../packages/workspace-picker/computer";
 import { isEnglish, tr } from "@life-agent/language/locale";
 import { sendOnEnter } from "../packages/composer";
 import { Md } from "../lib/md";
@@ -135,7 +136,8 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
     (!owner || !session.mirrored || control.lease || control.reconnect);
   const readOnly = session && readOnlyHint(session, opened.current.channel);
   const recoveryCommand = session && agyRecoveryCommand(session);
-  const item = o ? outsideItem(o) : undefined;
+  const computerName = useComputerName();
+  const item = o ? outsideItem(o, computerName(node)) : undefined;
   const now = useNow(live && !!o?.turn_at);
 
   return (
@@ -149,7 +151,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
               : <span className={`task-pill tone-${AGENT_STATE[st].tone}`}>{ended ? tr("已结束") : AGENT_STATE[st].label}</span>}
             {o && <span className="task-chip">{RUNTIME_LABEL[o.runtime] ?? o.runtime}</span>}
             {o && <span className="task-chip">{o.where}</span>}
-            <span className="task-chip">{node}</span>
+            <span className="task-chip">{computerName(node)}</span>
           </span>
         </div>
         <div className="thread-actions">

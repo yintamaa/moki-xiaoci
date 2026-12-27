@@ -110,6 +110,7 @@ func checkAgyWindows(t *testing.T, paired, restricted bool) {
 	hub := work.New(db)
 	defer hub.Wait()
 	srv := api.NewServer(db, nil, nil, nil)
+	defer srv.Close()
 	srv.Work = hub
 	web, phone := srv.Handler(), srv.PhoneHandler()
 	n, err := node.New(cfg.Node.Config, hub, "")

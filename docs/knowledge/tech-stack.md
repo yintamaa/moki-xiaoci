@@ -338,6 +338,8 @@ ZXing 的取景 Activity 在运行时需要 AndroidX Core 的 ContextCompat，�
 
 macOS 远程登录成功但通过 SSH 读取外置盘报 `Operation not permitted` 时，用同一个登录用户对比本地与 SSH 实际读写。检查[远程登录](https://support.apple.com/zh-cn/guide/mac-help/mchlp1066/mac)的「允许远程用户对磁盘进行完全访问」。该设置影响已有远程登录用户且范围包含其他受保护目录，不能靠更改仓库文件模式解决。
 
+登录后可以 `cd` 也要核对文件内容能否实际读取。如果等几秒后报 `Interrupted system call`，把读取进程和发生时间与系统日志中的 `kTCCServiceSystemPolicyRemovableVolumes` 审批超时对照。它只说明该次访问未获及时响应，不能据此推断开关关闭或密钥有误。核对主机是否解锁、是否有待处理的系统提示和远程登录授权，再从原电脑新建连接，分别验证 SSH 读写删除临时文件和 SFTP 往返。工作台本地执行工具可用不能代替这项检查。见 [TASK-186](../../tasks/context/TASK-186.md)。
+
 Windows 选择目标卷时用 PowerShell 的 `Get-Volume` 核对卷标、盘符、文件系统与剩余空间，在实际运行账户下试写。为新部署分别确认程序、测试实例数据、虚拟磁盘和输出的实际落点。若挂载盘不兼容或工具要求系统盘，记录限制，保留可迁移的大文件在可用外置卷。不要为了复用磁盘格式化已有卷或改变权限。
 
 Go 可在构建入口按次选择 `GOCACHE`。外置盘缺失时保留本机默认值，避免把外置路径写死到全局 Go 配置。用 `go env GOCACHE GOMODCACHE` 核对编译缓存和依赖目录，分别在有盘、缺盘、重新挂载时从本地项目构建。直接调用 SDK 的工具可能绕过命令行入口，应单独核对。

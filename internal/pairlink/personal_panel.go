@@ -121,7 +121,7 @@ func (l *deviceLabels) takeLegacy(a Action) bool {
 // LocalNodePanel enriches only the private Node control response. A Hub
 // hot swap must not interrupt running tasks to replace the resident Node.
 // The host must keep this behind api.LocalPanel.
-func LocalNodePanel(proxy *httputil.ReverseProxy) http.HandlerFunc {
+func LocalNodePanel(proxy *httputil.ReverseProxy, hostsDesktops func() bool) http.HandlerFunc {
 	labels := &deviceLabels{}
 	legacy := readLegacyPair()
 	proxy.ModifyResponse = func(resp *http.Response) error {
@@ -158,11 +158,8 @@ func LocalNodePanel(proxy *httputil.ReverseProxy) http.HandlerFunc {
 		resp.Header.Set("Content-Length", strconv.Itoa(len(raw)))
 		return nil
 	}
-	if legacy == nil {
-		return proxy.ServeHTTP
-	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.Header.Get("X-Lifeagent-Pair") == "personal-legacy" {
+		if legacy != nil && r.Method == http.MethodPost && r.Header.Get("X-Lifeagent-Pair") == "personal-legacy" {
 			w.Header().Set("Cache-Control", "no-store")
 			var a Action
 			if r.Header.Get("X-Lifeagent-Admin") != "1" || r.Header.Get("Sec-Fetch-Site") != "same-origin" ||
@@ -175,8 +172,46 @@ func LocalNodePanel(proxy *httputil.ReverseProxy) http.HandlerFunc {
 			r.Method, r.Body, r.ContentLength = http.MethodGet, nil, 0
 			r.Header.Del("Content-Length")
 		}
+		// After a Hub-only upgrade the resident Node may still speak the
+		// previous protocol. Don't let it silently ignore a new choice.
+		if r.Method == http.MethodPost {
+			raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
+			var a Action
+			if err != nil || json.Unmarshal(raw, &a) != nil {
+				http.Error(w, "无效请求", http.StatusBadRequest)
+				return
+			}
+			// A pre-upgrade tab and resident can both predate the new
+			// fields. Do not let them strand this host's paired desktops.
+			unflagged := a.Op == "switch" && !a.Workbench && !a.TasksOnly && a.ID != "local" && a.ID != "legacy"
+			if unflagged && hostsDesktops() && !desktopAvailable(r.Context(), proxy.Transport) {
+				http.Error(w, errDesktopHost.Error(), http.StatusConflict)
+				return
+			}
+			if (a.Workbench || a.TasksOnly) && !desktopAvailable(r.Context(), proxy.Transport) {
+				http.Error(w, "请等本机任务结束，退出并重新打开小刺后再加入工作台。", http.StatusConflict)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+		}
 		proxy.ServeHTTP(w, r)
 	}
+}
+
+func desktopAvailable(parent context.Context, transport http.RoundTripper) bool {
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+	defer cancel()
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://node/desktop-target", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := transport.RoundTrip(r)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8192))
+	return resp.StatusCode == http.StatusOK
 }
 
 // A manually installed, owner-only migration adapter may perform the old

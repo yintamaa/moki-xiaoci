@@ -36,10 +36,82 @@ export function newPersonalPeer(v, previous, target) {
     (p.Address === target || p.Routes?.Tailscale === target)).length === 1
 }
 
+// The name shared by a computer helps its owner recognize it. Keep its
+// registration and pairing identity available when granting or revoking.
+export function pairedDevice(peer) {
+  const display = !peer.Mobile && typeof peer.Computer === 'string' && peer.Computer.trim()
+  return { title:display || peer.Name, registration:display && display !== peer.Name ? peer.Name : '' }
+}
+
+const savedKey = id => 'moki.saved-hub-note.' + id
+export function savedTitle(peer, read) {
+  // The display name copied at discovery may since have changed or been
+  // hidden. Only a nickname chosen on this computer overrides a live name.
+  try {
+    const ref = JSON.parse(read(savedKey(peer.ID)) || 'null')
+    const note = ref?.key?.startsWith('moki.hub-note.') && read(ref.key)?.trim()
+    if (note) return note
+  } catch { /* An unavailable note cannot hide the verified name. */ }
+  return pairedDevice(peer).title
+}
+
+// Pairing and choosing a workspace are distinct operations. Only chain them
+// for a confirmed join and the exact peer saved by that request. A discovery
+// name, a matching address, and a diff of the peer list are all insufficient.
+export function savedDesktop(a, before, v) {
+  const id = v.SavedPeerID
+  if (!before?.WorkbenchCapable || !v.WorkbenchCapable || !v.Embedded || v.Role !== 'node' ||
+      !id || ['local', 'legacy', 'off'].includes(id) || !v.Peers?.some(p => p.ID === id && !p.Mobile) ||
+      v.Active !== before.Active || !!v.TasksOnly !== !!before.TasksOnly) return
+  if (a.Op === 'personal') return a.Workbench ? id : undefined
+  if (['confirm', 'confirm-personal'].includes(a.Op) &&
+      before.Requests?.some(q => q.Key === a.ID && q.ID === id && !q.Mobile)) return id
+}
+
+export function desktopPath(v, status) {
+  const scope = v.DesktopScope
+  if (!v.Embedded || !v.WorkbenchCapable || v.TasksOnly || !/^[0-9a-f]{32}$/.test(scope) ||
+      status?.scope !== scope || status.state !== 'ready' || status.tasksOnly) return
+  return '/desk/' + scope + '/'
+}
+
+// Joining is contingent on workspace access. A saved pairing alone only
+// authorizes receiving tasks, which the user must choose separately.
+export function desktopSwitch(view, id, tasksOnly = false) {
+  const action = {Op:'switch', ID:id}
+  if (view?.Role !== 'node' || !view.Embedded || !view.WorkbenchCapable || ['local', 'legacy', 'off'].includes(id)) return action
+  return tasksOnly ? {...action, TasksOnly:true} : {...action, TasksOnly:false, Workbench:true}
+}
+
+// Pairing, grants and switching can all be refused by the same workspace
+// check. Keep the specific next step even if readPanel already translated it.
+const workspaceErrors = [
+  {zh:'这台电脑已经加入其他工作台。请让新电脑直接加入保存会话的电脑。',
+    en:'This computer has already joined another workspace. Connect the new computer directly to the computer where the sessions are saved.'},
+  {zh:'选中的电脑已经加入其他工作台。请直接选择保存会话的电脑。',
+    en:'The selected computer has already joined another workspace. Choose the computer where the sessions are saved.'},
+  {zh:'其他电脑已获准访问本机工作台。请让新电脑加入这里。如需更换主电脑，请先在已配对设备关闭其他电脑的工作台访问。',
+    en:'Other computers can access this workspace. Have the new computer join here. To change the primary computer, first turn off workspace access for the other computers under Paired devices.'},
+  {zh:'暂时无法核对工作台，请稍后重试。',
+    en:'Unable to verify the workspace. Try again shortly.'},
+  {zh:'选中的电脑还未允许访问工作台。请在那台电脑的已配对设备中允许访问工作台，再回来加入。只想接任务可在高级与详情中选择只接任务。',
+    en:'The selected computer has not granted workspace access. On that computer, allow workspace access under Paired devices, then return here to join. To receive tasks only, select Tasks only under Advanced and details.'},
+  {zh:'选中的电脑还不支持共享工作台。请先在那台电脑上更新小刺。',
+    en:'The selected computer does not support shared workspaces yet. Update Moki on that computer first.'},
+]
+const workspaceError = error => workspaceErrors.find(({zh,en}) => error === zh || error === en)
+
 // Re-read after a failed switch. A lost reply alone cannot tell us who
 // receives tasks, and transport errors are not useful instructions.
-export function switchFailure(error, before, current, target) {
+export function switchFailure(error, before, current, target, tasksOnly) {
+  const reason = workspaceError(error)
+  if (reason && (!current || current.Active === before)) return reason
   if (!current) return {zh:'暂时无法确认本机连接的工作台，请刷新查看。', en:'Unable to verify the task source. Refresh to check.'}
+  if (current.Active === target && tasksOnly !== undefined) {
+    if (!current.WorkbenchCapable) return {zh:'请完全退出并重新打开本机的小刺，再检查工作台连接。', en:'Quit and reopen Moki on this computer, then check the connection.'}
+    return current.TasksOnly ? {zh:'目前只接任务。需要查看会话时，请点「加入工作台」。', en:'Tasks only. To view sessions, choose Join workspace.'}
+      : {zh:'已选择这个工作台。请点「打开工作台」检查访问权限。', en:'Workspace selected. Choose Open workspace to check access.'}
+  }
   if (current.Active === target) return {zh:'已更改给本机派任务的工作台，请查看连接状态。', en:'The task source changed. Check the connection status.'}
   if (current.Active !== before) return {zh:'其他页面已切换本机连接的工作台，请重新选择。', en:'The task source changed elsewhere. Choose again.'}
   if (/审批|处理会话|处理请求|接管的会话/.test(error))
@@ -65,6 +137,14 @@ export function mountPairPanel(root, routes) {
   const languageKey = 'life-agent.language.v1'
   let english = (routes.language || stored(languageKey)) === 'en'
   const ui = (zh, en) => english ? en : zh
+  const desktopAccess = [
+    '可查看消息、历史和会话，派发任务、审批、手动发送消息和文件，并管理项目、设置和渠道。仍需项目授权和系统审批。设备配对和选择未共享的目录需在对应电脑操作。',
+    'This includes messages, history, sessions, tasks, approvals, sending messages and files, and managing projects, settings and channels. Project permissions and system approvals still apply. Pairing devices and selecting unshared folders require local access.',
+  ]
+  const joinScope = [
+    '加入后，本机将改为给这个工作台接任务，并默认打开它。对方能使用本机已共享的会话和目录、创建项目并启用项目工具。原有会话和草稿留在原工作台。',
+    'Joining sets this as the default workspace and source of tasks. It can use shared sessions and folders on this computer, create projects and enable project tools. Existing sessions and drafts stay with their original workspace.',
+  ]
   const labels = new Map()
   function bindText(node, zh, en) {
     const render = () => { node.data = ui(zh, en) }
@@ -112,7 +192,7 @@ export function mountPairPanel(root, routes) {
     }
     if (lastView && !el('content').hidden) {
       paint(lastView)
-      el('addressLabel').textContent = relay ? ui('中继地址', 'Relay address') : ui('Hub 地址', 'Hub address')
+      el('addressLabel').textContent = relay ? ui('中继地址', 'Relay address') : ui('工作台地址', 'Workspace address')
       el('legacyQr').textContent = showLegacy ? ui('多线路二维码', 'Multi-network QR code') : ui('旧版二维码', 'Legacy QR code')
     }
   }
@@ -246,10 +326,12 @@ export function mountPairPanel(root, routes) {
       '未完成旧版配对，请核对两端的配对状态和 Tailscale 连接，再刷新或改用配对码':'Pairing with the older Hub did not finish. Check Tailscale and both devices, then refresh or use a code.',
       '已有配对请求，请在电脑确认或取消':'Another pairing request is pending. Confirm or cancel it first.',
       '无法保存配对，请检查电脑的磁盘权限和可用空间后重试':'Could not save pairing. Check disk access and free space on the computer, then retry.',
+      '请先更新两台电脑的小刺，再允许访问工作台':'Update Moki on both computers before granting workspace access.',
+      '未找到可授权的电脑':'Could not find the paired computer.',
       '请使用 48 个字以内的单行名称':'Use a single line of up to 48 characters.',
       '网络已变化，请重新生成配对码。':'Network changed. Create a new code.',
     }
-    return Object.prototype.hasOwnProperty.call(captions, status) ? captions[status] : status
+    return Object.prototype.hasOwnProperty.call(captions, status) ? captions[status] : workspaceError(status)?.en || status
   }
   let lastChecks = '', requestedAt = 0
   function connectionStatus(v, hub) {
@@ -261,7 +343,7 @@ export function mountPairPanel(root, routes) {
     el('checked').textContent = at ? ui('上次检测 ', 'Last checked ') + new Date(at * 1000).toLocaleTimeString(document.documentElement.lang, {hour12:false}) : ''
     el('probe').disabled = !ready || !!requestedAt
     el('probe').textContent = requestedAt ? ui('检测中…', 'Checking…') : ui('立即检测', 'Check now')
-    el('pathTitle').textContent = hub ? ui('本机接入状态', 'Local connectivity') : ui('到 Hub 的连接状态', 'Connection to Hub')
+    el('pathTitle').textContent = hub ? ui('本机接入状态', 'Local connectivity') : ui('工作台连接状态', 'Workspace connection')
     const key = JSON.stringify([checks, local, english])
     if (key !== lastChecks) {
       lastChecks = key
@@ -286,12 +368,12 @@ export function mountPairPanel(root, routes) {
       ? ui('在同账号手机上选择这台电脑并确认配对，无需回到电脑。', 'Choose this computer on your phone and confirm pairing there. No need to return to this computer.')
       : noPhone && v.Network.TailVisible && v.Network.TailBeacon
       ? ui('同账号手机可选中这台电脑申请免输码配对。请在这里确认，也可生成配对码。', 'Select this computer on your phone to request pairing on the same Tailscale account. Confirm here, or generate a code.')
-      : noPhone ? ui('这台 Hub 还没有配对手机。请在「连接新设备」生成配对码，用手机扫码或输码，再到电脑核对。', 'No phone is paired with this Hub. Generate a code under Connect a new device, scan or enter it on your phone and confirm on this computer.')
+      : noPhone ? ui('这台电脑还没有配对手机。请在「连接新设备」生成配对码，用手机扫码或输码，再到电脑核对。', 'No phone is paired with this computer. Generate a code under Connect a new device, scan or enter it on your phone and confirm on this computer.')
       : needsPhoneCheck ? ui('电脑两条线路自测通过。先在同一 Wi-Fi 下打开「手机设置 → 连接状态」，点「立即检测」。Tailscale 显示「可用」后，可打开「本次优先用 Tailscale」或切到流量，复查是否为「使用中」。', 'Both connections work on this computer. First stay on the same Wi-Fi and tap Check now under Phone settings → Connection status. Once Tailscale is available, prefer it for this session or switch to mobile data and confirm it is in use.')
       : hub ? ui('这里显示电脑自测结果。要确认离开 Wi-Fi 后能否使用，请用手机流量在「手机设置 → 连接状态」点「立即检测」。', 'These checks run on your computer. To test remote access, switch to mobile data and tap Check now under Phone settings → Connection status.')
-      : local ? ui('正在使用本机 Hub，无需网络。切换到其他已配对的 Hub 后会自动检测三条线路。', 'The local Hub needs no network. When you switch to another paired Hub, all three routes are checked automatically.')
-      : v.Active === 'legacy' ? ui('当前使用原配置地址。通过配对码添加 Hub 后可自动切换线路。', 'Using the original configured address. Add a Hub with a pairing code for automatic route selection.')
-      : !checks.length ? ui('连接已配对的 Hub 后，会自动检测三条线路。', 'All three routes are checked automatically after you connect to a paired Hub.')
+      : local ? ui('正在使用本机工作台，无需网络。加入其他工作台后会自动检测三条线路。', 'The local workspace needs no network. When you join another workspace, all three routes are checked automatically.')
+      : v.Active === 'legacy' ? ui('当前使用原配置地址。通过配对码连接工作台后可自动切换线路。', 'Using the original configured address. Connect a workspace with a pairing code for automatic route selection.')
+      : !checks.length ? ui('连接已配对的工作台后，会自动检测三条线路。', 'All three routes are checked automatically after you connect to a paired workspace.')
       : ui('优先使用局域网，其次是 Tailscale 和公网中继。连接正常时保留当前工作。', 'LAN is preferred, followed by Tailscale and the public relay. Work continues on the current connection while it is healthy.')
     const problem = statusLabel(warning) || (checks.some(c => c.State === 'offline') ? ui('请检查两端网络、Tailscale 登录和中继连接。后台会自动重试。', 'Check both networks, Tailscale sign-in and the relay. Retries run in the background.') : '')
     el('pathHint').textContent = checks.some(c => c.State === 'revoked') ? ui('授权已失效，请重新配对。', 'Authorization expired. Pair again.')
@@ -432,8 +514,8 @@ export function mountPairPanel(root, routes) {
       el('display').dataset.saved = n.Display
       el('display').value = n.Display
     }
-    el('marker').textContent = n.Hidden ? ui('本机已隐藏', 'This Hub is hidden') :
-      labels.length ? (n.Display || ui('本机可被发现', 'This Hub is visible')) : ui('局域网暂不可见', 'Not visible on the LAN')
+    el('marker').textContent = n.Hidden ? ui('本机已隐藏', 'This computer is hidden') :
+      labels.length ? (n.Display || ui('本机可被发现', 'This computer is visible')) : ui('局域网暂不可见', 'Not visible on the LAN')
     el('discoveryState').textContent = n.Hidden ? ui('已配对设备仍可连接，也可扫码或输码。', 'Paired devices can still connect. Scanning and manual entry still work.')
       : n.DiscoveryFailed ? ui('部分网络公告失败。请检查网络，或直接扫码。', 'Some announcements failed. Check the network or scan instead.')
       : n.PersonalDirect ? ui('同账号 Tailscale 设备只需在连接端确认，无需回到这台电脑。', 'Confirm on your other Tailscale device. No need to return to this computer.')
@@ -443,7 +525,7 @@ export function mountPairPanel(root, routes) {
       : n.Beacon && n.Tailscale && select.value === n.Tailscale ? ui('当前选择了 Tailscale。要用局域网标记，请先在「选择网络」改选局域网，再生成码。', 'Tailscale is selected. For the LAN label, select LAN under Choose network before generating a code.')
       : labels.length ? ui('在另一台设备上选择这台电脑，输入它的 12 位码。可在详情里核对标记。', 'Choose this computer on the other device and enter its 12-character code. Check the label in Details.')
       : ui('请检查局域网直连，也可直接扫码或输码。', 'Check the LAN connection or use a QR code or a pairing code.')
-    el('toggleDiscovery').textContent = n.Hidden ? ui('显示本机', 'Show Hub') : ui('隐藏本机', 'Hide Hub')
+    el('toggleDiscovery').textContent = n.Hidden ? ui('显示本机', 'Show this computer') : ui('隐藏本机', 'Hide this computer')
     if (n.Code !== invitation) {
       if (invitation && !n.Code && expires <= Date.now()) notice(message('配对码已过期，可以重新生成。', 'Pairing code expired. Generate a new one.'))
       showLegacy = false
@@ -463,10 +545,10 @@ export function mountPairPanel(root, routes) {
     }
     el('inviteTitle').textContent = !across ? ui('扫码或输入配对码', 'Scan or enter the pairing code') : ready ? ui('扫码或粘贴跨网邀请', 'Scan or paste the remote invitation')
       : interrupted ? ui('中继暂不可用，正在重连', 'Relay unavailable, reconnecting') : conflict ? ui('暂时无法生成邀请', 'Could not create an invitation') : ui('正在准备跨网邀请…', 'Preparing remote invitation…')
-    el('inviteHint').textContent = !across ? ui('用 Android 或 iOS App 扫码，也可在手机或另一台电脑的「本机接任务」输入 12 位码直连。', 'Scan in the Android or iOS app, or enter the 12 characters on your phone or under Receive tasks on the other computer.')
+    el('inviteHint').textContent = !across ? ui('用 Android 或 iOS App 扫码，也可在手机或另一台电脑的「加入工作台」输入 12 位码直连。', 'Scan in the Android or iOS app, or enter the 12 characters on your phone or under Join a workspace on the other computer.')
       : interrupted ? ui('先别扫码。连接恢复后会重新显示有效邀请，也可以取消后改用同一网络。', 'Wait for the invitation to reappear before scanning, or cancel and use the same network.')
       : !ready ? (conflict ? ui('可以换一个码，或取消后检查中继。', 'Try a new code, or cancel and check the relay.') : ui('请保持工作台开启，等待中继就绪。', 'Keep the workspace open until the relay is ready.'))
-      : ui('用小刺扫码或点「输入配对码或粘贴邀请」。另一台电脑在「本机接任务」粘贴。手机需 Android 版 0.5 或 iOS 版 0.3 及以上。', 'Scan or paste in Moki for Android 0.5+ or iOS 0.3+. On another computer, paste under Receive tasks. ') +
+      : ui('用小刺扫码或点「输入配对码或粘贴邀请」。另一台电脑在「加入工作台」粘贴。手机需 Android 版 0.5 或 iOS 版 0.3 及以上。', 'Scan or paste in Moki for Android 0.5+ or iOS 0.3+. On another computer, paste under Join a workspace. ') +
         (v.Managed ? ui('两端使用相同默认中继时，只需输入下方 9 位码。', 'On the same default relay, you only need the 9 digits below.') : ui('手输 9 位码时，还需填写 ' + v.Address + '。', 'To enter the 9 digits manually, also enter ' + v.Address + '.'))
     const qr = ready ? n.QR || '' : ''
     if (currentQR !== qr || legacyQR !== n.LegacyQR) {
@@ -552,6 +634,7 @@ export function mountPairPanel(root, routes) {
   const isSelected = row => row.ID === selectedHub?.ID && row.Address === selectedHub?.Address
   function selectHub(row, manual = false) {
     if (!selectedHub) previousEntry = el('digits').value
+    if (row !== selectedHub) el('personalGrant').checked = true
     selectedHub = row
     usePersonal = !!(row && !manual && personalMethod(row))
     el('digits').value = row ? '' : previousEntry
@@ -563,10 +646,15 @@ export function mountPairPanel(root, routes) {
   function stillPersonal() {
     return lastView?.Nearby?.some(r => samePersonalHub(r, selectedHub))
   }
+  function personalDesktop() {
+    return lastView?.Embedded && lastView.WorkbenchCapable && selectedHub?.Method === 'personal'
+  }
+  el('personalGrant').onchange = nodeHint
   el('personalSubmit').onclick = () => {
     if (busy || !usePersonal || !stillPersonal()) return nodeHint()
     const {ID, Address, Device, Method, Pin} = selectedHub
-    update({Op:Method, ID, Target:Address, Device, Pin})
+    const join = personalDesktop() && el('personalGrant').checked
+    update({Op:Method, ID, Target:Address, Device, Pin, ...(join ? {Workbench:true} : {})}, join)
   }
   function nodeHint() {
     el('selection').hidden = !selectedHub
@@ -578,17 +666,23 @@ export function mountPairPanel(root, routes) {
       el('selectedHub').textContent = ui('连接 ', 'Connect to ') + hubTitle(selectedHub) + ' · ' + statusLabel(names[selectedHub.Path])
       if (usePersonal) {
         const ready = stillPersonal()
+        const desktop = personalDesktop()
+        const join = desktop && el('personalGrant').checked
         el('personalSubmit').disabled = !ready
+        el('personalDesktop').hidden = !desktop
+        el('personalRights').textContent = join ? ui(...desktopAccess) + ' ' + ui(...joinScope) :
+          ui('仅保存配对。之后可以选择只接任务，或请对方在「已配对设备」中允许工作台访问。', 'Only save pairing. Later you can receive tasks only or grant workspace access under Paired devices on the other computer.')
+        el('personalSubmit').textContent = join ? ui('确认并加入', 'Confirm and join')
+          : desktop ? ui('只保存配对', 'Save pairing only') : ui('确认连接', 'Confirm connection')
         el('personalScope').textContent = (selectedHub.Machine ? selectedHub.Machine + ' · ' : '') + (selectedHub.Method === 'personal-legacy'
-          ? ui('使用已信任的 SSH 连接核对这两台电脑并保存配对。', 'Verify and pair both computers over your trusted SSH connection. ')
-          : ui('同账号验证通过后会自动保存，无需在对方电脑操作。', 'Your Hub is saved after verification. No action is needed on the other computer. ')) +
-          ui('只保存信任，仍由当前 Hub 接单。', 'Your current Hub will keep receiving tasks.')
+          ? ui('使用已信任的 SSH 连接核对两台电脑并保存配对。旧版只能接任务，请更新后再加入工作台。', 'Verify and pair over your trusted SSH connection. The older version only supports tasks. Update it to join the workspace.')
+          : ui('两台电脑使用同一个 Tailscale 个人账号。只确认你自己的设备。', 'Both computers use the same personal Tailscale account. Confirm only your own devices.'))
         el('nodeHint').textContent = ready ? '' : ui('设备或身份已变化，请重新选择。', 'Device or identity changed. Choose again.')
         return
       }
       el('nodeHint').textContent = lastView?.Nearby?.some(isSelected)
         ? ui('请输入所选电脑的 12 位直连码。', 'Enter the 12-character code on the selected computer.')
-        : ui('所选 Hub 已离线。请刷新列表或重新选择。', 'This Hub went offline. Refresh or choose another Hub.')
+        : ui('所选电脑已离线。请刷新列表或重新选择。', 'This computer went offline. Refresh or choose another Hub.')
       return
     }
     const value = el('digits').value.trim()
@@ -604,7 +698,7 @@ export function mountPairPanel(root, routes) {
     if (selectedHub) {
       if (!lastView?.Nearby?.some(isSelected)) return nodeHint()
       if (!matchesNearbyCode(code, selectedHub.Address)) {
-        notice(message('请输入所选 Hub 和线路对应的 12 位直连码。', 'Enter the 12-character code for the selected Hub and network.'), true)
+        notice(message('请输入所选电脑和线路对应的 12 位直连码。', 'Enter the 12-character code for the selected computer and network.'), true)
         return
       }
       return update({Op:'pair', ID:selectedHub.ID, Target:selectedHub.Address, Code:code})
@@ -626,7 +720,7 @@ export function mountPairPanel(root, routes) {
     relay = value
     el('direct').setAttribute('aria-pressed', !relay)
     el('relay').setAttribute('aria-pressed', relay)
-    el('addressLabel').textContent = relay ? ui('中继地址', 'Relay address') : ui('Hub 地址', 'Hub address')
+    el('addressLabel').textContent = relay ? ui('中继地址', 'Relay address') : ui('工作台地址', 'Workspace address')
     el('address').placeholder = relay ? 'https://relay.example.org' : 'https://home.example.ts.net'
     el('address').value = addresses[relay ? 'relay' : 'direct']
   }
@@ -648,6 +742,30 @@ export function mountPairPanel(root, routes) {
     const section = make('section', '')
     section.dataset.request = q.Key
     const form = make('form', '')
+    const join = !hub && lastView.Embedded && lastView.WorkbenchCapable
+    const access = hub && !q.Mobile && q.WorkbenchCapable ? make('input', '') : null
+    const grant = () => access ? {Workbench:access.checked} : {}
+    function computerAccess() {
+      if (q.Mobile) return
+      if (join) {
+        section.append(make('p', caption(...joinScope)))
+        return
+      }
+      if (!hub) return
+      if (!access) {
+        section.append(make('p', caption('这台电脑目前只能接任务。要查看会话，请先更新并重启两端的小刺，再到「已配对设备」允许访问工作台。',
+          'This computer can only receive tasks. For sessions, update and restart Moki on both computers, then grant workspace access under Paired devices.')))
+        return
+      }
+      const box = make('div', '', 'desktop-grant')
+      access.type = 'checkbox'
+      access.checked = true
+      const label = make('label', '', 'grant')
+      label.append(access, caption('允许这台电脑访问工作台', 'Allow this computer to access the workspace'))
+      box.append(label, make('small', caption(...desktopAccess)),
+        make('small', caption('取消勾选后，这台电脑只能接任务。', 'Clear this box to allow tasks only.')))
+      section.append(box)
+    }
     const device = q.Personal || q.Name
     section.append(make('h2', caption(`与 ${device} 配对`, `Pair with ${device}`)))
     if (q.Until) {
@@ -660,13 +778,15 @@ export function mountPairPanel(root, routes) {
       section.append(make('p', hub
         ? (q.Mobile
           ? caption('同账号 Tailscale 手机。允许后可查看消息和会话、派发任务并审批，不含管理权限。只允许你刚发起的申请。', 'Phone on your Tailscale account. Can view messages and sessions, assign tasks and approve actions. No management access. Allow only requests you initiated.')
-          : caption('同账号 Tailscale 电脑。允许后，对方可将这个节点连接到本工作台。只允许你刚发起的申请。', 'Computer on your Tailscale account. Allows its node to connect to this workspace. Allow only requests you initiated.'))
-        : caption('请在对方电脑的「设备配对」点「允许配对」，然后在这里保存。本机任务来源未变。', 'Allow pairing under Pair devices on the other computer, then save here. Your current Hub stays connected.')))
+          : caption('同账号 Tailscale 电脑。允许后，对方可以接收这个工作台的任务。只允许你刚发起的申请。', 'Computer on your Tailscale account. It can receive tasks from this workspace. Allow only requests you initiated.'))
+        : caption('请先在对方电脑的「设备配对」点「允许配对」，再回来确认。', 'Allow pairing under Pair devices on the other computer, then confirm here.')))
       if (hub) section.append(make('small', (q.Platform || 'Node') + ' · ' + q.Name + ' · ' + q.ID.slice(0,10)))
+      computerAccess()
       const actions = make('div', '', 'actions')
-      actions.append(button(hub ? caption('允许配对', 'Allow pairing') : caption('确认并保存', 'Confirm and save'),
-        () => update({Op:hub ? 'approve-personal' : 'confirm-personal', ID:q.Key}), 'go'),
-        button(caption('取消', 'Cancel'), () => update({Op:'deny', ID:q.Key})))
+      actions.append(button(hub ? caption('允许配对', 'Allow pairing') : join ? caption('确认并加入', 'Confirm and join') : caption('确认并保存', 'Confirm and save'),
+        () => update({Op:hub ? 'approve-personal' : 'confirm-personal', ID:q.Key, ...grant()}, join), 'go'))
+      if (join) actions.append(button(caption('只保存配对', 'Save pairing only'), () => update({Op:'confirm-personal', ID:q.Key})))
+      actions.append(button(caption('取消', 'Cancel'), () => update({Op:'deny', ID:q.Key})))
       section.append(actions)
       return section
     }
@@ -684,6 +804,7 @@ export function mountPairPanel(root, routes) {
       form.append(grant)
     } else {
       section.append(make('small', caption('请在对方电脑上输入这 6 位数字。只允许你发起的配对。', 'Enter these 6 digits on the other computer. Only allow pairings you started.')), make('strong', q.Verify))
+      computerAccess()
     }
     const label = make('label', q.Mobile ? caption('输入手机显示的 8 位确认数字', 'Enter the 8 digits on your phone') : caption('输入对方电脑显示的 6 位数字', 'Enter the 6 digits on the other computer'))
     const input = make('input', '')
@@ -695,12 +816,14 @@ export function mountPairPanel(root, routes) {
     input.autocomplete = 'off'
     label.append(input)
     const actions = make('div', '', 'actions')
-    actions.append(make('button', hub ? caption('允许配对', 'Allow pairing') : caption('确认并保存', 'Confirm and save'), 'go'),
-      button(caption('取消', 'Cancel'), () => update({ Op:'deny', ID:q.Key })))
+    actions.append(make('button', hub ? caption('允许配对', 'Allow pairing') : join ? caption('确认并加入', 'Confirm and join') : caption('确认并保存', 'Confirm and save'), 'go'))
+    const saveOnly = make('button', caption('只保存配对', 'Save pairing only'))
+    if (join) actions.append(saveOnly)
+    actions.append(button(caption('取消', 'Cancel'), () => update({ Op:'deny', ID:q.Key })))
     form.append(label, actions)
     form.onsubmit = e => {
       e.preventDefault()
-      update({ Op:hub ? 'approve' : 'confirm', ID:q.Key, Code:input.value, Manage:manage.checked })
+      update({ Op:hub ? 'approve' : 'confirm', ID:q.Key, Code:input.value, Manage:manage.checked, ...grant() }, join && e.submitter !== saveOnly)
     }
     section.append(form)
     if (!hub) section.append(make('small', caption('请先在对方电脑点「允许配对」，再回这里确认并保存。', 'Select Allow pairing on the other computer first, then return here to confirm and save.')))
@@ -731,7 +854,6 @@ export function mountPairPanel(root, routes) {
   }
   // Only a confirmed pairing can associate a local note with a saved ID.
   // An address alone never renames a Hub already in the trust store.
-  const savedKey = id => 'moki.saved-hub-note.' + id
   let noteRequest = null
   function rememberNote(a, v, savedPersonal) {
     if (a.Op === 'forget') {
@@ -752,25 +874,17 @@ export function mountPairPanel(root, routes) {
     } else if (['confirm', 'confirm-personal'].includes(a.Op) && noteRequest && noteRequest.request.Key === a.ID) {
       row = noteRequest.row
     } else return
-    const added = v.Peers?.filter(p => p.ID && !lastView.Peers?.some(old => old.ID === p.ID) &&
+    const added = v.Peers?.filter(p => p.ID && (!v.SavedPeerID || p.ID === v.SavedPeerID) && !lastView.Peers?.some(old => old.ID === p.ID) &&
       (noteRequest ? p.ID === noteRequest.request.ID : p.Address === row.Address || p.Routes?.Tailscale === row.Address))
     noteRequest = null
     if (added?.length !== 1) return
     const key = noteKey(row)
     try {
-      if (stored(key) || row.Display) localStorage.setItem(savedKey(added[0].ID),
-        JSON.stringify({key, display:row.Display || ''}))
+      if (stored(key) || row.Device || row.Pin) localStorage.setItem(savedKey(added[0].ID), JSON.stringify({key}))
     } catch { /* Pairing remains available without local storage. */ }
   }
-  function savedTitle(p) {
-    try {
-      const ref = JSON.parse(stored(savedKey(p.ID)) || 'null')
-      if (ref?.key?.startsWith('moki.hub-note.')) return stored(ref.key) || ref.display || p.Name
-    } catch { /* A damaged note cannot hide the Hub's verified name. */ }
-    return p.Name
-  }
   function sourceName(p) {
-    return p.ID === 'local' ? ui('本机', 'This computer') : savedTitle(p)
+    return p.ID === 'local' ? ui('本机', 'This computer') : savedTitle(p, stored)
   }
   function peerRow(p, v, hub) {
     const row = make('div', '', 'line row')
@@ -778,20 +892,39 @@ export function mountPairPanel(root, routes) {
     const details = make('div', '')
     const active = v.Active === p.ID
     const saved = p.ID !== 'legacy' && p.ID !== 'local'
-    const identity = (hub ? (p.Mobile ? ui('配对', 'Pairing') : 'Node') : 'Hub') + ui(' 标识 ', ' ID ') + p.ID.slice(0, 10)
-    const target = saved ? p.Name + ui('（', ' (') + identity + ui('）', ')') : p.Name
-    const title = hub ? p.Name : sourceName(p)
-    details.append(make('b', title))
-    if (!hub && v.Peers.some(other => other.ID !== p.ID && sourceName(other) === title)) {
-      details.append(make('small', identity))
+    const workspace = !hub && saved && v.Embedded && v.WorkbenchCapable
+    const identity = (hub ? (p.Mobile ? ui('配对标识 ', 'Pairing ID ') : ui('电脑标识 ', 'Computer ID ')) : ui('工作台标识 ', 'Workspace ID ')) + p.ID.slice(0, 10)
+    const device = pairedDevice(p)
+    const registration = device.registration ? ui('注册名 ', 'Registered as ') + device.registration : ''
+    const title = hub ? device.title : sourceName(p)
+    const duplicate = !hub && v.Peers.some(other => other.ID !== p.ID && sourceName(other) === title)
+    const target = saved ? device.title + ui('（', ' (') +
+      [registration, identity].filter(Boolean).join(' · ') + ui('）', ')') : p.Name
+    function chooseWorkspace(tasksOnly) {
+      const action = desktopSwitch(v, p.ID, tasksOnly)
+      // A click on the current workspace does not change the task source.
+      if (active && !v.TasksOnly && !tasksOnly) return update(action)
+      const question = tasksOnly
+        ? ui('只为「' + title + '」接任务？本机仍默认打开自己的工作台。', 'Receive tasks only from ' + title + '? The default page will stay local.')
+        : ui('加入「' + title + '」？', 'Join ' + title + '?')
+      const scope = tasksOnly
+        ? ui('对方可以使用本机已共享的会话和目录、创建项目并启用项目工具。', 'It can use shared sessions and folders on this computer, create projects and enable project tools.')
+        : ui(...joinScope)
+      if (confirm(question + '\n' + target + '\n' + scope)) update(action)
     }
+    details.append(make('b', title))
+    if (workspace && active) details.append(make('small', v.TasksOnly ? ui('只接任务', 'Tasks only') : ui('默认工作台', 'Default workspace')))
+    if (duplicate) details.append(make('small', identity))
     const meta = make('div', '', 'meta')
     if (hub) meta.append(make('span', p.Online ? ui('在线', 'Online') : ui('离线', 'Offline'), p.Online ? 'online' : 'away'))
+    if (registration) meta.append(make('span', registration))
     if (saved) {
       if (!hub && p.Address) meta.append(make('span', p.Address))
-      const kind = p.Mobile ? p.Platform || ui('手机', 'Phone') : hub ? ui('电脑', 'Computer') : ui('电脑 Hub', 'Computer Hub')
+      const kind = p.Mobile ? p.Platform || ui('手机', 'Phone') : hub ? ui('电脑', 'Computer') : ui('工作台', 'Workspace')
       if (hub && p.Online && names[p.Path]) meta.append(make('span', statusLabel(names[p.Path])))
-      meta.append(make('span', kind + ' · ' + identity))
+      if (hub && !p.Mobile) meta.append(make('span', p.Workbench
+        ? ui('可访问和管理工作台', 'Workspace access and management') : ui('只接任务', 'Tasks only')))
+      meta.append(make('span', p.Mobile ? kind + ' · ' + identity : identity))
     } else if (p.ID === 'local') meta.append(make('span', ui('由这台电脑管理任务和会话', 'This computer manages tasks and sessions')))
     if (hub && p.Verified?.length) {
       const ways = p.Verified.map(k => statusLabel(names[k])).join(' · ')
@@ -800,11 +933,14 @@ export function mountPairPanel(root, routes) {
     if (hub) details.append(meta)
     else if (saved) {
       const more = make('details', '', 'source-detail')
-      more.append(make('summary', ui('详情', 'Details')))
-      if (title !== p.Name) more.append(make('small', p.Name))
+      more.append(make('summary', workspace ? ui('高级与详情', 'Advanced and details') : ui('详情', 'Details')))
+      if (title !== device.title) more.append(make('small', device.title))
       more.append(meta)
-      if (!active) more.append(button(ui('移除', 'Remove'), () => confirm(ui(`从本机移除 ${target}？`, `Remove ${target} from this computer?`)) &&
+      const extra = make('div', '', 'actions')
+      if (workspace && !(active && v.TasksOnly)) extra.append(button(ui('只接任务', 'Tasks only'), () => chooseWorkspace(true)))
+      if (!active) extra.append(button(ui('移除', 'Remove'), () => confirm(ui(`从本机移除 ${target}？`, `Remove ${target} from this computer?`)) &&
         update({ Op:'forget', ID:p.ID }), 'warn'))
+      if (extra.childElementCount) more.append(extra)
       details.append(more)
     }
     left.append(icon(p.Mobile ? 'mobile' : 'laptop'), details)
@@ -815,10 +951,28 @@ export function mountPairPanel(root, routes) {
         `${label} for ${target}? This includes workspace settings, channels, sending files and delivery configuration.`)) &&
         update({ Op:'manage', ID:p.ID, Manage:!p.Manage })))
     }
+    if (hub && !p.Mobile) {
+      const label = p.Workbench ? ui('关闭工作台访问', 'Remove workspace access') : ui('允许访问工作台', 'Allow workspace access')
+      const scope = p.Workbench
+        ? ui('这台电脑仍可接任务。要一起断开，请选「撤销授权」。', 'This computer will still receive tasks. Choose Revoke access to disconnect it as well.')
+        : ui(...desktopAccess) + (p.WorkbenchCapable ? '' : ui(' 旧版电脑需要更新并完整重启后才能使用。', ' Update and restart Moki on older computers first.'))
+      const toggle = button(label, () => {
+        if (confirm(label + '\n' + target + '\n' + scope)) update({Op:'workbench', ID:p.ID, Workbench:!p.Workbench})
+      })
+      toggle.setAttribute('aria-label', label + ' · ' + target)
+      actions.append(toggle)
+    }
     if (hub) {
-      actions.append(button(ui('撤销授权', 'Revoke access'), () => confirm(ui(`撤销 ${target} 的授权并断开连接？再次配对需在这里允许。`,
+      const revoke = button(ui('撤销授权', 'Revoke access'), () => confirm(ui(`撤销 ${target} 的授权并断开连接？再次配对需在这里允许。`,
         `Revoke access and disconnect ${target}? Pairing again requires approval here.`)) &&
-        update({ Op:'revoke', ID:p.ID }), 'warn'))
+        update({ Op:'revoke', ID:p.ID }), 'warn')
+      revoke.setAttribute('aria-label', revoke.textContent + ' · ' + target)
+      actions.append(revoke)
+    } else if (workspace) {
+      const join = button(active && !v.TasksOnly ? ui('打开工作台', 'Open workspace') : ui('加入工作台', 'Join workspace'),
+        () => chooseWorkspace(false), 'go')
+      join.setAttribute('aria-label', join.textContent + ' ' + title + (duplicate ? ' · ' + identity : ''))
+      actions.append(join)
     } else if (active) {
       actions.append(make('span', ui('当前', 'Current'), 'status'))
       if (!v.Embedded) actions.append(button(ui('断开', 'Disconnect'), () => update({ Op:'switch', ID:'off' })))
@@ -848,8 +1002,8 @@ export function mountPairPanel(root, routes) {
     foundKey = key
     const found = el('found')
     found.replaceChildren()
-    if (!rows.length) found.append(make('small', waiting ? ui('正在查找可加入的 Hub…', 'Looking for Hubs…') :
-      ui('暂未发现可加入的 Hub', 'No Hubs found yet')))
+    if (!rows.length) found.append(make('small', waiting ? ui('正在查找可加入的工作台…', 'Looking for workspaces…') :
+      ui('暂未发现可加入的工作台', 'No workspaces found yet')))
     for (const row of rows) {
       const name = hubTitle(row)
       const route = statusLabel(names[row.Path])
@@ -910,17 +1064,21 @@ export function mountPairPanel(root, routes) {
   function paint(v) {
     lastView = v
     const hub = v.Role === 'hub'
+    const desktop = !hub && v.Embedded && v.WorkbenchCapable
     el('loading').hidden = true
     el('content').hidden = el('computer').hidden = false
     el('tabs').hidden = !v.Embedded
     el(hub ? 'host-tab' : 'node-tab').setAttribute('aria-current', 'page')
     el('title').textContent = v.Embedded || hub ? ui('设备配对', 'Pair devices') : ui('本机接任务', 'Receive tasks')
-    if (standalone) document.title = (hub ? ui('设备配对', 'Pair devices') : ui('本机接任务', 'Receive tasks')) + ui(' · 小刺', ' · Moki')
+    if (standalone) document.title = (hub ? ui('设备配对', 'Pair devices') : desktop ? ui('加入工作台', 'Join a workspace') : ui('本机接任务', 'Receive tasks')) + ui(' · 小刺', ' · Moki')
     el('name').textContent = v.Name
-    el('identity').textContent = (hub ? 'Hub' : 'Node') + ui(' 标识 ', ' ID ') + v.ShortID
+    el('identity').textContent = (hub ? ui('工作台标识 ', 'Workspace ID ') : ui('电脑标识 ', 'Computer ID ')) + v.ShortID
     el('status').textContent = hub ? ui('本机', 'This computer') : statusLabel(v.Status)
     el('status').toggleAttribute('data-online', !hub && v.Status === '已连接')
-    el('node').hidden = el('nodeOptions').hidden = el('sourceHint').hidden = hub
+    el('node').hidden = el('nodeOptions').hidden = hub
+    el('sourceHint').hidden = hub || !!desktop
+    el('workspaceHint').hidden = !desktop
+    el('oldComputer').hidden = hub || !v.Embedded || !!desktop
     el('hub').hidden = !hub
     connectionStatus(v, hub)
     if (hub && !autoChanged) el('auto').checked = v.Auto || !v.Network?.Host
@@ -951,6 +1109,7 @@ export function mountPairPanel(root, routes) {
         el('addSource').ontoggle = () => {
           if (el('addSource').open) { searchStarted = Date.now(); update() }
         }
+        if (desktop && !v.Peers?.some(p => p.ID !== 'local' && p.ID !== 'legacy')) el('addSource').open = true
         mode(stored('last') === 'relay')
       }
       initialized = true
@@ -962,10 +1121,11 @@ export function mountPairPanel(root, routes) {
       if (!hub && (a.ID === v.Active || b.ID === v.Active)) return Number(b.ID === v.Active) - Number(a.ID === v.Active)
       return a.ID.localeCompare(b.ID)
     })
-    const key = JSON.stringify([peers, v.Active, english])
+    const key = JSON.stringify([peers, v.Active, v.TasksOnly, desktop, english])
     if (key === previous) return
     previous = key
-    el('heading').textContent = hub ? ui('已配对设备', 'Paired devices') : ui('这台电脑为谁接任务？', 'Where should this computer receive tasks from?')
+    el('heading').textContent = hub ? ui('已配对设备', 'Paired devices') : desktop ? ui('这台电脑的工作台', 'Workspace on this computer')
+      : ui('这台电脑为谁接任务？', 'Where should this computer receive tasks from?')
     const connected = peers.filter(p => p.Online).length
     el('count').textContent = hub && peers.length
       ? ui(`${connected} 台在线 · 共 ${peers.length} 台`, `${connected} of ${peers.length} online`) : ''
@@ -997,10 +1157,49 @@ export function mountPairPanel(root, routes) {
       cache:'no-store', signal:lifetime.signal,
     })
     if (r.status === 404 || (r.ok && !r.headers.get('content-type')?.includes('json'))) {
-      throw Error(ui('本机未启用 Node。请返回工作台，在运行服务的电脑上检查设置。', 'Node is off on this computer. Return to the workspace and check settings on the host computer.'))
+      throw Error(ui('本机未开启任务执行。请返回工作台，在执行电脑上检查设置。', 'Task execution is disabled. Check the settings on the computer that will run your tasks.'))
     }
     if (!r.ok) throw Error(statusLabel((await r.text()).trim()))
     return r.json()
+  }
+
+  async function openDesktop(v) {
+    // A successful switch authorizes this computer to receive tasks. Read
+    // access is checked separately, including after a previous denial.
+    notice(message('正在确认工作台访问权限…', 'Checking workspace access…'))
+    const check = new AbortController()
+    const stop = () => check.abort()
+    lifetime.signal.addEventListener('abort', stop)
+    const timer = setTimeout(stop, 9000)
+    let status
+    try {
+      const res = await fetch('/api/desktop-workspace', {cache:'no-store', redirect:'error', signal:check.signal})
+      if (res.ok && res.headers.get('content-type')?.includes('json')) status = await res.json()
+    } catch { /* A missing reply must never redirect the user's page. */ }
+    finally {
+      clearTimeout(timer)
+      lifetime.signal.removeEventListener('abort', stop)
+    }
+    if (lifetime.signal.aborted) return
+    const path = desktopPath(v, status)
+    if (path) {
+      window.location.assign(path)
+      return
+    }
+    if (status && (status.scope !== v.DesktopScope || status.tasksOnly)) {
+      notice(message('本机连接已在其他页面更改，请重新选择工作台。', 'The connection changed in another tab. Choose the workspace again.'), true)
+      return
+    }
+    const name = status?.name || v.Peers?.find(p => p.ID === v.Active)?.Name
+    const computer = status?.computerName || v.Name
+    notice(status?.state === 'needs_access'
+      ? message(`目前只能接任务。在「${name}」打开「设备配对 → 已配对设备」，找到「${computer}」，点「允许访问工作台」。再回这里点「打开工作台」。`,
+        `Tasks only. On ${name}, open Pair devices → Paired devices. Find ${computer} and choose Allow workspace access, then return here and select Open workspace.`)
+      : status?.state === 'unsupported'
+      ? message('目前只能接任务。请更新并完全重启两端的小刺，再点「打开工作台」。', 'Tasks only. Update and restart Moki on both computers, then select Open workspace.')
+      : status?.state === 'revoked'
+      ? message('对方已取消配对。请切回本机，移除原连接，再重新配对。', 'The pairing was revoked. Switch back to this computer, remove the old connection and pair again.')
+      : message('暂时连不上工作台。请检查两台电脑和网络，再点「打开工作台」。', 'Workspace unavailable. Check both computers and the network, then select Open workspace.'), true)
   }
 
   function completed(a, v, reminder, savedPersonal) {
@@ -1026,24 +1225,30 @@ export function mountPairPanel(root, routes) {
       if (v.Network) { chooseNetwork(true); el('across').focus() }
       el('server').value = v.Managed ? '' : v.Address
     }
+    const saved = v.Embedded && v.WorkbenchCapable ? message('已保存配对。可以随时点「加入工作台」。', 'Paired. Choose Join workspace when ready.')
+      : message('已保存。点「切换」开始为它接任务。', 'Saved. Choose Switch to receive tasks from this computer.')
     notice({
       display:message('已更新公开名称。', 'Public name updated.'),
-      switch:a.ID === 'off' ? message('已断开。', 'Disconnected.') : message('已切换本机接收任务的工作台。', 'Task source changed.'),
-      personal:savedPersonal ? message('已保存。点「切换」开始为它接任务。', 'Saved. Choose Switch to receive tasks from this computer.')
+      switch:a.ID === 'off' ? message('已断开。', 'Disconnected.')
+        : a.TasksOnly && v.TasksOnly ? message('本机只接任务，默认打开本机工作台。', 'Tasks only. This computer will open its local workspace by default.')
+        : message('已切换本机接收任务的工作台。', 'Task source changed.'),
+      personal:savedPersonal ? saved
         : v.Requests?.some(q => q.Personal && q.Address === a.Target)
           ? message('这次连接需要在目标电脑允许配对。', 'This connection requires approval on the other computer.')
           : message('尚未确认保存，请刷新工作台列表核对。', 'Refresh task sources to check whether pairing succeeded.'),
       'personal-legacy':message('两台电脑已核对并保存配对，本机任务来源未变。', 'Both computers verified and paired. Your current Hub stays connected.'),
       'approve-personal':message('已允许这台设备配对。', 'Pairing approved.'),
-      'confirm-personal':message('已保存。点「切换」开始为它接任务。', 'Saved. Choose Switch to receive tasks from this computer.'),
+      'confirm-personal':saved,
 
       approve:reminder ? message(`已允许，请在对方电脑输入 ${reminder} 确认保存。`, `Approved. Enter ${reminder} on the other computer to confirm and save.`) : message('已允许这台手机连接。请在手机上查看工作台。', 'Phone paired. Open the workspace on your phone.'),
       relay:v.Address ? message('中继已启用。检测通过后可生成跨网邀请。', 'Relay enabled. Create an invitation once the connection check passes.') : message('已停用中继，保留已配对设备。', 'Relay disabled. Paired devices are saved.'),
       paths:v.Auto ? message('已启用局域网和 Tailscale，后台会自动检测。', 'LAN and Tailscale enabled. Checks run in the background.') : message('已保留所选直连。', 'Kept the selected direct connection.'),
-      confirm:message('已保存。点「切换」开始为它接任务。', 'Saved. Choose Switch to receive tasks from this computer.'),
+      confirm:saved,
       pair:message('请求已发出，请在两台电脑上核对数字。', 'Request sent. Verify the digits on both computers.'),
       deny:message('已取消这次配对。', 'Pairing canceled.'), revoke:message('已撤销设备授权。', 'Device access revoked.'), forget:message('已移除这个 Hub。', 'Hub removed.'),
       manage:a.Manage ? message('已允许这台手机管理工作台。', 'This phone can now manage the workspace.') : message('已关闭这台手机的管理权限。', 'Management access removed for this phone.'),
+      workbench:a.Workbench ? message('已允许访问工作台。请在那台电脑打开工作台。', 'Workspace access granted. Open the workspace on the other computer.')
+        : message('已关闭工作台访问。这台电脑仍可接任务。', 'Workspace access removed. This computer can still receive tasks.'),
     }[a.Op] || '')
     if (a.Op === 'pair') el('requests').querySelector('input[inputmode]')?.focus()
     if (a.Op === 'invite') el(ready ? (share ? 'copyInvite' : 'copyCode') : 'cancelCode').focus({preventScroll:true})
@@ -1051,9 +1256,11 @@ export function mountPairPanel(root, routes) {
   }
 
   let busy = false, reading = false, version = 0
-  async function update(a) {
+  async function update(a, join = false) {
     if (busy || (reading && !a)) return
     const seq = ++version
+    const before = lastView
+    let nextDesktop
     reading = true
     const reminder = a?.Op === 'approve' && pending.get(a.ID)?.querySelector('strong')?.textContent
     if (a) {
@@ -1068,15 +1275,25 @@ export function mountPairPanel(root, routes) {
       if (seq !== version) return
       if (a?.Op === 'check') requestedAt = Math.floor(Date.now() / 1000)
       if (a?.Op === 'paths' || a?.Op === 'invite') autoChanged = false
-      const savedPersonal = a?.Op === 'personal' && newPersonalPeer(v, lastView, a.Target)
+      const savedPersonal = a?.Op === 'personal' && (!!v.SavedPeerID || !v.WorkbenchCapable && newPersonalPeer(v, lastView, a.Target))
       const paired = savedPersonal || ['personal-legacy', 'confirm', 'confirm-personal'].includes(a?.Op)
-      const added = paired ? v.Peers?.filter(p => !lastView?.Peers?.some(old => old.ID === p.ID)) : []
+      const added = paired ? v.Peers?.filter(p => v.SavedPeerID ? p.ID === v.SavedPeerID : !lastView?.Peers?.some(old => old.ID === p.ID)) : []
       if (a) rememberNote(a, v, savedPersonal)
       paint(v)
       el('offline').hidden = true
       if (a) completed(a, v, reminder, savedPersonal)
+      if (a?.Op === 'switch') {
+        window.dispatchEvent(new Event('lifeagent:desktop-check'))
+        if (a.TasksOnly !== undefined) {
+          if (v.Active !== a.ID || !!v.TasksOnly !== a.TasksOnly || !v.WorkbenchCapable) {
+            notice(message('未确认切换结果，请核对工作台和连接方式。', 'Check the workspace and connection mode. The change could not be confirmed.'), true)
+          } else if (!a.TasksOnly) await openDesktop(v)
+        }
+      }
       if (paired && v.Role === 'node') {
         el('addSource').open = false
+        if (join) nextDesktop = savedDesktop(a, before, v)
+        if (nextDesktop) return
         const item = added?.length === 1 && Array.from(el('list').children).find(row => row.dataset.id === added[0].ID)
         if (item) item.querySelector('.go')?.focus()
         else el('addSource').querySelector('summary').focus()
@@ -1088,7 +1305,7 @@ export function mountPairPanel(root, routes) {
         const current = await readPanel().catch(() => null)
         if (seq !== version) return
         if (current) paint(current)
-        notice(switchFailure(e.message, before, current, a.ID), true)
+        notice(switchFailure(e.message, before, current, a.ID, a.TasksOnly), true)
         return
       }
       // A rejected code consumes the request. A failed connection can be retried.
@@ -1113,6 +1330,7 @@ export function mountPairPanel(root, routes) {
       if (seq === version) {
         reading = busy = false
         el('content').removeAttribute('aria-busy')
+        if (nextDesktop) void update(desktopSwitch(lastView, nextDesktop))
       }
     }
   }

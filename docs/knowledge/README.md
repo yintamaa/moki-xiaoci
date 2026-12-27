@@ -10,11 +10,13 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 
 [项目主页](https://yintamaa.github.io/moki-xiaoci/)沿用下载二维码的地址。GitHub 置顶卡片使用仓库 About 的 Description，修改 README 不会同步它。保留 `#demo`、`#start`、`#download`、`#update`、`#verify` 和 `#versions`。静态素材按 [build.py](../../site/build.py) 的清单发布，正式版和历史版本仍由[发布校验](../../site/downloads/__init__.py)生成。工作台改版后用隔离的示例数据复核中英文 README、截图、动图和视频。见 [TASK-170](../../tasks/context/TASK-170.md)。
 
-最近整理：2026-12-27
+最近整理：2026-12-28
 
 [产品定位](../product-life.md#1-定位)与[独立启动](../guide.md#macos-独立启动)。小刺是轻量的协同平台，和 Persona 独立部署。复用开源实现时保留许可，兼容插件协议时保留协议标识。用空白用户目录和仅含系统工具的 PATH 复验工作台与本机节点启动。排查 macOS 权限提示时，分别核对访问程序、系统认定的责任程序和实际启动方式。普通进程组（PGID）分开后，子进程仍可能[沿用上级的系统资源分组](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_fork.c)（coalition）。检查服务归属要覆盖启动器、Hub、节点和执行器，具体权限请求以系统隐私记录为准。见 [TASK-178](../../tasks/context/TASK-178.md)。
 
 [Windows 与跨平台复用](windows.md) · [TASK-175](../../tasks/context/TASK-175.md)、[TASK-180](../../tasks/context/TASK-180.md)。查阅原生桌面包、进程交接、工具启动、文件权限、历史和手机验证范围。浏览器显示所访问的 Hub 提供的页面。Windows 本机运行旧版 Hub 时，按 [Windows 指南](../windows.md#排查与更新)更新程序，再点名称切换。
+
+[把两台电脑和手机连到一起](../pairing.md#把两台电脑和手机连到一起)（[TASK-186](../../tasks/context/TASK-186.md)）。另一台电脑加入后，日常打开本机网页进入保存会话的工作台，每次任务独立选择执行电脑。手机直接配对到保存会话的电脑。[为何能接任务却看不到工作区、如何恢复](hub-selection.md#为什么能接任务工作区却为空)。
 
 [在已连接的电脑上开项目](session-workspace.md#已接入的选择和授权)（[TASK-182](../../tasks/context/TASK-182.md)、[TASK-183](../../tasks/context/TASK-183.md)，2026-12-27 核对）。[新建会话](../guide.md#新建会话选择工作区)沿用上次选择的电脑和项目，已有草稿保留原目标。点工作区可切换电脑、浏览、绑定或新建文件夹。配对页的「本机接任务」只选择本机接收任务的工作台。
 
@@ -53,8 +55,8 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 | [project-workflow.md](project-workflow.md) | Claude Code 项目工作流的 12 条做法与小刺对照 | 从持续推进到团队复核、定时维护和研发交付，判断哪里仍需本人介入 |
 | [工作台设置](../guide.md#工作台设置) | 本机偏好、工作台规则和管理授权 | 找设置入口、核对生效时间和草稿范围时 |
 | [用量统计](../guide.md#用量统计) | 三端入口、套餐余量与重置周期、Token、缓存和费用口径 | 核对未上报、升级前记录或[用量包](tech-stack.md#能力包的移植与验收)时 |
-| [设备配对](../pairing.md) | [发现可加入的 Hub](../pairing.md#发现可加入的-hub)、Android 和 iOS 扫码、电脑接收任务的工作台、网络与授权 | 了解扫码、12 位直连、9 位中继与[三路状态和换网](../pairing.md#查看状态和换网)时 |
-| [选择工作台与节点授权](hub-selection.md) | 本机备注和短名、手机多工作台与电脑接收任务的工作台，见 TASK-180、TASK-185 | 想访问其他 Hub、分辨网页与节点目标、设计手机多工作台切换时。含[离线交互演示](../ux/hub-picker.html)，首次启动强制选择和浏览器输码访问仍属提案 |
+| [设备配对](../pairing.md) | [找到保存会话的电脑](../pairing.md#找到保存会话的电脑)、Android 和 iOS 扫码、电脑接收任务的工作台、网络与授权 | 了解扫码、12 位直连、9 位中继与[三路状态和换网](../pairing.md#查看状态和换网)时 |
+| [选择工作台与节点授权](hub-selection.md) | 同一个工作台的电脑加入、手机直连、执行选择、授权和旧版恢复，见 TASK-186 | 想访问其他 Hub、分辨网页与节点目标、设计手机多工作台切换时。含[离线交互演示](../ux/hub-picker.html)，首次启动强制选择和浏览器输码访问仍属提案 |
 | [../ios.md](../ios.md) | iOS 原生配对、信任、工作台和平台边界 | 构建 iPhone 端、检查消息和系统权限时 |
 | [tech-stack.md](tech-stack.md) | 能力 package 边界与移植示例、后端语言、客户端形态与轻量约束 | 拆分能力、换语言、加外部服务或依赖、新增客户端前 |
 | [../design-ui.md](../design-ui.md) | 网页端结构、[交互验收](../design-ui.md#交互验收)、视觉变量、小刺的心情规则与像素图、截图验证的坑 | 改 `web/` 的界面、操作流程或空状态时 |

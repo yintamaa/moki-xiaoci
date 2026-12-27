@@ -222,7 +222,7 @@ class HubService : Service() {
             if (code != 200) throw IllegalStateException("HTTP $code")
             // A proxy's login page can answer 200 too: insist on the event stream.
             if (c.contentType?.startsWith("text/event-stream") != true) {
-                throw IllegalStateException("地址上的服务不是小刺 Hub（${c.contentType ?: "无内容类型"}）")
+                throw IllegalStateException("连接的服务并非小刺工作台（${c.contentType ?: "无内容类型"}）")
             }
             val parser = SseParser { id, event, data ->
                 // A connection to a hub that has since been replaced must not show

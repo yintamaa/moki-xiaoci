@@ -23,7 +23,7 @@ func (s *Server) registerAutomation(mux *http.ServeMux) {
 	}
 	packManagement := func(next http.HandlerFunc) http.HandlerFunc {
 		return workbenchManagement(func(w http.ResponseWriter, r *http.Request) {
-			if !directLocalRequest(r) || isPhone(r) {
+			if !directLocalRequest(r) || isPaired(r) {
 				writeErr(w, 403, "请在运行服务的电脑上管理流程包")
 				return
 			}
@@ -207,7 +207,7 @@ func (s *Server) registerAutomation(mux *http.ServeMux) {
 		writeJSON(w, run)
 	})
 	handle("POST /api/workflow-runs/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.PathValue("id"), "wp_") && (isPhone(r) || !directLocalRequest(r) || r.Header.Get("X-Lifeagent-Admin") != "1") {
+		if strings.HasPrefix(r.PathValue("id"), "wp_") && (isPaired(r) || !directLocalRequest(r) || r.Header.Get("X-Lifeagent-Admin") != "1") {
 			writeErr(w, 403, "请在运行服务的电脑上操作流程包")
 			return
 		}

@@ -25,7 +25,8 @@ class ApprovalInbox(
     data class Reply(val code: Int, val body: String)
     data class Item(
         val id: String, val taskId: String, val taskTitle: String, val tool: String,
-        val input: String, val reason: String, val created: Instant, val expires: Instant
+        val input: String, val reason: String, val created: Instant, val expires: Instant,
+        val execution: String = ""
     ) {
         val source get() = if (taskTitle.isBlank()) "任务 $taskId" else "$taskTitle · 任务 $taskId"
 
@@ -107,7 +108,7 @@ class ApprovalInbox(
             UNKNOWN("无法核实此工具所需的操作参数。请回到任务核对，当前仅可拒绝。"),
             SCOPE("可能只有文件路径、授权范围或调用标识，缺少具体改动。请回到任务核对，当前仅可拒绝。"),
             SUMMARY("输入可能已截断，无法批准。请回到任务核对完整操作。"),
-            COMMAND("Hub 未区分命令和调用标识。请确认所示内容是完整命令后再批准。"),
+            COMMAND("工作台未区分命令和调用标识。请确认所示内容是完整命令后再批准。"),
             ARGUMENTS("")
         }
     }
@@ -122,7 +123,7 @@ class ApprovalInbox(
 
         fun message(time: DateTimeFormatter): String {
             val effect = if (allow) "允许 Agent 执行本次操作，可能立即生效。" else "仅拒绝本次操作，Agent 可能继续尝试其他操作。"
-            return listOf(effect, item.source, "工具  ${item.tool}", item.input, item.caution, item.contextText(time))
+            return listOf(effect, item.source, item.execution, "工具  ${item.tool}", item.input, item.caution, item.contextText(time))
                 .filter { it.isNotBlank() }.joinToString("\n\n")
         }
     }
@@ -174,12 +175,12 @@ class ApprovalInbox(
                 val reply = client.get("/api/approvals?pending=1")
                 when {
                     reply.code in 200..299 -> Screen(parseList(reply.body), notice)
-                    else -> Screen(notice = notice, error = "加载失败（HTTP ${reply.code}），请检查 hub 连接和访问权限。")
+                    else -> Screen(notice = notice, error = "加载失败（HTTP ${reply.code}），请检查工作台连接和访问权限。")
                 }
             } catch (_: java.io.IOException) {
-                Screen(notice = notice, error = "连不上 hub，请检查网络后重试。")
+                Screen(notice = notice, error = "连不上工作台，请检查网络后重试。")
             } catch (_: Exception) {
-                Screen(notice = notice, error = "无法读取审批列表，请核对 hub 地址和返回内容。")
+                Screen(notice = notice, error = "无法读取审批列表，请检查工作台连接后重试。")
             }
             ui.execute {
                 screen = if (isCurrent()) {
@@ -266,13 +267,13 @@ class ApprovalInbox(
         }
     }
 
-    private fun changedHub() = Screen(error = "hub 设置已改变，请重新加载。此前的决定请在原 hub 核对。")
+    private fun changedHub() = Screen(error = "工作台连接已改变，请重新加载。此前的决定请在原工作台核对。")
     // Only a matching final hub record can suppress future snapshots. A local timeout,
     // missing row or transport failure says nothing definitive about the pending list.
     private data class Submission(val feedback: Screen, val terminal: Boolean = false)
 
     private fun uncertain() = Submission(Screen(
-        error = "送达结果不明，无法确认节点是否收到决定。请在原 Hub 核对任务后重新加载，不会自动重发。",
+        error = "送达结果不明，无法确认节点是否收到决定。请在原工作台核对任务后重新加载，不会自动重发。",
         verifyDelivery = true
     ))
 
@@ -295,7 +296,7 @@ class ApprovalInbox(
                 "expired" -> "已过期"
                 else -> return uncertain()
             }
-            return Submission(Screen(notice = "Hub 记录为$recorded。本次决定未写入，节点执行结果未知，请核对任务。",
+            return Submission(Screen(notice = "工作台记录为$recorded。本次决定未写入，节点执行结果未知，请核对任务。",
                 verifyDelivery = true), terminal = true)
         }
         val expected = if (decision.allow) "allowed" else "denied"
@@ -322,10 +323,33 @@ class ApprovalInbox(
                 add(Item(id, taskId, row.opt("task_title") as? String ?: "", tool,
                     row.get("input") as String, row.get("reason") as String,
                     OffsetDateTime.parse(row.get("created_at") as String).toInstant(),
-                    OffsetDateTime.parse(row.get("expires_at") as String).toInstant()))
+                    OffsetDateTime.parse(row.get("expires_at") as String).toInstant(), executionLabel(row)))
             }
         }
     }
+}
+
+// Show the exact computer from this approval, even if several projects
+// share a name. These optional labels never enter the decision request.
+private val invalidLabel = Regex("[\\p{C}\\p{Zl}\\p{Zp}\\uFFFD]")
+private fun executionLabel(row: JSONObject): String {
+    fun field(name: String) = (row.opt(name) as? String)?.trim()
+        ?.takeUnless { invalidLabel.containsMatchIn(it) }.orEmpty()
+    val node = field("node")
+    val display = field("display_name").ifEmpty { node }
+    val workspace = field("workspace")
+    return buildList {
+        if (node.isNotEmpty()) {
+            // A phone is never the execution computer. Only a desktop
+            // viewer can interpret this_computer relative to itself.
+            val role = if (row.opt("workspace_host") == true) "主电脑" else ""
+            val title = if (display == "local" && role.isNotEmpty()) role else display
+            val qualifier = if (role.isNotEmpty() && display != "local") "（$role）" else ""
+            val identifier = if (display == node) "" else " · $node"
+            add("执行电脑 · $title$qualifier$identifier")
+        }
+        if (workspace.isNotEmpty()) add("工作区 · $workspace")
+    }.joinToString("\n")
 }
 
 private fun parse(body: String): Any {

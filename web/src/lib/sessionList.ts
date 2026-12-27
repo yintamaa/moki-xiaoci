@@ -1,6 +1,6 @@
 import type { AgentItem } from "../components/AgentRow";
 import type { SessionOrigin } from "../packages/origin";
-import type { OutsideChild } from "../types";
+import type { OutsideChild, Task } from "../types";
 
 /** Display the originating computer's last folder, regardless of the viewing device. */
 export function dirName(path: string) {
@@ -11,6 +11,7 @@ export function dirName(path: string) {
 export interface SessionEntry extends AgentItem, SessionOrigin {
   reply?: string;
   node: string;
+  computer?: string;
   path: string;
   workspace?: string;
   workspacePath?: string;
@@ -44,6 +45,15 @@ export function canHide(a: AgentItem) {
   return !!a.updatedAt && ["idle", "stopped", "done"].includes(a.state);
 }
 
+// The rail already sorts sessions by recent activity. Closed tasks and
+// completed turns share a row state, so use the task's status before offering
+// a one-tap continuation.
+export function recentConversation(manual: readonly SessionEntry[], tasks: readonly Task[]) {
+  const ready = new Set(tasks.filter(task => task.status === "idle" && !task.pending_approvals && !task.parent_id &&
+    !task.team && (task.session_id || (task.runtime !== "t3" && task.runtime !== "traecli"))).map(task => task.id));
+  return manual.find(row => !row.hidden && !row.automatic && ready.has(row.id));
+}
+
 const rank: Record<string, number> = { needs: 0, working: 1, queued: 2, idle: 4, stopped: 5 };
 export function byPriority(a: SessionEntry, b: SessionEntry) {
   return (rank[a.state] ?? 3) - (rank[b.state] ?? 3)
@@ -64,7 +74,7 @@ export function filterSessions(entries: SessionEntry[], filter: SessionFilter, q
     if (filter === "等你" && a.state !== "needs") return false;
     if (filter === "进行中" && a.state !== "working" && a.state !== "queued") return false;
     if (!words.length) return true;
-    const text = [a.title, a.original, a.node, a.path, a.workspacePath, a.projectRoot, a.team?.title, a.runtime, a.meta, a.id, a.sessionId].join(" ").toLowerCase();
+    const text = [a.title, a.original, a.node, a.computer, a.path, a.workspace, a.workspacePath, a.projectRoot, a.team?.title, a.runtime, a.meta, a.id, a.sessionId].join(" ").toLowerCase();
     return words.every(word => text.includes(word));
   });
 }
@@ -86,20 +96,24 @@ function workspaceKey(node: string, name: string) {
   return JSON.stringify([node, "workspace", name]);
 }
 
+function directory(path: string) {
+  return path.replace(/[\\/]+$/, "") || path;
+}
+
 type ProjectLabel = (source: string) => string;
 const original: ProjectLabel = source => source;
 
 function projectOf(item: SessionEntry, label: ProjectLabel = original) {
-  // An offline node has no directory mapping. Keep all of its task worktrees
-  // together without confusing the workspace name with a filesystem path.
-  if (!item.projectRoot && item.workspace) {
+  // Older tasks may have only a registered name while the computer is offline.
+  // Never use that name as a directory or group by an isolated checkout.
+  if (!item.projectRoot && !item.workspacePath && item.workspace) {
     const { node, workspace } = item;
-    return { key: workspaceKey(node, workspace), name: workspace, detail: [node, label("工作区") + " " + workspace].filter(Boolean).join(" · ") };
+    return { key: workspaceKey(node, workspace), name: workspace, detail: [item.computer || node, label("工作区") + " " + workspace].filter(Boolean).join(" · ") };
   }
-  const root = item.projectRoot || item.path || "";
-  const path = root.replace(/[\\/]+$/, "") || root;
+  const root = item.projectRoot || item.workspacePath || item.path || "";
+  const path = directory(root);
   const name = dirName(root) || label("无工作目录");
-  return { key: JSON.stringify([item.node, path]), name, detail: [item.node, path].filter(Boolean).join(" · ") || name };
+  return { key: JSON.stringify([item.node, path]), name, detail: [item.computer || item.node, path].filter(Boolean).join(" · ") || name };
 }
 
 function recentDays(now: number) {
@@ -140,12 +154,20 @@ export function sessionProjects(entries: SessionEntry[], hidden = false, now = D
       // Only a configured workspace on this node can bridge an offline
       // selection and its resolved directory. Never match by the short label.
       const aliases = new Set<string>();
+      const registrations = new Set<string>();
       for (const item of items) {
         if (item.projectRoot && item.workspace) aliases.add(workspaceKey(node, item.workspace));
+        if (item.projectRoot && item.workspacePath && item.workspacePath !== item.projectRoot) {
+          aliases.add(JSON.stringify([node, directory(item.workspacePath)]));
+        }
+        if (item.workspace && item.workspace !== name && item.hidden === hidden && (hidden || item.state !== "stopped")) {
+          registrations.add(item.workspace);
+        }
       }
       const sameNode = locations.get(JSON.stringify([node, name]))! > 1;
-      const label = names.get(name) === 1 ? name : `${name} · ${sameNode ? detail : node}`;
-      const location = detail && detail !== name ? detail : undefined;
+      const label = names.get(name) === 1 ? name : `${name} · ${sameNode ? detail : items[0].computer || node}`;
+      const location = [registrations.size ? translate("工作区") + " " + [...registrations].join(" / ") : "",
+        detail !== name ? detail : ""].filter(Boolean).join(" · ") || undefined;
       return { key, aliases: [...aliases], name: label, detail: location ? `${name} · ${location}` : name,
         menu: { label: name, detail: location }, menuOnly: !recent.has(key) };
     });

@@ -1,0 +1,414 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { createServer } from "vite";
+import { createElement as h } from "react";
+import { renderToStaticMarkup as render } from "react-dom/server";
+import { checkDefaultWorkspace, desktopWorkspace, localComputer, workspaceRoute } from "../src/packages/workspaces/desktop.ts";
+import { createDrafts } from "../src/packages/composer/drafts.ts";
+
+const scope = "a".repeat(32);
+const other = "b".repeat(32);
+const path = "/desk/" + scope;
+const ready = { state:"ready", scope, name:"Studio", localName:"Home", computerName:"Laptop" };
+
+test("a page has one destination, even when two workspaces use the same session ID", () => {
+  const local = workspaceRoute("/");
+  const shared = workspaceRoute(path + "/");
+  const another = workspaceRoute("/desk/" + other + "/");
+  const url = "/api/tasks/same/events/7/image?ref=%2FVolumes%2Fproject%2F..%2Fimage.png";
+  assert.equal(local.api(url), url);
+  assert.equal(shared.api(url), path + url);
+  assert.equal(another.api(url), "/desk/" + other + url);
+  assert.equal(shared.api("/api/nodes"), path + "/api/nodes");
+  assert.equal(shared.api("/api/device/info"), path + "/api/device/info");
+  for (const url of ["/api/desktop-workspace", "/api/pairing", "/api/this-node?refresh=1",
+    "/pairing", "/icon-192.png", "https://example.org/avatar.jpg"]) assert.equal(shared.api(url), url);
+  for (const url of ["/api/tasks/../nodes", "/api/this-node/../tasks", "/api/%2e%2E/this-node", "/api/tasks/..\\nodes"]) {
+    assert.throws(() => shared.api(url));
+  }
+  for (const url of ["/desk/", "/desk/other/", "/desk/" + scope.toUpperCase() + "/", path, path + "/other"]) {
+    assert.equal(workspaceRoute(url).invalid, true);
+    assert.throws(() => workspaceRoute(url).api("/api/tasks"));
+  }
+});
+
+test("local drafts and retry keys do not move when a computer joins or changes workspaces", () => {
+  const db = new Map();
+  const storage = () => ({
+    getItem:key => db.get(key) ?? null, setItem:(key, value) => db.set(key, value), removeItem:key => db.delete(key),
+  });
+  const book = url => createDrafts({ storage, namespace:workspaceRoute(url).storageKey("life-agent.drafts.v1") });
+  const local = book("/");
+  const shared = book(path + "/");
+  local.replace("same", local.read("same"), { text:"home", fields:{node:"B"}, retryKey:"local-id" });
+  shared.replace("same", shared.read("same"), { text:"studio", fields:{node:"A"}, retryKey:"studio-id" });
+  assert.equal(book("/").read("same").text, "home");
+  assert.equal(book("/").read("same").retryKey, "local-id");
+  assert.equal(book(path + "/").read("same").fields.node, "A");
+  assert.equal(book(path + "/").read("same").retryKey, "studio-id");
+  assert.equal(book("/desk/" + other + "/").read("same").text, "");
+  assert.ok(db.has("life-agent.drafts.v1"));
+});
+
+test("only a validated desktop identity provides a shared workspace link", () => {
+  assert.equal(checkDefaultWorkspace("/", ""), true);
+  assert.equal(checkDefaultWorkspace("/", "?local=1"), false);
+  assert.equal(checkDefaultWorkspace("/", "?access_token=example"), false);
+  assert.equal(checkDefaultWorkspace(path + "/", ""), false);
+  assert.equal(desktopWorkspace(ready).href, path + "/");
+  assert.equal(desktopWorkspace({...ready, state:"local"}).href, undefined);
+  assert.equal(desktopWorkspace({...ready, tasksOnly:true}).tasksOnly, true);
+  assert.equal(desktopWorkspace({...ready, state:"unsupported", restartLocal:true}).restartLocal, true);
+  for (const diff of [{ scope:"../" }, { scope:undefined }, { name:5 }, { state:"old" },
+    { href:"https://example.org/" }, { href:"/desk/" + other + "/" }]) {
+    assert.equal(desktopWorkspace({...ready,...diff}), undefined);
+  }
+});
+
+async function app(t) {
+  const server = await createServer({configFile:false, envFile:false, appType:"custom",
+    server:{middlewareMode:true, hmr:false, watch:null}, esbuild:{jsx:"automatic"}, optimizeDeps:{noDiscovery:true}});
+  t.after(() => server.close());
+  return url => server.ssrLoadModule("/src/" + url);
+}
+
+test("scoped requests, SSE, drafts and image downloads keep the document identity after another tab switches", async t => {
+  const load = await app(t);
+  const calls = [];
+  const storage = new Map();
+  const store = { getItem:k => storage.get(k) ?? null, setItem:(k,v) => storage.set(k,v), removeItem:k => storage.delete(k) };
+  class Stream extends EventTarget {
+    constructor(url) { super(); calls.push(url); }
+    close() {}
+  }
+  for (const [key, value] of Object.entries({
+    location:{ pathname:path + "/" }, window:Object.assign(new EventTarget(), {sessionStorage:store, localStorage:store}),
+    document:new EventTarget(), EventSource:Stream,
+  })) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, {value, configurable:true});
+    t.after(() => saved ? Object.defineProperty(globalThis, key, saved) : delete globalThis[key]);
+  }
+  const transport = t.mock.method(globalThis, "fetch", async url => { calls.push(url); return Response.json(ready); });
+  const { api, subscribe, ApiError, agentsDisabled } = await load("api.ts");
+  assert.equal(agentsDisabled(new ApiError(503, "未启用 Agent 协同")), true);
+  assert.equal(agentsDisabled(new ApiError(503, "暂时连不上工作台，请检查电脑和网络后重试。")), false);
+  const { readDesktop } = await load("lib/desktop.ts");
+  const { pushState, enablePush, disablePush } = await load("lib/push.ts");
+  const { drafts, lastWorkspace } = await load("lib/useSessionDraft.ts");
+  location.pathname = "/desk/" + other + "/";
+  await api.counts();
+  await api.ask("studio");
+  const stop = subscribe(() => {});
+  stop();
+  assert.equal((await readDesktop()).scope, scope);
+  for (const check of [pushState, enablePush, disablePush]) assert.equal(await check(), "shared");
+  assert.deepEqual(calls, [path + "/api/counts", path + "/api/assistant/messages", path + "/api/events", "/api/desktop-workspace"]);
+  assert.equal(transport.mock.calls[1].arguments[1].method, "POST");
+  assert.equal(transport.mock.calls[2].arguments[1].redirect, "error");
+  drafts.replace("new", drafts.read("new"), { text:"draft", fields:{} });
+  lastWorkspace.save("node", { name:"app", path:"/app" });
+  assert.ok(storage.has(path + "/life-agent.drafts.v1"));
+  assert.ok(storage.has(path + "/life-agent.last-workspace.v1"));
+  const { Md } = await load("lib/md.tsx");
+  const { Avatar } = await load("components/Avatar.tsx");
+  assert.ok(render(h(Md, {text:"![image](example.png)", session:"same", seq:7})).includes(path + "/api/tasks/same/events/7/image?ref=example.png"));
+  assert.ok(render(h(Avatar, {title:"Alice", src:"/api/images/one", badge:false})).includes(path + "/api/images/one"));
+  for (const status of [403, 404]) {
+    transport.mock.mockImplementation(async () => new Response(null, {status}));
+    assert.equal(await readDesktop(), undefined);
+  }
+  transport.mock.mockImplementation(async () => new Response(null, {status:503}));
+  await assert.rejects(readDesktop(), /unreachable/);
+  transport.mock.mockImplementation(async () => Response.json({...ready, scope:"bad"}));
+  await assert.rejects(readDesktop(), /not recognized/);
+});
+
+test("each connection failure sends the user to the computer where it can be resolved", async t => {
+  const load = await app(t);
+  const { DesktopAccess, DesktopRecovery } = await load("packages/workspaces/DesktopAccess.tsx");
+  const page = (state, diff={}) => render(h(DesktopRecovery, {scope, status:desktopWorkspace({...ready,state,...diff}), retry() {}}));
+  assert.match(page("needs_access"), /Studio.*已配对设备.*Laptop.*允许访问工作台/);
+  assert.doesNotMatch(page("needs_access"), /Home/);
+  assert.match(page("unsupported"), /需要更新.*Studio/);
+  assert.match(page("unsupported", {restartLocal:true}), /需要重启本机.*完全退出/);
+  assert.match(page("revoked"), /取消.*配对.*切回本机.*重新配对/);
+  assert.doesNotMatch(page("revoked"), /允许访问工作台/);
+  assert.match(page("offline"), /暂时连不上.*Studio.*切回本机.*重试.*本机连接设置.*查看本机历史/);
+  assert.ok(page("ready", {scope:other}).includes("/desk/" + other + "/"));
+  assert.ok(page("local").includes(localComputer.replace("&", "&amp;")));
+  assert.doesNotMatch(page("local"), /\/desk\//);
+  const initial = (scope, start) => render(h(DesktopAccess, {scope, start, read:async () => ready}, () => "workspace-data"));
+  assert.doesNotMatch(initial(scope), /workspace-data/);
+  assert.doesNotMatch(initial(undefined, () => {}), /workspace-data/);
+  assert.match(initial(undefined), /workspace-data/);
+});
+
+test("a lost write receipt preserves the key across manual retries and an explicit rejection releases it", async t => {
+  const load = await app(t);
+  const { api, missingReceipt, ApiError } = await load("api.ts");
+  const { draftRequest, manualRequest } = await load("lib/useTaskDraft.ts");
+  const { drafts } = await load("lib/useSessionDraft.ts");
+  let status = 502, unconfirmed = true;
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, {headers, body}) => {
+    calls.push({ url, key:headers["Idempotency-Key"], payload:JSON.parse(body) });
+    return status === 204 ? new Response(null, {status}) : Response.json({error:"response", unconfirmed}, {status});
+  });
+  const key = "task:one";
+  drafts.replace(key, drafts.read(key), {text:"continue",fields:{}});
+  const send = () => draftRequest(key, drafts.read(key), id => api.taskInput("one", "continue", "high", id), "input:high");
+  await assert.rejects(send(), missingReceipt);
+  assert.equal(calls.length, 1);
+  status = 409;
+  await assert.rejects(send(), missingReceipt);
+  unconfirmed = false;
+  await assert.rejects(send(), e => e.status === 409 && !missingReceipt(e));
+  assert.equal(new Set(calls.map(c => c.key)).size, 1);
+  assert.equal(drafts.read(key).text, "continue");
+  assert.equal(drafts.read(key).retryKey, undefined);
+  status = 204;
+  await send();
+  assert.notEqual(calls[3].key, calls[0].key);
+  assert.equal(drafts.read(key).text, "");
+  assert.deepEqual(calls[0].payload, {text:"continue",effort:"high"});
+  assert.equal(calls[0].url, "/api/tasks/one/input");
+  assert.equal(missingReceipt(new ApiError(502,"rejected",{error:"rejected"})), false);
+
+  const withdraw = ticket => manualRequest("withdraw:one", ticket,
+    id => api.taskAction("one", {mode:"withdraw", ticket}, id));
+  status = 502; unconfirmed = true;
+  await assert.rejects(withdraw("first"), missingReceipt);
+  await assert.rejects(withdraw("first"), missingReceipt);
+  status = 204;
+  await withdraw("different");
+  assert.equal(calls[4].key, calls[5].key);
+  assert.notEqual(calls[5].key, calls[6].key);
+  await api.taskAction("one", {mode:"steer",text:"next",ticket:"turn"}, "steer-key");
+  await api.taskAction("one", {mode:"queue",text:"next",turn_at:"time"}, "queue-key");
+  await api.ask("next", undefined, "codex", undefined, {main_id:"one"}, "assistant-key");
+  assert.deepEqual(calls.slice(-3).map(c => [c.url,c.key]), [
+    ["/api/tasks/one/action", "steer-key"], ["/api/tasks/one/action", "queue-key"], ["/api/assistant/messages", "assistant-key"],
+  ]);
+  assert.ok(calls.every(c => c.key));
+});
+
+test("assistant delivery checks survive a change of topic without ever sending the draft again", async t => {
+  const load = await app(t);
+  const { api } = await load("api.ts");
+  const { draftRequest, checkAssistantReceipt } = await load("lib/useTaskDraft.ts");
+  const { drafts } = await load("lib/useSessionDraft.ts");
+  const calls = [];
+  let status = 502;
+  t.mock.method(globalThis, "fetch", async (url, {headers,body}) => {
+    const payload = JSON.parse(body);
+    calls.push({url, id:headers["Idempotency-Key"], payload});
+    if (status === 200) return Response.json({id:"accepted"});
+    return Response.json({error:"unknown", unconfirmed:status === 409 || status === 502}, {status});
+  });
+  for (const [key, options] of [
+    ["today-ask",{}], ["assistant-current",{main_id:"current"}], ["assistant-new",{main_id:"current",mode:"new_topic"}],
+    ["assistant-live",{main_id:"current",mode:"steer",ticket:"temporary-ticket"}],
+  ]) {
+    status = 502;
+    drafts.replace(key, drafts.read(key), {text:"original",fields:{}});
+    await assert.rejects(draftRequest(key, drafts.read(key), id=>api.ask("original",undefined,"t3",undefined,options,id)));
+    const value = drafts.read(key);
+    const marker = calls.at(-1).id;
+    assert.ok(marker && value.retryKey === marker);
+    assert.equal(value.retryIntent,undefined);
+    assert.ok(!JSON.stringify(value).includes("temporary-ticket"));
+    const start = calls.length;
+    const review = [];
+    const query = () => checkAssistantReceipt(key,value,id=>review.push(id));
+    status = 409;
+    await assert.rejects(query(),/还在处理中/);
+    status = 502;
+    await assert.rejects(query(),/不会自动重发/);
+    assert.deepEqual(review, []);
+    for (status of [404,400]) await assert.rejects(query(),/核对|查看原话题/);
+    assert.deepEqual(review,[marker,marker]);
+    assert.equal(drafts.read(key),value);
+    status = 200;
+    assert.equal((await query()).id,"accepted");
+    assert.equal(drafts.read(key).text,"");
+    assert.equal(calls.length,start+5);
+    for(const call of calls.slice(start)) {
+      assert.equal(call.url,"/api/assistant/messages");
+      assert.deepEqual(call.payload,{mode:"receipt"});
+      assert.equal(call.id,marker);
+    }
+    drafts.replace(key,drafts.read(key),{text:"edited",fields:{}});
+    await assert.rejects(query(),/草稿已变化/);
+    assert.equal(drafts.read(key).text,"edited");
+    assert.equal(calls.length,start+5);
+  }
+});
+
+test("home offers joining on a second computer, adding devices on a host, and switching back on a misplaced phone", async t => {
+  const load = await app(t);
+  const { homeConnection } = await load("packages/workspaces/index.tsx");
+  const host = {online:true, workspace_host:true, this_computer:true};
+  const worker = {online:true, info:{workspaces:[{name:"sample"}]}};
+  const pair = "#/settings?section=pairing";
+  const here = {name:"A",desktop:desktopWorkspace({state:"local",localName:"A"})};
+  assert.equal(homeConnection(here,[host],pair).href,localComputer);
+  assert.equal(homeConnection(here,[host],pair).label,"加入工作台");
+  assert.equal(homeConnection(here,[host,worker],pair).label,"连接新设备");
+  assert.equal(homeConnection(here,[host,worker],pair).href,pair);
+  const granted = {name:"A",desktop:desktopWorkspace({state:"local",localName:"A",hostsDesktops:true})};
+  assert.equal(homeConnection(granted,[host,{...worker,online:false}],pair).href,pair);
+  assert.equal(homeConnection(granted,[host]),undefined);
+  const phone = {native:"life-agent://phone/workspaces",name:"B",receivesElsewhere:true,sharedWorkspaceName:"A"};
+  assert.deepEqual(homeConnection(phone,[worker]),homeConnection(phone,[]));
+  assert.match(homeConnection(phone,[worker]).hint,/手机当前连接的是「B」.*切到「A」/);
+  assert.equal(homeConnection({...phone,receivesElsewhere:false},[worker]),undefined);
+  assert.equal(homeConnection({name:"A",shared:true,desktop:desktopWorkspace(ready)},[host,worker]),undefined);
+});
+
+test("an empty, offline or projectless workspace gives the correct next step on desktop and phone", async t => {
+  const load = await app(t);
+  const { WorkspacePicker, workspaceChoices } = await load("packages/workspace-picker/index.tsx");
+  const { workspaceRecovery } = await load("packages/workspaces/index.tsx");
+  const native = "life-agent://phone/workspaces";
+  const desktop = desktopWorkspace(ready);
+  const phone = workspaceRecovery({native});
+  const remote = workspaceRecovery({desktop});
+  assert.equal(remote.href, path + "/");
+  assert.equal(workspaceRecovery({name:"Studio", shared:true, desktop}).href, localComputer);
+  const phoneOnSecondary = {native,name:"Home",receivesElsewhere:true,sharedWorkspaceName:"Studio"};
+  const other = workspaceRecovery(phoneOnSecondary);
+  assert.match(other.hint, /手机当前连接的是「Home」.*给「Studio」接任务.*切到「Studio」/);
+  assert.equal(other.href, native);
+  for (const sharedWorkspaceName of ["", "Home", undefined]) {
+    assert.match(workspaceRecovery({...phoneOnSecondary, sharedWorkspaceName}).hint, /另一个工作台.*保存会话/);
+  }
+  assert.equal(workspaceRecovery({}, "#/settings?section=pairing").label, "连接电脑");
+  function menu(nodes, recovery, error="", workspaceLink) {
+    const options = workspaceChoices(nodes);
+    return render(h(WorkspacePicker, { nodes, options, recovery, error, workspaceLink, selected:options[0],
+      Menu:({summary, emptyLabel, footer}) => h("div", null, options.length ? summary : emptyLabel, footer(() => {})) }));
+  }
+  assert.match(menu([], phone), /还没有连接电脑.*保存会话.*life-agent:\/\/phone\/workspaces.*切换工作台/);
+  assert.match(menu([], remote), /本机为.*Studio.*接任务.*打开「Studio」/);
+  const studio = { name:"studio", online:true, project_access:"ready" };
+  assert.match(menu([{...studio, online:false}], phone), /已离线.*studio.*切换工作台/);
+  assert.match(menu([studio], phone), /「studio」已连接，还没有可用项目.*添加工作区.*已有文件夹或新建项目/);
+  assert.match(menu([studio, {...studio, name:"home"}], phone), /已连接的电脑还没有可用项目.*添加工作区/);
+  assert.doesNotMatch(menu([studio], phone), /切换工作台/);
+  assert.doesNotMatch(menu([], phone, "forbidden"), /切换工作台/);
+  const rows = ["studio","home"].map(name => ({name,online:true,info:{workspaces:[{name:"app",path:"/work"}]}}));
+  assert.match(menu(rows, phone), /studio \/ app/);
+  const link = {name:phoneOnSecondary.name,href:native};
+  const online = menu([rows[0]],other,"",link);
+  assert.match(online, /app \/ studio.*当前工作台 · Home.*life-agent:\/\/phone\/workspaces.*切换工作台/);
+  assert.doesNotMatch(online, /当前只接入了这一个工作区/);
+  assert.match(menu(rows,other,"",link), /studio \/ app.*当前工作台 · Home/);
+  assert.doesNotMatch(menu(rows,phone), /当前工作台 ·|切换工作台/);
+  assert.doesNotMatch(menu(rows,other,"forbidden",link), /当前工作台 ·|切换工作台/);
+  assert.match(menu([studio],other,"",link), /「studio」已连接，还没有可用项目.*当前工作台 · Home.*切换工作台.*添加工作区/);
+  const offline = menu([{...studio,online:false}],other,"",link);
+  assert.equal(offline.match(/切换工作台/g).length,1);
+  assert.doesNotMatch(offline, /当前工作台 ·/);
+});
+
+test("machine labels follow the viewer and keep original targets for selection and folder actions", async t => {
+  const load = await app(t);
+  const { WorkspacePicker, workspaceChoices, computerNames, WorkspaceSetup } = await load("packages/workspace-picker/index.tsx");
+  const { ComputerSelect } = await load("packages/workspace-picker/FolderBrowser.tsx");
+  const projects = { workspaces: [{name:"repo", path:"/work/repo", worktree:false}] };
+  const host = {name:"local", display_name:"书房", workspace_host:true, local:true, online:true, info:projects};
+  const second = {name:"node-b", display_name:"书房", this_computer:true, online:true, info:projects};
+  const nodes = [host,second];
+  const label = computerNames(nodes);
+  assert.equal(label("local"), "书房（主电脑）");
+  assert.equal(label("node-b"), "书房（本机）");
+  assert.equal(label("old"), "old");
+  assert.equal(computerNames([{...host,this_computer:true}])("local"), "书房（本机）");
+  assert.equal(computerNames([{name:"local",local:true}])("local"), "local");
+  assert.equal(computerNames([{name:"local",workspace_host:true}])("local"), "主电脑");
+  const phone = computerNames([host, {...second,this_computer:false}]);
+  assert.equal(phone("local"), "书房（主电脑）");
+  assert.equal(phone("node-b"), "书房");
+  const twins = computerNames(["node-a","node-b"].map(name=>({name,display_name:"Studio"})));
+  assert.equal(twins("node-a"), "Studio · node-a");
+  assert.equal(twins("node-b"), "Studio · node-b");
+  const controls = render(h(ComputerSelect, {nodes, value:"node-b", onChange(){}}));
+  assert.match(controls, /执行电脑 · 书房（主电脑）/);
+  assert.match(controls, /aria-pressed="true" aria-label="执行电脑 · 书房（本机）"/);
+  let props, submitted;
+  const options = workspaceChoices(nodes);
+  render(h(WorkspacePicker, {nodes, options, selected:options[1], onSelect:(...args)=>{submitted=args},
+    Menu:p=>{props=p;return null;}}));
+  assert.equal(props.summary, "书房（本机） / repo");
+  assert.match(props.accessibleName,/书房（本机） \/ repo/);
+  assert.deepEqual(props.choices.map(c=>c.detail),["书房（主电脑）","书房（本机）"]);
+  assert.deepEqual(props.choices.map(c=>c.value),["local\0repo","node-b\0repo"]);
+  props.onChange(props.choices[0].value);
+  assert.deepEqual(submitted,["local",projects.workspaces[0]]);
+  const dialog = ({children})=>h("div",null,children);
+  for (const target of [{...host,workspace_access:"picker"},{...host,project_access:"ready"}]) {
+    const html=render(h(WorkspaceSetup,{nodes:[target],Dialog:dialog,actions:{}}));
+    assert.match(html,/执行电脑 · 书房（主电脑）/);
+    assert.doesNotMatch(html,/执行电脑 · local/);
+  }
+});
+
+test("same-title approvals identify the machine and project and never borrow unrelated task data", async t => {
+  const load = await app(t);
+  const { ComputerNames, computerNames } = await load("packages/workspace-picker/computer.ts");
+  const { ApprovalSource } = await load("components/ApprovalSource.tsx");
+  const nodes = [{name:"local",display_name:"书房",workspace_host:true},{name:"node-b",display_name:"卧室",this_computer:true}];
+  const task = {id:"first",title:"run",node:"node-b",workspace:"project-B"};
+  const show = (approval,source=task,available=nodes) => render(h(ComputerNames.Provider,
+    {value:computerNames(available)},h(ApprovalSource,{approval,task:source})));
+  assert.match(show({task_id:"first"}),/执行电脑 · 卧室（本机） · node-b.*工作区 · project-B/);
+  assert.equal(show({task_id:"second",task_title:"run"}),"");
+  const explicit = {task_id:"second",task_title:"run",node:"local",workspace:"project-A",display_name:"书房",workspace_host:true};
+  assert.match(show(explicit,null,[]),/执行电脑 · 书房（主电脑） · local.*工作区 · project-A/);
+  assert.doesNotMatch(show(explicit),/卧室|project-B/);
+  assert.doesNotMatch(show({node:"local",task_id:"first"}),/project-B/);
+  assert.doesNotMatch(show({...explicit,node:"studio",display_name:"studio"}),/studio.*studio/);
+});
+
+test("project groups retain node IDs and mobile continuation skips closed, hidden and unresumable tasks", async t => {
+  const load = await app(t);
+  const { recentConversation, sessionProjects } = await load("lib/sessionList.ts");
+  const row = {id:"A",node:"local",computer:"书房（主电脑）",workspace:"repo",path:"/work/repo",state:"done",hidden:false};
+  const other = {...row,id:"B",node:"node-b",computer:"卧室（本机）"};
+  const {choices} = sessionProjects([row,other]);
+  assert.equal(choices.length,2);
+  assert.match(choices[0].name,/书房（主电脑）/);
+  assert.match(choices[1].name,/卧室（本机）/);
+  assert.equal(JSON.parse(choices[0].key)[0],"local");
+  assert.equal(JSON.parse(choices[1].key)[0],"node-b");
+  const session = {id:"A",status:"idle",runtime:"t3",session_id:"thread"};
+  assert.equal(recentConversation([row],[session]), row);
+  for(const changes of [{status:"done"},{status:"running"},{session_id:""},{parent_id:"p"},{team:{role:"main"}},{pending_approvals:1}]) {
+    assert.equal(recentConversation([row],[{...session,...changes}]),undefined);
+  }
+  assert.equal(recentConversation([{...row,hidden:true},other],[session,{...session,id:"B"}]),other);
+  assert.equal(recentConversation([{...row,automatic:true}],[session]),undefined);
+});
+
+test("a local notification never focuses a shared session with the same ID", async () => {
+  const origin = "http://127.0.0.1:7788";
+  const windows = [{ url:origin+path+"/", focus:() => assert.fail("a different workspace must not receive this notification") }];
+  const opened = [];
+  const self = { registration:{scope:origin+"/"}, addEventListener(){},
+    clients:{ matchAll:async () => windows, openWindow:async url => opened.push(url) } };
+  const code = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
+  const click = runInNewContext(code + "\nfocusOrOpen", {self, URL});
+  await click("./#/session?id=same");
+  assert.deepEqual(opened, [origin + "/?local=1#/session?id=same"]);
+  let focused = false;
+  windows.push({url:origin+"/", focus:() => { focused = true; }, navigate:url => opened.push(url)});
+  await click("./#/today");
+  assert.equal(focused, true);
+  assert.equal(opened.at(-1), origin + "/?local=1#/today");
+  await click("https://other.example/");
+  await click(path + "/");
+  assert.equal(opened.length, 2);
+});

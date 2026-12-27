@@ -59,13 +59,16 @@ type personalFixture struct {
 }
 
 func newPersonalFixture(t *testing.T) *personalFixture {
+	return personalClientFixture(t, nil)
+}
+
+func personalClientFixture(t *testing.T, home *Hub) *personalFixture {
 	t.Helper()
 	ctx := t.Context()
 	h, err := NewHub(ctx, t.TempDir(), "desk", nil)
 	must(t, err)
 	cfg := node.Config{Name: "client", DataDir: t.TempDir(), Outside: node.OutsideConfig{Disabled: true}}
-	n, err := NewNode(ctx, cfg, "/bin/true", "", "")
-	must(t, err)
+	n := projectComputer(t, cfg, home)
 	t.Cleanup(n.Close)
 	ap := netip.MustParseAddrPort("100.64.1.2:32160")
 	row, _ := pairing.Candidate(pairing.NewBeacon(), ap, pairing.Tailscale)

@@ -1,3 +1,5 @@
+import type { ComputerIdentity } from "./packages/workspace-picker/choices";
+
 export type Platform = "extension" | "feishu" | "wechat" | "qq" | "discord" | "telegram" | "wecom" | "dingtalk" | "slack" | "imessage" | "mail" | "sms" | "notification";
 export type SourceState = "ok" | "syncing" | "connecting" | "error" | "disabled";
 export type View = "needs" | "fyi" | "noise" | "all" | "unread" | "mention" | "p2p" | "group" | "alert";
@@ -73,13 +75,12 @@ export interface NodeInfo {
   workspaces: Array<{ name: string; path: string; worktree: boolean; project_root?: string }>;
 }
 
-export interface NodeStatus {
+export interface NodeStatus extends ComputerIdentity {
   project_access?: import("./packages/workspace-picker/choices").ProjectAccess;
   project_tools?: boolean;
   workspace_access?: import("./packages/workspace-picker/choices").Access;
   workspace_restart?: boolean;
   pending_workspaces?: import("./packages/workspace-picker/choices").Project[];
-  name: string;
   local?: boolean;
   online: boolean;
   last_seen: string;
@@ -101,7 +102,7 @@ export interface AgentPreset {
 }
 
 export interface Task {
-  children?: Pick<Task, "id" | "title" | "status" | "node" | "workspace" | "runtime" | "session_id" | "updated_at" | "pending_approvals">[];
+  children?: Pick<Task, "id" | "title" | "status" | "node" | "workspace" | "workspace_target" | "runtime" | "session_id" | "updated_at" | "pending_approvals">[];
   controls?: {
     ticket?: string;
     queue: boolean;
@@ -116,6 +117,7 @@ export interface Task {
   status: TaskStatus;
   node: string;
   workspace: string;
+  workspace_target?: { path: string; worktree: boolean };
   runtime: RuntimeName;
   model: string;
   effort?: string;
@@ -225,10 +227,12 @@ export interface TaskEvent {
 
 export type ApprovalStatus = "pending" | "allowed" | "denied" | "expired";
 
-export interface Approval {
+export interface Approval extends Omit<ComputerIdentity, "name"> {
   id: string;
   task_id: string;
   task_title?: string;
+  node?: string;
+  workspace?: string;
   tool: string;
   input: string;
   reason: string;
@@ -254,7 +258,7 @@ export interface CreateTaskReq {
   agent?: string;
   node?: string;
   workspace?: string;
-  workspace_target?: {path: string; worktree: boolean};
+  workspace_target?: Task["workspace_target"];
   runtime?: RuntimeName;
   model?: string;
   /** agent team: `agent` (optional) is the lead that splits the work across presets */

@@ -192,6 +192,9 @@ func (m *Manager) link(name string) (NodeLink, error) {
 
 // NodeStatus is one node for the UI.
 type NodeStatus struct {
+	DisplayName       string              `json:"display_name,omitempty"`
+	WorkspaceHost     bool                `json:"workspace_host,omitempty"`
+	ThisComputer      bool                `json:"this_computer,omitempty"`
 	ProjectAccess     string              `json:"project_access,omitempty"`
 	ProjectTools      bool                `json:"project_tools,omitempty"`
 	WorkspaceAccess   string              `json:"workspace_access,omitempty"`
@@ -531,6 +534,11 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 			if !req.WorkspaceTarget.Matches(ws.Path, ws.Worktree) {
 				return store.Task{}, errors.New("工作区位置或执行方式已变化，请刷新列表并重新选择工作区")
 			}
+			// Bind even when a preset, automation or older client only sent a
+			// name. A later registration may reuse it for another directory.
+			if ws.Path != "" {
+				req.WorkspaceTarget = &workspace.Location{Path: ws.Path, Worktree: ws.Worktree}
+			}
 			req.isolated = ws.Worktree
 			break
 		}
@@ -563,7 +571,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		req.Automatic = req.parent.Automatic
 	}
 	t := store.Task{Automatic: req.Automatic, ID: newTaskID(), Title: title, Agent: req.Agent, Instruction: req.Instruction, Status: store.TaskQueued,
-		Node: req.Node, Workspace: req.Workspace, Runtime: req.Runtime, Model: req.Model, Effort: req.Effort, ConversationID: req.ConversationID}
+		Node: req.Node, Workspace: req.Workspace, WorkspaceTarget: req.WorkspaceTarget, Runtime: req.Runtime, Model: req.Model, Effort: req.Effort, ConversationID: req.ConversationID}
 	if req.workflowContext {
 		t.ConversationID = ""
 	}
@@ -593,7 +601,6 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		t.WorkspaceEffort = m.taskPreference(ctx, t, nil)
 	}
 	turn := taskTurn(t, prompt, readOnly)
-	turn.WorkspaceTarget = req.WorkspaceTarget
 	event := map[string]any{"text": req.Instruction}
 	if turn.Effort != "" {
 		event["effort"] = turn.Effort
@@ -635,6 +642,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 // per-turn override also works after a reload or a failed dispatch.
 func taskTurn(t store.Task, prompt string, readOnly bool) node.TurnReq {
 	turn := node.TurnReq{TaskID: t.ID, Runtime: t.Runtime, Workspace: t.Workspace, Prompt: prompt, Model: t.Model, Effort: t.Effort, SessionID: t.SessionID, ReadOnly: readOnly}
+	turn.WorkspaceTarget, turn.ResumeDir = t.WorkspaceTarget, t.Workdir
 	turn.Interactive = ordinaryTask(t) && !readOnly
 	if isMain(t) {
 		turn.Main = true
@@ -647,6 +655,20 @@ func taskTurn(t store.Task, prompt string, readOnly bool) node.TurnReq {
 		turn.Effort = orName(turn.Effort, t.WorkspaceEffort)
 	}
 	return turn
+}
+
+// Check before recording a user message, including for older executors.
+// The executor checks again against its live config before starting the CLI.
+func checkContinuation(t store.Task, info node.Info) error {
+	if t.WorkspaceTarget == nil && t.Workdir == "" {
+		return nil
+	}
+	for _, ws := range info.Workspaces {
+		if ws.Name == t.Workspace {
+			return t.WorkspaceTarget.CheckResume(ws.Path, ws.Worktree, t.Workdir)
+		}
+	}
+	return workspace.ErrMoved
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -878,7 +900,11 @@ func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt strin
 	if readOnly && !supportsReadOnly(t.Runtime) {
 		return fmt.Errorf("%s 不支持只读任务", t.Runtime)
 	}
-	if readOnly && !l.Info(ctx).ReadOnlyTurns {
+	info := l.Info(ctx)
+	if err := checkContinuation(t, info); err != nil {
+		return err
+	}
+	if readOnly && !info.ReadOnlyTurns {
 		return errNoReadOnly(t.Node)
 	}
 
@@ -1154,10 +1180,20 @@ func (m *Manager) approvalReceipt(ctx context.Context, req node.ApprovalReq, cur
 	}
 	m.activity.Store(req.TaskID, act)
 	title := req.TaskID
+	where := "打开任务核对执行电脑和工作区"
 	if t, err := m.store.GetTask(ctx, req.TaskID); err == nil {
 		title = t.Title
+		// The OS may retain the notification. Show a role, never a device
+		// name, registration ID or project path. The task has full details.
+		if m.localName != "" && t.Node != "" {
+			if t.Node == m.localName {
+				where = "在主电脑执行"
+			} else {
+				where = "在其他电脑执行，打开任务核对电脑和工作区"
+			}
+		}
 	}
-	m.notice(Notice{Kind: "approval", TaskID: req.TaskID, ID: req.ID, Title: title, Body: req.Tool + "：" + clip(req.Input, 120)})
+	m.notice(Notice{Kind: "approval", TaskID: req.TaskID, ID: req.ID, Title: title, Body: where + "\n" + req.Tool + "：" + clip(req.Input, 120)})
 	return nil
 }
 

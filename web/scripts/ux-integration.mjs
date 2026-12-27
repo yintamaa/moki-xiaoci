@@ -1,4 +1,4 @@
-import { adaptConflict, requiresHold } from "./packages/ux-planning/index.mjs";
+import { adaptConflict, holdReason, journeyReport } from "./packages/ux-planning/index.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
@@ -13,7 +13,7 @@ const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 const clean = head => git("branch", "--show-current") === "main" && git("rev-parse", "HEAD") === head && !git("status", "--porcelain");
 const digest = patch => createHash("sha256").update(patch).digest("hex");
 
-export function decision(task, children, hash) {
+export function decision(task, children, hash, checkpoints) {
   if (!/^[a-f0-9]{64}$/.test(hash) || !lead(task) || task.status !== "idle" || task.team?.phase !== "done" ||
       children.length !== 1 || !reviewer(children[0]) || children[0].status !== "idle" ||
       children[0].team?.round !== 1 || children[0].parent_id !== task.id) return "hold";
@@ -22,7 +22,10 @@ export function decision(task, children, hash) {
     if (lines?.length !== 1) return;
     return ["accept", "decline"].find(vote => lines[0] === "UX_REVIEW=" + vote + " " + hash);
   });
-  return votes[0] && votes[0] === votes[1] ? votes[0] : "hold";
+  if (!votes[0] || votes[0] !== votes[1]) return "hold";
+  if (votes[0] === "accept" && checkpoints &&
+      journeyReport(children[0].result, checkpoints).passed.length !== Object.keys(checkpoints).length) return "hold";
+  return votes[0];
 }
 
 export function patchLocation(root, item) {
@@ -111,8 +114,11 @@ export function applySnapshot(dir, patch) {
 }
 
 export async function verifyCandidate(head, out, item, approval) {
-  if (requiresHold(item)) throw Error("设计候选缺少验证记录");
-  if (approval && decision(approval.task, approval.children, item.hash) !== "accept")
+  const reason = holdReason(item);
+  if (reason === "failed") throw Error("设计候选用户路径复验失败");
+  if (reason === "unverified") throw Error("设计候选用户路径尚未实测");
+  if (reason) throw Error("设计候选缺少验证记录");
+  if (approval && decision(approval.task, approval.children, item.hash, item.checkpoints) !== "accept")
     throw Error("缺少完整补丁的双人同意");
   const root = resolve("data/ux");
   const patch = await readFile(patchLocation(root, item));
@@ -141,7 +147,7 @@ export async function verifyCandidate(head, out, item, approval) {
     await capture(dest, true, cwd, resolve(dir, ".vite"));
     await compareJourney(out, dest);
     if (!approval) return "预演通过";
-    if (decision(approval.task, approval.children, item.hash) !== "accept" || !clean(head))
+    if (decision(approval.task, approval.children, item.hash, item.checkpoints) !== "accept" || !clean(head))
       throw Error("团队结论或主线变化");
     // Stage only the verified bytes. A concurrent unstaged edit must not enter this commit.
     execFileSync("git", ["apply", "--index", "-"], { input: patch });

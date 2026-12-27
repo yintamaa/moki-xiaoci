@@ -161,10 +161,7 @@ private struct WorkspaceList: View {
     @State private var notes = WorkspaceNoteButton.saved
 
     private func title(_ hub: Hub) -> String {
-        func name(_ value: Hub) -> String {
-            let text = notes[value.pin] ?? NearbyHub.clean(value.name)
-            return text.isEmpty ? "工作台 " + value.pin.prefix(6) : text
-        }
+        func name(_ value: Hub) -> String { value.workspaceTitle(note: notes[value.pin]) }
         let all = (book?.others ?? []) + [book?.current].compactMap { $0 }
         return name(hub) + (all.contains { $0.pin != hub.pin && name($0) == name(hub) } ? " · " + hub.pin.prefix(8) : "")
     }
@@ -204,6 +201,7 @@ private struct WorkspaceList: View {
                     HStack { Text(title(current)); Spacer(); Label("当前", systemImage: "checkmark") }
                         .foregroundStyle(.secondary)
                     if checking == nil {
+                        Text("想换执行电脑？在「新建会话」中点工作区即可。").font(.footnote).foregroundStyle(.secondary)
                         WorkspaceNoteButton(key: current.pin, temporary: false, notes: $notes, error: $error)
                     }
                 }

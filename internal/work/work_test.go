@@ -220,6 +220,38 @@ func TestApprovalsExpireWhenTurnEnds(t *testing.T) {
 	}
 }
 
+func TestApprovalNoticeUsesExecutionRoleWithoutDeviceDetails(t *testing.T) {
+	tri, _ := triage.New(triage.Config{})
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"), tri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m := New(st)
+	m.ReserveLocal("personal-primary")
+	var notices []Notice
+	m.OnNotice = func(n Notice) { notices = append(notices, n) }
+	for _, test := range []struct{ id, computer, want string }{
+		{"first", "personal-primary", "在主电脑执行"},
+		{"second", "personal-other", "在其他电脑执行，打开任务核对电脑和工作区"},
+		{"unknown", "", "打开任务核对执行电脑和工作区"},
+	} {
+		task := store.Task{ID: test.id, Title: "同题", Node: test.computer, Workspace: "private-project", Status: store.TaskRunning}
+		if err := st.CreateTask(t.Context(), task); err != nil {
+			t.Fatal(err)
+		}
+		q := node.ApprovalReq{ID: "check-" + test.id, TaskID: test.id, Tool: "Bash", Input: "pwd", ExpiresAt: time.Now().Add(time.Hour)}
+		if err := m.ApprovalRequest(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+		if len(notices) != 1 || notices[0].ID != q.ID || notices[0].TaskID != test.id || notices[0].Title != task.Title ||
+			notices[0].Body != test.want+"\nBash：pwd" {
+			t.Fatalf("wrong notification: %+v", notices)
+		}
+		notices = nil
+	}
+}
+
 func TestPresetsAndNotices(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

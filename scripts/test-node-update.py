@@ -17,6 +17,7 @@ import tempfile
 import time
 import urllib.request
 
+from local_cli_fixture import APPROVAL_CLI, install_cli
 from local_process import LocalProcess
 
 WINDOWS = os.name == "nt"
@@ -42,43 +43,11 @@ def wait(label, check):
     raise AssertionError(label)
 
 
-# The fixture never executes a proposed tool call. It only records the
-# decision returned by the actual PreToolUse hook.
-CLI = r'''
-import json, os, shlex, subprocess, sys
-from pathlib import Path
-if sys.argv[1] == "--version":
-    print("2.1.322 (Claude Code)")
-elif sys.argv[1] == "auth":
-    print('{"loggedIn":true}')
-else:
-    with open(os.environ["TEST_CALLS"], "a") as calls:
-        print(os.environ["LIFEAGENT_TASK_ID"], file=calls)
-    path = Path(sys.argv[sys.argv.index("--settings") + 1])
-    hook = json.loads(path.read_text())["hooks"]["PreToolUse"][0]["hooks"][0]
-    assert hook["onFailure"] == "block"
-    if os.name == "nt":
-        assert hook["args"] == ["hook"] and hook["command"].lower().endswith(".exe")
-        argv = [hook["command"], *hook["args"]]
-    else:
-        argv = shlex.split(hook["command"])
-    req = dict(tool_name="Bash", tool_input=dict(command="echo sample"), tool_use_id="check", cwd=str(Path.cwd()))
-    reply = subprocess.check_output(argv, input=json.dumps(req), text=True, timeout=60)
-    decision = json.loads(reply)["hookSpecificOutput"]["permissionDecision"]
-    generation = os.environ.get("TEST_EXECUTOR", "A")
-    if os.name == "nt":
-        with open(argv[0], "rb") as image:
-            image.seek(-7, 2)
-            if image.read() == b"MOKI-B!":
-                generation = "B"
-    print(json.dumps(dict(type="result", subtype="success", is_error=False, result=generation+":"+decision)))
-'''
-
-
 def check(source, root):
     root = root.resolve()
     exe, config = root / ("moki.exe" if WINDOWS else "moki"), root / "config.yaml"
-    cli, node_cfg = root / ("claude.cmd" if WINDOWS else "claude"), root / "node.yaml"
+    node_cfg = root / "node.yaml"
+    cli = install_cli(root, "claude", APPROVAL_CLI)
     repo, added, calls = root / "repo", root / "local-only", root / "calls"
     repo.mkdir()
     added.mkdir()
@@ -93,16 +62,8 @@ def check(source, root):
         candidate = source.read_bytes() + b"MOKI-B!"
         env.update({key: os.environ[key] for key in ("SystemRoot", "COMSPEC", "PATHEXT", "TEMP", "TMP")})
         env.update(USERPROFILE=str(root), PYTHONUTF8="1", PATH=str(Path(shutil.which("node.exe")).parent))
-        entry = root / "node_modules" / "fixture" / "cli.js"
-        entry.parent.mkdir(parents=True)
-        save(root / "fixture.py", CLI)
-        save(entry, "const cp = require('node:child_process');\n"
-             f"const p = cp.spawnSync({json.dumps(sys.executable)}, [{json.dumps(str(root / 'fixture.py'))}, "
-             "...process.argv.slice(2)], {stdio:'inherit'}); process.exit(p.status ?? 1);")
-        save(cli, 'SET "_prog=node"\n' + r'"%_prog%" "%dp0%\node_modules\fixture\cli.js" %*')
     else:
         candidate = "#!/bin/sh\nexport TEST_EXECUTOR=B\nexec " + shlex.quote(str(admin)) + ' "$@"\n'
-        save(cli, "#!" + sys.executable + "\n" + CLI, 0o700)
 
     def install_candidate():
         # Windows maps running images. Preserve the previous file by renaming

@@ -37,10 +37,10 @@ public struct HubBook: Codable, Sendable {
         guard let record = saved.first(where: { $0.hub.sameAuthorization(as: hub) }) else { throw PhoneError.authorization }
         let client = try HubClient(record.hub)
         defer { client.close() }
-        _ = try await client.verify()
+        let info = try await client.verify()
         let next = await client.currentHub ?? record.hub
         try Task.checkCancellation()
-        return next
+        return next.withVerifiedName(info.workspace)
     }
 
     public mutating func select(_ next: Hub, fromSaved: Bool) throws {

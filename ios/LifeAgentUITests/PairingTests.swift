@@ -25,13 +25,14 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(ready, app.alerts.firstMatch.exists ? app.alerts.firstMatch.label : "未进入配对页")
         XCTAssertTrue(app.buttons["扫码连接"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["扫码连接"].isHittable)
-        let refresh = app.buttons["刷新附近的 Hub"]
+        XCTAssertTrue(app.staticTexts["连接保存会话的工作台。进入「新建会话」后可以选执行电脑。"].exists)
+        let refresh = app.buttons["刷新附近的工作台"]
         XCTAssertTrue(refresh.waitForExistence(timeout: 5))
         // Switching to the empty state must not move the next tap target.
         let before = refresh.frame.midY
-        let discovering = app.staticTexts["正在查找可加入的 Hub…"]
+        let discovering = app.staticTexts["正在查找附近的工作台…"]
         XCTAssertTrue(discovering.waitForNonExistence(timeout: 20), app.debugDescription)
-        if app.staticTexts["暂未发现可加入的 Hub"].exists {
+        if app.staticTexts["暂未发现附近的工作台"].exists {
             XCTAssertEqual(refresh.frame.midY, before, accuracy: 1, app.debugDescription)
         }
         checkUpdateEntry(app)
@@ -507,6 +508,7 @@ final class PairingTests: XCTestCase {
         chooseWorkspace.tap()
         let nickname = app.buttons["本机备注"]
         XCTAssertTrue(nickname.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["想换执行电脑？在「新建会话」中点工作区即可。"].exists)
         nickname.tap()
         let edit = app.alerts["本机备注"].textFields.firstMatch
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
@@ -517,12 +519,17 @@ final class PairingTests: XCTestCase {
         keepHub.tap()
         let renamed = control("切换工作台，当前为Desk185")
         XCTAssertTrue(renamed.waitForExistence(timeout: 10), app.debugDescription)
+        web.links["手机设置"].tap()
+        XCTAssertTrue(app.staticTexts["Desk185"].waitForExistence(timeout: 10))
+        app.navigationBars["手机设置"].buttons["完成"].tap()
+        XCTAssertTrue(renamed.waitForExistence(timeout: 10))
         renamed.tap()
         let add = app.buttons["添加工作台"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
         let manual = app.buttons["输入配对码或粘贴邀请"]
         XCTAssertTrue(manual.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["连接保存会话的工作台。进入「新建会话」后可以选执行电脑。"].exists)
         manual.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -548,19 +555,20 @@ final class PairingTests: XCTestCase {
         web.buttons["今天"].firstMatch.tap()
         XCTAssertTrue(create.waitForExistence(timeout: 10))
         create.tap()
-        XCTAssertTrue(sampleWorkspace.waitForExistence(timeout: 10))
-        sampleWorkspace.tap()
-        let remote = control("执行电脑 · studio")
+        let primaryProject = control("节点 / 工作区，书房电脑（主电脑） / sample")
+        XCTAssertTrue(primaryProject.waitForExistence(timeout: 10))
+        primaryProject.tap()
+        let remote = control("执行电脑 · 笔记本")
         XCTAssertTrue(remote.waitForExistence(timeout: 10), app.debugDescription)
         remote.tap()
-        XCTAssertTrue(exact("没有可选的工作区").waitForExistence(timeout: 10))
+        XCTAssertTrue(exact("「笔记本」已连接，还没有可用项目").waitForExistence(timeout: 10))
         exact("添加工作区").tap()
         XCTAssertTrue(control("Shared").waitForExistence(timeout: 10))
         control("Shared").tap()
         XCTAssertTrue(control("existing").waitForExistence(timeout: 10))
         control("existing").tap()
         exact("使用此文件夹").tap()
-        let bound = control("节点 / 工作区，studio / existing")
+        let bound = control("节点 / 工作区，笔记本 / existing")
         XCTAssertTrue(bound.waitForExistence(timeout: 10))
         bound.tap()
         exact("添加工作区").tap()
@@ -569,9 +577,9 @@ final class PairingTests: XCTestCase {
         let projectField = web.textFields["项目名称"].firstMatch
         XCTAssertTrue(projectField.waitForExistence(timeout: 10))
         projectField.tap()
-        projectField.typeText("ios182")
+        projectField.typeText("sample")
         exact("创建并选用").tap()
-        XCTAssertTrue(control("节点 / 工作区，studio / ios182").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("节点 / 工作区，笔记本 / sample").waitForExistence(timeout: 10))
         control("运行工具，选择工具").tap()
         control("T3 Code / 在此项目启用").tap()
         XCTAssertTrue(control("运行工具，T3 Code").waitForExistence(timeout: 10))
@@ -579,16 +587,87 @@ final class PairingTests: XCTestCase {
         firstMessage.typeText("hello182")
         web.buttons["发送"].firstMatch.tap()
         XCTAssertTrue(exact("ok").waitForExistence(timeout: 20))
+        XCTAssertTrue(exact("笔记本").waitForExistence(timeout: 10))
+        XCTAssertTrue(exact("sample").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("思考等级由原工具管理").waitForExistence(timeout: 10))
         let remoteReply = web.textViews["继续会话"].firstMatch
         XCTAssertTrue(remoteReply.waitForExistence(timeout: 10))
         remoteReply.tap()
         remoteReply.typeText("again182")
         web.buttons["发送"].firstMatch.tap()
+        XCTAssertTrue(control("未收到工作台回执").waitForExistence(timeout: 20))
         XCTAssertTrue(exact("continued").waitForExistence(timeout: 20))
+        XCTAssertTrue(exact("desktop186").waitForExistence(timeout: 20))
+        XCTAssertTrue(exact("desktop-replied").waitForExistence(timeout: 20))
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "LIFEAGENT_DOCUMENT_CASE")
+        app.launch()
+        XCTAssertTrue(retry.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["书房电脑"].exists)
+        retry.tap()
+        let sessions = web.buttons["会话"].firstMatch
+        XCTAssertTrue(sessions.waitForExistence(timeout: 20))
+        sessions.tap()
+        XCTAssertTrue(control("hello182").waitForExistence(timeout: 10))
+        control("hello182").tap()
+        XCTAssertTrue(exact("笔记本").waitForExistence(timeout: 10))
+        XCTAssertTrue(exact("sample").waitForExistence(timeout: 10))
+        XCTAssertTrue(exact("desktop186").waitForExistence(timeout: 20))
+        XCTAssertTrue(exact("desktop-replied").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("思考等级由原工具管理").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("上次发送未确认").waitForExistence(timeout: 10))
+        XCTAssertEqual(remoteReply.value as? String, "again182")
+        web.buttons["发送"].firstMatch.tap()
+        let pending = web.textViews.matching(NSPredicate(format: "value == %@", "again182")).firstMatch
+        XCTAssertTrue(pending.waitForNonExistence(timeout: 10))
+        remoteReply.tap()
+        remoteReply.typeText("back186")
+        web.buttons["发送"].firstMatch.tap()
+        XCTAssertTrue(exact("phone-replied").waitForExistence(timeout: 20))
         web.buttons["返回"].firstMatch.tap()
+        more.tap()
+        let approvals = web.links.matching(NSPredicate(format: "label BEGINSWITH %@", "待我审批")).firstMatch
+        XCTAssertTrue(approvals.waitForExistence(timeout: 10))
+        approvals.tap()
+        let targets = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "执行电脑 · "))
+        XCTAssertTrue(targets.firstMatch.waitForExistence(timeout: 10))
+        let sources = targets.allElementsBoundByIndex.map(\.label)
+        XCTAssertEqual(Set(sources), ["执行电脑 · 书房电脑（主电脑） · simulator\n工作区 · sample",
+                                      "执行电脑 · 笔记本 · studio\n工作区 · sample"])
+        for (i, action) in ["批准", "拒绝"].enumerated() {
+            guard sources.indices.contains(i) else { return XCTFail("Missing approval source") }
+            app.buttons.matching(identifier: action).element(boundBy: i).tap()
+            XCTAssertTrue(app.navigationBars["确认本次操作"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts[sources[i]].waitForExistence(timeout: 10))
+            if action == "批准" { XCTAssertFalse(app.buttons["确认批准"].isEnabled) }
+            app.buttons["取消"].firstMatch.tap()
+            XCTAssertTrue(app.navigationBars["待我审批"].waitForExistence(timeout: 10))
+        }
+        app.navigationBars["待我审批"].buttons["完成"].tap()
+        XCTAssertTrue(studio.waitForExistence(timeout: 10))
+        web.buttons["关闭"].firstMatch.tap()
+        // Two recent project shortcuts can include a third project.
+        // Select the same named project from the menu when it is not pinned.
+        let allProjects = exact("全部项目")
+        XCTAssertTrue(allProjects.waitForExistence(timeout: 10))
+        for (computer, conversation) in [("书房电脑（主电脑）", "模拟器会话"), ("笔记本", "hello182")] {
+            let shortcut = exact("sample · " + computer)
+            if shortcut.exists {
+                shortcut.tap()
+            } else {
+                exact("选择项目").tap()
+                let item = control("sample / " + computer)
+                XCTAssertTrue(item.waitForExistence(timeout: 10))
+                item.tap()
+            }
+            XCTAssertTrue(shortcut.waitForExistence(timeout: 10))
+            XCTAssertTrue(control(conversation).waitForExistence(timeout: 10))
+        }
+        allProjects.tap()
+        web.buttons.matching(NSPredicate(format: "label CONTAINS %@", "今天")).firstMatch.tap()
         XCTAssertTrue(create.waitForExistence(timeout: 10))
         create.tap()
-        XCTAssertTrue(control("节点 / 工作区，studio / ios182").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("节点 / 工作区，笔记本 / sample").waitForExistence(timeout: 10))
         web.buttons["返回"].firstMatch.tap()
         XCTAssertTrue(studio.waitForExistence(timeout: 10))
         studio.tap()

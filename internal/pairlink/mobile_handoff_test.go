@@ -1,0 +1,291 @@
+//go:build mobiletest
+
+package pairlink
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/yintamaa/life-agent/internal/api"
+	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/internal/triage"
+	"github.com/yintamaa/life-agent/internal/work"
+	"github.com/yintamaa/life-agent/pkg/workbench"
+)
+
+// Keep the second computer's local data separate from the shared workbench.
+func newHandoffDesktop(t *testing.T, web string) (*Hub, *api.Server) {
+	t.Helper()
+	dir := t.TempDir()
+	filter, err := triage.New(triage.Config{})
+	must(t, err)
+	db, err := store.Open(filepath.Join(dir, "local.db"), filter)
+	must(t, err)
+	t.Cleanup(func() { db.Close() })
+	must(t, db.CreateTask(t.Context(), store.Task{ID: "studio-private", Title: "本机任务", Node: "studio",
+		Workspace: "sample", Runtime: "t3", Status: store.TaskFailed}))
+	desktop := api.NewServer(db, nil, nil, os.DirFS(web))
+	t.Cleanup(desktop.Close)
+	desktop.Auth = api.NewAuthenticator(api.AuthConfig{})
+	desktop.Work = work.New(db)
+	t.Cleanup(desktop.Work.Wait)
+	home, err := NewHub(t.Context(), dir, "studio-local", desktop.Work.ServePairedNode)
+	must(t, err)
+	home.Lock()
+	next := home.data
+	next.Display = "笔记本"
+	err = home.save(next)
+	home.Unlock()
+	must(t, err)
+	desktop.WorkspaceName = home.WorkspaceName
+	desktop.ComputerLabel = home.ComputerLabel
+	return home, desktop
+}
+
+// In-memory replacement for the private socket, not the network connection.
+// Node.Desktop opens the normal authenticated channel to the other computer.
+type mobilePanel struct{ node atomic.Pointer[Node] }
+
+func (p *mobilePanel) RoundTrip(r *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	if computer := p.node.Load(); computer != nil {
+		computer.Desktop(w, r)
+	} else {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}
+	return w.Result(), nil
+}
+
+// A phone paired only to the second computer cannot borrow its permission
+// to use the shared workbench, even if it knows the exact URL and task ID.
+func checkLocalPhone(t *testing.T, desktop *api.Server, prefix, input string) {
+	t.Helper()
+	phone := desktop.PhoneHandler()
+	for _, manager := range []bool{false, true} {
+		call := func(method, path string, want int) []byte {
+			t.Helper()
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest(method, path, strings.NewReader(`{"text":"unrelated"}`))
+			phone(manager, w, r)
+			if w.Code != want {
+				t.Fatalf("phone manager=%t %s %s: %d, expected %d", manager, method, path, w.Code, want)
+			}
+			return w.Body.Bytes()
+		}
+		var info map[string]any
+		must(t, json.Unmarshal(call(http.MethodGet, "/api/device/info", 200), &info))
+		if info["workspace"] != "笔记本" || info["receivesElsewhere"] != true ||
+			info["sharedWorkspaceName"] != "书房电脑" || info["workspaceScope"] != nil {
+			t.Fatalf("local phone got the wrong hint for the shared workbench: %+v", info)
+		}
+		var tasks []store.Task
+		must(t, json.Unmarshal(call(http.MethodGet, "/api/tasks", 200), &tasks))
+		if len(tasks) != 1 || tasks[0].ID != "studio-private" {
+			t.Fatal("a local phone should see only its own workbench")
+		}
+		var computers []work.NodeStatus
+		must(t, json.Unmarshal(call(http.MethodGet, "/api/nodes", 200), &computers))
+		if len(computers) != 0 {
+			t.Fatal("the phone should not inherit access to the other workbench's computers")
+		}
+		call(http.MethodGet, prefix+"/api/tasks", 404)
+		call(http.MethodPost, prefix+input, 404)
+		call(http.MethodGet, strings.TrimSuffix(input, "/input"), 404)
+	}
+}
+
+type mobileTurn struct{ path, key, body string }
+
+// Lose the first continuation's response after the actual workbench has
+// accepted it. The phone receives an error, but the other computer can
+// already continue the thread. A new operation ID here would run it twice.
+type mobileReconnect struct {
+	lost                          atomic.Pointer[mobileTurn]
+	interrupt, restarted, retried atomic.Bool
+}
+
+func (m *mobileReconnect) forward(t *testing.T, w http.ResponseWriter, r *http.Request,
+	phone func(bool, http.ResponseWriter, *http.Request), turns chan<- mobileTurn) {
+	t.Helper()
+	var body strings.Builder
+	defer r.Body.Close()
+	r.Body = io.NopCloser(io.TeeReader(r.Body, &body))
+	reply := httptest.NewRecorder()
+	phone(true, reply, r)
+	turn := mobileTurn{path: r.URL.Path, key: r.Header.Get("Idempotency-Key"), body: body.String()}
+	if reply.Code != http.StatusNoContent {
+		t.Errorf("phone continuation failed with HTTP %d", reply.Code)
+		w.WriteHeader(reply.Code)
+		return
+	}
+	if reply.Header().Get("Idempotent-Replayed") == "true" {
+		old := m.lost.Load()
+		if old == nil || old.key != turn.key || old.path != turn.path || !m.restarted.Load() || m.retried.Swap(true) {
+			t.Error("unexpected replay of a phone turn")
+		}
+		fmt.Println("Simulator restarted phone reused the missing receipt")
+		w.Header().Set("Idempotent-Replayed", "true")
+		w.WriteHeader(reply.Code)
+		return
+	}
+	if m.lost.CompareAndSwap(nil, &turn) {
+		workbench.WriteUnconfirmed(w, http.StatusBadGateway, "未收到工作台回执，请先核对原会话，避免重复提交。")
+	} else {
+		if !m.retried.Load() {
+			t.Error("phone sent a new turn before recovering the original receipt")
+		}
+		w.WriteHeader(reply.Code)
+	}
+	select {
+	case turns <- turn:
+	default:
+		t.Error("unexpected repeated phone input")
+	}
+}
+
+// The phone must discover the paired computer's third turn through its
+// ordinary task feed. Only the disposable T3 process supplies canned replies.
+func checkMobileHandoff(t *testing.T, desktop *api.Server, panel *mobilePanel, input mobileTurn, log string, first bool) string {
+	t.Helper()
+	if panel.node.Load() == nil || desktop == nil {
+		t.Fatal("the paired computer was not connected")
+	}
+	handler := desktop.Browser(panel)
+	var prefix string
+	call := func(path, body, key string, out any) bool {
+		t.Helper()
+		method, want := http.MethodGet, http.StatusOK
+		if body != "" {
+			method, want = http.MethodPost, http.StatusNoContent
+		}
+		req := httptest.NewRequest(method, "http://localhost:7788"+prefix+path, strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:10001"
+		req.Header.Set("Origin", "http://localhost:7788")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set("Referer", "http://localhost:7788"+prefix+"/")
+		req.Header.Set("Content-Type", "application/json")
+		if key != "" {
+			req.Header.Set("Idempotency-Key", key)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("desktop %s %s: %d, expected %d", method, path, w.Code, want)
+		}
+		if out != nil {
+			must(t, json.Unmarshal(w.Body.Bytes(), out))
+		}
+		return w.Header().Get("Idempotent-Replayed") == "true"
+	}
+	var destination workbench.Destination
+	call("/api/desktop-workspace", "", "", &destination)
+	if destination.State != workbench.Ready || destination.Name != "书房电脑" || destination.Href == "" || destination.TasksOnly {
+		t.Fatalf("desktop has not joined the selected workbench: %+v", destination)
+	}
+	entry := httptest.NewRequest("GET", "http://localhost:7788/", nil)
+	entry.RemoteAddr = "127.0.0.1:10001"
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, entry)
+	if w.Code != http.StatusTemporaryRedirect || w.Header().Get("Location") != destination.Href+"#/today" {
+		t.Fatal("the desktop did not open the shared workbench by default")
+	}
+	prefix = strings.TrimSuffix(destination.Href, "/")
+	checkLocalPhone(t, desktop, prefix, input.path)
+	var task store.Task
+	until(t, func() bool {
+		var rows []store.Task
+		call("/api/tasks", "", "", &rows)
+		remote := 0
+		for _, row := range rows {
+			if row.Node == "studio" {
+				remote++
+				task = row
+			}
+		}
+		if remote != 1 || "/api/tasks/"+task.ID+"/input" != input.path {
+			t.Fatalf("desktop found %d remote sessions or different task", remote)
+		}
+		return task.Status == store.TaskIdle
+	})
+	if task.SessionID != "original" || task.PendingApprovals != 0 || task.Workdir == "" || task.Runtime != "t3" || task.Workspace != "sample" {
+		t.Fatal("unexpected execution computer, project or thread")
+	}
+	// The home computer has a project with this same name. Verify the
+	// working directory on both machines through the desktop API.
+	var computers []work.NodeStatus
+	call("/api/nodes", "", "", &computers)
+	paths := map[string]string{}
+	for _, computer := range computers {
+		if computer.Info == nil || !computer.Online {
+			continue
+		}
+		for _, project := range computer.Info.Workspaces {
+			if project.Name == task.Workspace {
+				paths[computer.Name] = project.Path
+			}
+		}
+	}
+	if paths["simulator"] == "" || paths["simulator"] == task.Workdir || paths["studio"] != task.Workdir {
+		t.Fatal("the selected computer and project directory do not match")
+	}
+	var events []store.TaskEvent
+	call("/api/tasks/"+task.ID+"/events", "", "", &events)
+	var messages []string
+	for _, event := range events {
+		if event.Type == "user" {
+			var user struct{ Text string }
+			must(t, json.Unmarshal(event.Payload, &user))
+			messages = append(messages, user.Text)
+		}
+	}
+	want, reply := []string{"hello182", "again182"}, "continued"
+	if !first {
+		want, reply = append(want, "desktop186", "back186"), "phone-replied"
+	}
+	if !slices.Equal(messages, want) || task.Result != reply {
+		t.Fatalf("unexpected conversation: %q → %q", messages, task.Result)
+	}
+	turns, err := os.ReadFile(log)
+	must(t, err)
+	if string(turns) != "start "+task.Workdir+"\n"+strings.Repeat("send "+task.Workdir+"\n", len(want)-1) {
+		t.Fatal("wrong working directory or duplicate execution")
+	}
+	// Deliberately replay a mobile request on the computer as if the
+	// response was lost. The shared workbench must return its prior receipt.
+	if !call(input.path, input.body, input.key, nil) {
+		t.Fatal("paired computer did not see the phone's receipt")
+	}
+	if first {
+		fmt.Println("Simulator paired computer joined; its local phones stayed on their own workbench")
+		const desktopBody = `{"text":"desktop186"}`
+		if call(input.path, desktopBody, "desktop186", nil) || !call(input.path, desktopBody, "desktop186", nil) {
+			t.Fatal("desktop retry did not return the original receipt")
+		}
+	} else {
+		fmt.Println("Simulator mobile and desktop retries returned the original receipts")
+		fmt.Println("Simulator desktop and phone shared four turns")
+	}
+	return task.ID
+}
+
+// Both task records already exist and use the same project name. Only
+// previews and cancellations are exercised. Nothing can run from this list.
+func seedMobileApprovals(t *testing.T, db *store.Store, remote string) {
+	t.Helper()
+	for _, id := range []string{"simulator", remote} {
+		must(t, db.CreateApproval(t.Context(), store.Approval{
+			ID: "review-" + id, TaskID: id, Tool: "Bash", Input: "echo sample", Reason: "核对执行电脑",
+			ExpiresAt: time.Now().Add(10 * time.Minute),
+		}))
+	}
+}

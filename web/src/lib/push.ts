@@ -1,6 +1,7 @@
 import { pushApi } from "../api";
+import { desk } from "./desktop";
 
-export type PushState = "unsupported" | "needs-install" | "default" | "denied" | "on" | "off-server" | "app";
+export type PushState = "unsupported" | "needs-install" | "default" | "denied" | "on" | "off-server" | "app" | "shared";
 
 /** Native clients handle their own notification capabilities. */
 export const isIOSApp = () => /LifeAgentIOS\//.test(navigator.userAgent);
@@ -22,6 +23,7 @@ async function registration() {
 
 export async function pushState(): Promise<PushState> {
   if (isAndroidApp() || isIOSApp()) return "app";
+  if (desk.scope || desk.invalid) return "shared";
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
     return isIOS() && !standalone() ? "needs-install" : "unsupported";
   }
@@ -33,6 +35,7 @@ export async function pushState(): Promise<PushState> {
 
 /** Ask permission, subscribe this device, register it with the hub. */
 export async function enablePush(): Promise<PushState> {
+  if (desk.scope || desk.invalid) return "shared";
   const perm = await Notification.requestPermission();
   if (perm !== "granted") return perm === "denied" ? "denied" : "default";
   const { public_key } = await pushApi.vapid();
@@ -44,6 +47,7 @@ export async function enablePush(): Promise<PushState> {
 }
 
 export async function disablePush(): Promise<PushState> {
+  if (desk.scope || desk.invalid) return "shared";
   const sub = await (await registration()).pushManager.getSubscription();
   if (sub) {
     await pushApi.unsubscribe(sub.endpoint).catch(() => {});

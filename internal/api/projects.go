@@ -16,8 +16,8 @@ import (
 // This does not confer local picker, arbitrary path, or device management
 // privileges. A phone retains its own independently revocable grant.
 func canChooseProject(r *http.Request) bool {
-	if isPhone(r) {
-		return phoneManager(r)
+	if isPaired(r) {
+		return pairedManager(r)
 	}
 	user := UserFrom(r.Context())
 	return user != "" && (user != "local" || directLocalRequest(r))
@@ -28,7 +28,7 @@ func projectPost(next http.HandlerFunc) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-store")
 		origin := r.Header.Get("Origin")
 		same := (origin == "https://"+r.Host || origin == "http://"+r.Host) && r.Header.Get("Sec-Fetch-Site") == "same-origin"
-		if !canChooseProject(r) || r.Header.Get("X-Lifeagent-Admin") != "1" || !phoneManager(r) && !same {
+		if !canChooseProject(r) || r.Header.Get("X-Lifeagent-Admin") != "1" || !pairedManager(r) && !same {
 			writeErr(w, 403, "请从已登录的工作台操作。手机需已获得管理权限。")
 			return
 		}
@@ -37,6 +37,8 @@ func projectPost(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) browserNode(r *http.Request, status work.NodeStatus) work.NodeStatus {
+	label := s.computerView(r, status.Name)
+	status.DisplayName, status.WorkspaceHost, status.ThisComputer = label.DisplayName, label.WorkspaceHost, label.ThisComputer
 	status.Local = status.Local && canManageTools(r)
 	status.WorkspaceAccess = s.workspaceAccess(r, &status)
 	if !canChooseProject(r) && status.Online {

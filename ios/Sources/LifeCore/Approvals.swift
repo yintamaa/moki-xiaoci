@@ -9,10 +9,36 @@ public struct PendingApproval: Identifiable, Decodable, Sendable {
     public let reason: String
     public let status: String
     public let expires_at: String
+    public let node: String?
+    public let workspace: String?
+    public let display_name: String?
+    public let workspace_host: Bool?
 
     public var task: String {
         guard let title = task_title, !title.isEmpty else { return "任务 " + task_id }
         return title
+    }
+
+    // Render the same destination in both views. Only the original
+    // approval ID and explicit decision participate in the write.
+    public var execution: String {
+        func field(_ value: String?) -> String {
+            let text = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return text.range(of: #"[\p{C}\p{Zl}\p{Zp}\x{FFFD}]"#, options: .regularExpression) == nil ? text : ""
+        }
+        let computer = field(node), display = field(display_name), project = field(workspace)
+        var result: [String] = []
+        if !computer.isEmpty {
+            // this_computer is relative to a desktop viewer, never the phone.
+            let role = workspace_host == true ? "主电脑" : ""
+            let name = display.isEmpty ? computer : display
+            let title = name == "local" && !role.isEmpty ? role : name
+            let qualifier = !role.isEmpty && name != "local" ? "（" + role + "）" : ""
+            let identifier = name == computer ? "" : " · " + computer
+            result.append("执行电脑 · " + title + qualifier + identifier)
+        }
+        if !project.isEmpty { result.append("工作区 · " + project) }
+        return result.joined(separator: "\n")
     }
 
     public var expires: Date? {

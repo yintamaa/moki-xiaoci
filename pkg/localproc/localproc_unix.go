@@ -11,6 +11,21 @@ import (
 
 const exeSuffix = ""
 
+func isolateProbe(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil || cmd.Process.Pid <= 0 {
+			return os.ErrProcessDone
+		}
+		// The child starts a new group. Never signal the caller's group.
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+		return err
+	}
+}
+
 func trustedProgram(_ *os.File, st os.FileInfo) bool {
 	uid := st.Sys().(*syscall.Stat_t).Uid
 	return st.Mode().Perm()&0111 != 0 && st.Mode().Perm()&0022 == 0 && (uid == 0 || uid == uint32(os.Geteuid()))

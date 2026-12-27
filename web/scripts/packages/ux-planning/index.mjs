@@ -12,27 +12,66 @@ export function schedule(policy, { cycle, failures, pending, designs }) {
 }
 
 const fields = ["baseline", "candidate", "desktop", "mobile", "cost", "counterexample"];
-export function evidence(result, kind) {
-  const lines = result?.split(/\r?\n/).filter(s => s.startsWith("UX_DESIGN="));
-  if (lines?.length !== 1 || lines[0].length > 4000) return null;
-  let data;
-  try { data = JSON.parse(lines[0].slice("UX_DESIGN=".length)); }
+function designData(result) {
+  if (typeof result !== "string") return null;
+  const lines = result.split(/\r?\n/).filter(s => s.startsWith("UX_DESIGN="));
+  if (lines.length !== 1 || lines[0].length > 4000) return null;
+  try { return JSON.parse(lines[0].slice("UX_DESIGN=".length)); }
   catch { return null; }
-  return designRecord(data, kind);
 }
 
-export function designRecord(data, kind) {
+export function evidence(result, kind, checkpoints) {
+  return designRecord(designData(result), kind, checkpoints);
+}
+
+// Keep useful findings even if a run has no candidate or a missing step.
+export function scoreObservations(checkpoints, observations) {
+  if (!checkpoints) return;
+  const report = { passed: [], failed: [], unverified: [], missing: [], observations: {} };
+  for (const id of Object.keys(checkpoints)) {
+    const row = observations?.[id];
+    if (!["passed", "failed", "unverified"].includes(row?.state) ||
+        typeof row.detail !== "string" || !row.detail.trim()) {
+      report.missing.push(id);
+      continue;
+    }
+    report[row.state].push(id);
+    report.observations[id] = { state: row.state, detail: row.detail.trim() };
+  }
+  return report;
+}
+
+export function journeyReport(result, checkpoints) {
+  return scoreObservations(checkpoints, designData(result)?.observations);
+}
+
+export function designRecord(data, kind, checkpoints) {
   if (!["local", "structure"].includes(kind)) return null;
   const keys = kind === "structure" ? [...fields, "alternative", "replay"] : fields;
   if (!keys.every(key => typeof data?.[key] === "string" && data[key].trim())) return null;
   const record = Object.fromEntries(keys.map(key => [key, data[key].trim()]));
   if (new Set([record.baseline, record.candidate, record.alternative]).size !== 3) return null;
+  // The original journey defines the required observations. A proposal cannot
+  // omit a failed step or replace it with a different, easier one.
+  if (checkpoints) {
+    const report = scoreObservations(checkpoints, data.observations);
+    if (report.missing.length) return null;
+    record.observations = report.observations;
+  }
   return record;
 }
 
+export function holdReason(candidate) {
+  if (!candidate.kind && !candidate.checkpoints) return;
+  const record = designRecord(candidate.evidence, candidate.kind, candidate.checkpoints);
+  if (!record || !candidate.typed || !candidate.peerReplied) return "incomplete";
+  const states = Object.values(record.observations ?? {}).map(row => row.state);
+  if (states.includes("failed")) return "failed";
+  if (states.includes("unverified")) return "unverified";
+}
+
 export function requiresHold(candidate) {
-  return !!candidate.kind && (!candidate.typed || !candidate.peerReplied ||
-    !designRecord(candidate.evidence, candidate.kind));
+  return !!holdReason(candidate);
 }
 
 // Adapt a conflicted design once. Its replacement needs fresh evidence and
@@ -48,5 +87,6 @@ export function adaptConflict(plan) {
       source: { cycle: item.cycle, hash: item.hash, legacy: true }, patch: plan.patch };
   if (!item.kind) return plan;
   return { mode: "adapt", kind: item.kind, focus: "适配第 " + item.cycle + " 轮",
+    ...(item.checkpoints && { task: item.task, checkpoints: item.checkpoints }),
     source: { cycle: item.cycle, hash: item.hash }, patch: plan.patch };
 }

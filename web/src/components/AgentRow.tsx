@@ -39,19 +39,19 @@ function leadState(t: Task): { state: AgentState; label: string } | null {
   return { state: "done", label: TEAM_PHASE[ph].label };
 }
 
-export function taskItem(t: Task, agentTitles: Record<string, string> = {}): AgentItem {
+export function taskItem(t: Task, agentTitles: Record<string, string> = {}, computer = t.node): AgentItem {
   const lead = leadState(t);
   return {
     id: t.id, title: t.title, state: lead?.state ?? taskAgentState(t.status, t.pending_approvals),
     activity: lead ? lead.label : t.activity,
-    meta: [t.agent ? agentTitles[t.agent] ?? t.agent : "", t.node].filter(Boolean).join(" · "),
+    meta: [t.agent ? agentTitles[t.agent] ?? t.agent : "", computer].filter(Boolean).join(" · "),
     turnAt: t.turn_at, inTurn: inTurn(t.status), updatedAt: t.updated_at,
     fallback: lead?.label ?? (t.status === "failed" ? t.error || undefined : undefined),
   };
 }
 
 /** A session you run yourself: same row, its "where" and folder as meta. */
-export function outsideItem(o: OutsideSession): AgentItem {
+export function outsideItem(o: OutsideSession, computer = o.node): AgentItem {
   const live = o.state === "working" || o.state === "needs";
   return {
     id: outsideKey(o), title: o.title || dirName(o.cwd), state: o.state,
@@ -59,7 +59,7 @@ export function outsideItem(o: OutsideSession): AgentItem {
     activity: o.state === "needs" ? tr("等你在{0}里确认{1}", /^[\x00-\x7f]+$/.test(o.where) ? ` ${o.where} ` : o.where, o.activity ? `：${o.activity}` : "") : o.activity,
     fallback: o.state === "stopped" ? [RUNTIME_LABEL[o.runtime], dirName(o.cwd)].join(" · ")
       : o.last_text ? richPreview(o.last_text) ?? o.last_text : undefined,
-    meta: [...new Set([RUNTIME_LABEL[o.runtime] ?? o.runtime, o.where, dirName(o.cwd), o.node].filter(Boolean))].join(" · "),
+    meta: [...new Set([RUNTIME_LABEL[o.runtime] ?? o.runtime, o.where, dirName(o.cwd), computer].filter(Boolean))].join(" · "),
     turnAt: live ? o.turn_at : undefined, inTurn: live && !!o.turn_at, updatedAt: o.updated_at,
   };
 }

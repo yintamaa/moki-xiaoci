@@ -166,8 +166,12 @@ internal fun verifyWorkspace(h: Hub): Hub {
             c.readTimeout = 6000
             c.setRequestProperty("Authorization", "Bearer ${h.token}")
             c.setRequestProperty("User-Agent", HubClient.userAgent)
-            if (c.responseCode == 200 && JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-                .optString("user") == "android") return h.copy(routes = paths.routes)
+            if (c.responseCode == 200) {
+                val info = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+                if (info.optString("user") == "android") {
+                    return h.copy(routes = paths.routes).withVerifiedName(info.opt("workspace") as? String)
+                }
+            }
             if (c.responseCode != 401 && c.responseCode != 403) throw java.io.IOException("等待电脑恢复")
             throw PairError("授权已失效，请重新配对。")
         } finally { c.disconnect() }

@@ -16,6 +16,17 @@
 .assistant-models > button:not(.model-trigger), .assistant-models > small button { color: var(--accent); padding: 5px 8px; }
 .assistant-models > small { overflow-wrap: anywhere; font-size: 12px; }
 .assistant-models details { overflow-wrap: anywhere; }
+.assistant-receipt {
+  display:flex; align-items:center; flex:0 0 100%; flex-wrap:wrap;
+  gap:2px 8px; color:var(--text-2); overflow-wrap:anywhere;
+}
+.assistant-receipt button {
+  min-height:40px; padding:5px 8px; border:0; border-radius:8px; font:inherit;
+  color:var(--accent); background:var(--accent-soft); cursor:pointer;
+}
+@media (pointer:coarse), (max-width:760px) {
+  .assistant-receipt button { min-height:44px; }
+}
 .assistant-models details summary, .assistant-models a { cursor: pointer; line-height: 44px; color: var(--accent); }
 .assistant-models a { padding-inline: 8px; }
 .assistant-dispatch, .assistant-question {

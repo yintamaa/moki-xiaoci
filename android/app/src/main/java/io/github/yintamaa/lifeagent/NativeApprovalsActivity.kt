@@ -104,7 +104,7 @@ class NativeApprovalsActivity : Activity() {
             inbox = null
             val hub = prefs.hub
             if (!hub.configured) {
-                render(Screen(error = "请先在设置中连接 hub，再重新加载。"))
+                render(Screen(error = "请先连接工作台，再重新加载。"))
                 return
             }
             inbox = ApprovalInbox(HubApprovals(prefs, hub), worker, main).also {
@@ -141,6 +141,7 @@ class NativeApprovalsActivity : Activity() {
     private fun row(item: Item) = column().apply {
         addView(label(item.tool, 18f).apply { setTypeface(typeface, Typeface.BOLD) })
         addView(label(item.source, 15f))
+        if (item.execution.isNotEmpty()) addView(label(item.execution, 15f))
         if (item.input.isNotBlank()) addView(label(item.input, 16f).apply { typeface = Typeface.MONOSPACE })
         if (item.caution.isNotEmpty()) addView(label(item.caution, 15f))
         addView(label(item.contextText(time), 14f))

@@ -48,8 +48,10 @@ func (n *Node) probeRoutes(parent context.Context, p Peer) (Peer, []pairing.Chec
 	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
 	defer cancel()
 	type result struct {
-		err    error
-		routes *pairing.Routes
+		err       error
+		routes    *pairing.Routes
+		computer  string
+		joinError error
 	}
 	results := map[pairing.Path]result{}
 	var mu sync.Mutex
@@ -58,8 +60,18 @@ func (n *Node) probeRoutes(parent context.Context, p Peer) (Peer, []pairing.Chec
 		if ch != nil {
 			ch.Close()
 		}
+		var joinError error
+		if reply.Secondary {
+			joinError = errTargetSecondary
+		} else if reply.HostUnknown {
+			joinError = errHostUnknown
+		} else if !reply.WorkbenchCapable {
+			joinError = errNoDesktopSupport
+		} else if !reply.Workbench {
+			joinError = errNoDesktopAccess
+		}
 		mu.Lock()
-		results[kind] = result{err, reply.Routes}
+		results[kind] = result{err, reply.Routes, reply.Computer, joinError}
 		mu.Unlock()
 		return err
 	})
@@ -67,6 +79,7 @@ func (n *Node) probeRoutes(parent context.Context, p Peer) (Peer, []pairing.Chec
 	if best == "" {
 		for _, r := range results {
 			if errors.Is(r.err, pairing.ErrRevoked) {
+				n.desktopNames.Store(p.ID, desktopIdentity{revoked: true})
 				return p, checks, pairing.ErrRevoked
 			}
 		}
@@ -77,6 +90,8 @@ func (n *Node) probeRoutes(parent context.Context, p Peer) (Peer, []pairing.Chec
 		}
 		return p, checks, errors.New("没有可用的 Hub 地址，请重新配对")
 	}
+	n.rememberDesktopName(p.ID, results[best].computer)
+	p.joinError = results[best].joinError
 	if next := results[best].routes; next != nil && next.Valid() && *next != (pairing.Routes{}) {
 		p.Routes = *next
 	}

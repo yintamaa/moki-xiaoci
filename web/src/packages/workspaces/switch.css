@@ -37,9 +37,24 @@
 .ws-dialog .ws-row button { flex:none; padding-inline:5px; }
 .ws-dialog :is(button,a):hover { background:var(--hover); }
 .ws-dialog button.ws-add { width:100%; justify-content:flex-start; border-top:1px solid var(--border); margin-top:6px; border-radius:0; }
+.ws-dialog button.ws-add[aria-expanded=true] svg { transform:rotate(180deg); }
 .ws-dialog form { padding:0 8px; }
 .ws-dialog label { display:block; margin-bottom:10px; font-size:14px; }
 .ws-dialog input { display:block; width:100%; min-height:44px; margin-top:6px; padding:8px; color:inherit; background:transparent; border:1px solid var(--border); border-radius:8px; font-size:16px; }
 .ws-dialog p { font-size:13px; line-height:1.5; color:var(--text-2); }
 .ws-dialog p[role=alert] { color:var(--danger,#b53e28); }
 .ws-dialog button[type=submit] { color:var(--surface); background:var(--accent); padding:0 18px; }
+
+.ws-access {
+  flex:1; min-height:0; overflow:auto; display:flex;
+  padding:clamp(12px,4vw,40px); background:var(--canvas); color:var(--text);
+}
+.ws-access section {
+  margin:auto; width:min(100%,490px); padding:clamp(16px,4vw,28px); overflow-wrap:anywhere;
+  border:1px solid var(--border); border-radius:18px; background:var(--surface);
+}
+.ws-access header, .ws-access footer { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.ws-access header { justify-content:space-between; color:var(--accent); }
+.ws-access h1 { margin:14px 0 8px; font-size:clamp(20px,4vw,24px); }
+.ws-access p { margin:0 0 20px; color:var(--text-2); font-size:15px; line-height:1.6; }
+.ws-access .btn { min-height:44px; max-width:100%; white-space:normal; }

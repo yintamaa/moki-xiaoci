@@ -16,7 +16,7 @@ import (
 // The native picker and unrestricted local path entry are never forwarded.
 // Other clients use the scoped project browser.
 func (s *Server) workspaceAccess(r *http.Request, status *work.NodeStatus) string {
-	if !status.Local || !status.Online || status.Info == nil || isPhone(r) ||
+	if !status.Local || !status.Online || status.Info == nil || isPaired(r) ||
 		UserFrom(r.Context()) != "local" || !directLocalRequest(r) {
 		return ""
 	}
@@ -41,7 +41,7 @@ func (s *Server) changeWorkspace(w http.ResponseWriter, r *http.Request) {
 	if !s.workOK(w) {
 		return
 	}
-	if isPhone(r) || !canManageTools(r) || r.Header.Get("Origin") == "" || r.Header.Get("Sec-Fetch-Site") != "same-origin" {
+	if isPaired(r) || !canManageTools(r) || r.Header.Get("Origin") == "" || r.Header.Get("Sec-Fetch-Site") != "same-origin" {
 		writeErr(w, 403, "请在运行工作台的电脑上添加工作区")
 		return
 	}

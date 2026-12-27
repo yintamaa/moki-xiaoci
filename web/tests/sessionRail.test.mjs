@@ -110,6 +110,56 @@ test("project shortcuts stay put on refresh, and a menu choice survives returnin
   } finally { await server.close(); }
 });
 
+test("reusing a workspace name cannot move earlier sessions or child rows to another project", async () => {
+  const server = await createServer({ configFile: false, esbuild: { jsx: "automatic" },
+    server: { middlewareMode: true, hmr: false, watch: null, ws: false }, optimizeDeps: { noDiscovery: true } });
+  try {
+    const { useSessions } = await server.ssrLoadModule("/src/components/useSessions.ts");
+    const { ProjectTabs, selectedProject } = await server.ssrLoadModule("/src/packages/project-tabs/index.tsx");
+    const { filterChoices } = await server.ssrLoadModule("/src/packages/model-picker/ChoiceMenu.tsx");
+    const { filterSessions, sessionProjects } = await server.ssrLoadModule("/src/lib/sessionList.ts");
+    const old = { path: "/projects/real-folder", worktree: true };
+    const moved = { path: "/projects/different-directory", worktree: false };
+    const task = (id, workspace_target, node = "laptop") => ({
+      id, node, title: id, runtime: "codex", session_id: id, status: "idle", updated_at: new Date().toISOString(),
+      workspace: "registered-name", workdir: "/trees/" + id, workspace_target,
+    });
+    const first = { ...task("one", old), children: [task("child", old)] };
+    const rows = [first, task("two", moved), task("other", old, "studio")];
+    const machine = (name, ws) => ({ name, display_name: name === "laptop" ? "笔记本" : "书房", online: !!ws,
+      info: ws && { workspaces: [{ name: "registered-name", ...ws }] } });
+    const inspect = (ws, tasks = rows) => {
+      let state, menu;
+      function Rail() {
+        state = useSessions(tasks, [], {}, [machine("laptop", ws), machine("studio", old)], { value: {} });
+        return createElement(ProjectTabs, { ...state.projects, tabs: [], Menu: props => { menu = props.choices; return null; } });
+      }
+      renderToStaticMarkup(createElement(Rail));
+      return { ...sessionProjects(state.allEntries), menu, entries: state.allEntries };
+    };
+    const original = JSON.stringify(["laptop", old.path]);
+    const replacement = JSON.stringify(["laptop", moved.path]);
+    const ids = (result, key) => result.groups.get(key).items.map(item => item.id).sort();
+    for (const ws of [moved, { ...old, name: "renamed" }, undefined]) {
+      const result = inspect(ws);
+      assert.deepEqual(ids(result, original), ["child", "one"]);
+      assert.deepEqual(ids(result, replacement), ["two"]);
+      assert.equal(result.groups.size, 3);
+      assert.deepEqual(filterChoices(result.menu, "registered-name 笔记本 real-folder").map(item => item.value), [original]);
+      assert.deepEqual(filterSessions(result.entries, "最近", "registered-name 笔记本 different-directory").map(item => item.id), ["two"]);
+      assert.ok(result.choices.some(choice => choice.name === "real-folder · 笔记本"));
+    }
+    const mapped = inspect({ ...old, project_root: "/canonical/repo" }, [first]).choices;
+    const offline = inspect(undefined, [first]).choices;
+    assert.equal(selectedProject(offline, mapped[0]).key, original);
+    assert.equal(selectedProject(mapped, offline[0]).key, mapped[0].key);
+    const legacy = task("legacy", undefined);
+    assert.deepEqual(ids(inspect(moved, [legacy]), replacement), ["legacy"]);
+    const unbound = inspect(undefined, [legacy]).choices[0];
+    assert.equal(selectedProject(inspect(moved).choices, unbound).key, replacement);
+  } finally { await server.close(); }
+});
+
 test("workspace, child tasks and outside windows share one project without losing their own locations", async () => {
   const server = await createServer({ configFile: false, esbuild: { jsx: "automatic" },
     server: { middlewareMode: true, hmr: false, watch: null, ws: false }, optimizeDeps: { noDiscovery: true } });

@@ -6,6 +6,7 @@ public struct DeviceInfo: Decodable, Sendable {
     public let manage: Bool?
     public let stream: Bool?
     public let ingest: Bool?
+    public let workspace: String?
 }
 
 public extension HubClient {
@@ -109,9 +110,10 @@ public actor Enrollment {
         let hub = Hub(origin: invite.origin, pin: pin, name: name, token: secret, routes: invite.routes)
         let verified = try HubClient(hub)
         defer { verified.close() }
-        _ = try await verified.verify()
+        let info = try await verified.verify()
         guard !cancelled else { throw PhoneError.cancelled }
-        return await verified.currentHub ?? hub
+        let next = await verified.currentHub ?? hub
+        return next.withVerifiedName(info.workspace)
     }
 
     public func cancel() async {

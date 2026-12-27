@@ -96,7 +96,7 @@ test("发送未确认时复用操作号，明确拒绝或更改目标后换号�
 
 test("模型目录控制等级，切换后不会把原模型的档位当作受支持", async t => {
   const v = await server(t);
-  const { effortOptions, effortName, EffortPicker } = await v.ssrLoadModule("/src/packages/model-picker/index.tsx");
+  const { effortOptions, effortName, EffortPicker, catalogForRuntime } = await v.ssrLoadModule("/src/packages/model-picker/index.tsx");
   const catalog = {runtime:"codex", default:"one", can_effort:true, effort:"high",
     models:[{id:"one",efforts:["low","high","ultra","persistent","high"]},{id:"two",efforts:["low"]}]};
   assert.deepEqual(effortOptions(catalog).levels,["low","high","ultra","persistent"]);
@@ -115,10 +115,15 @@ test("模型目录控制等级，切换后不会把原模型的档位当作受�
   assert.doesNotMatch(pick("low"), /<select|low/);
   assert.match(html,/请重选/);
   assert.doesNotMatch(html,/persistent/);
+  assert.equal(catalogForRuntime("codex", catalog), catalog);
+  assert.equal(catalogForRuntime("claude-code", catalog), undefined);
   for (const runtime of ["t3","traecli"]) {
-    const text = renderToStaticMarkup(createElement(EffortPicker,{catalog:{runtime},value:"",onChange(){}}));
+    assert.equal(catalogForRuntime(runtime, catalog), undefined);
+    const legacy = catalogForRuntime(runtime, {...catalog, runtime:undefined, workspace_effort:"high"});
+    assert.deepEqual(effortOptions(legacy).levels, []);
+    const text = renderToStaticMarkup(createElement(EffortPicker,{catalog:legacy,value:"high",onChange(){}}));
     assert.match(text,/原工具管理/);
-    assert.doesNotMatch(text,/<select|aria-haspopup/);
+    assert.doesNotMatch(text,/<select|aria-haspopup|工作台默认|思考 ·/);
   }
 });
 

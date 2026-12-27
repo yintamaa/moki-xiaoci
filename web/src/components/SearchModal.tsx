@@ -1,6 +1,7 @@
 import { tr } from "@life-agent/language/locale";
 import { PenLine, Plus, Search, X } from "lucide-react";
 import { useNewDrafts } from "../lib/useTaskDraft";
+import { desk } from "../lib/desktop";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { QueryFeedback, useQueryRecovery } from "../packages/controls";
 import { api } from "../api";
@@ -69,7 +70,7 @@ export function SearchModal({ inline, position, remember, onNew, mode, setMode, 
     }}
     onCancel={onClose} onMouseDown={e => { if (!inline && e.target === e.currentTarget) onClose(); }}>
     {(!inline || !browsing) && header()}
-    {mode === "消息" ? <MessageSearch onPick={onPick}/> : mode === "动态" ? <ActivityInbox {...activity}/> :
+    {mode === "消息" ? <MessageSearch onPick={onPick}/> : mode === "动态" ? <ActivityInbox {...activity} storageKey={desk.storageKey("life.activity.seen.v1")}/> :
       <SessionPicker mobile={inline ? { header, messages: () => setMode("消息") } : undefined}
         position={position} remember={remember} browseByTouch={browseByTouch} initial={mode} sessions={sessions} selected={selected} open={onOpen} openMatch={openMatch}/>}
   </dialog>;

@@ -302,13 +302,16 @@ func TestWorkspaceEffortUpgradePreservesSession(t *testing.T) {
 	if _, err := old.db.Exec("ALTER TABLE tasks DROP COLUMN workspace_effort"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := old.db.Exec("ALTER TABLE tasks DROP COLUMN workspace_target"); err != nil {
+		t.Fatal(err)
+	}
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
 	upgraded := open()
 	defer upgraded.Close()
 	task, err := upgraded.GetTask(ctx, "legacy")
-	if err != nil || task.Effort != "low" || task.WorkspaceEffort != "" {
+	if err != nil || task.Effort != "low" || task.WorkspaceEffort != "" || task.WorkspaceTarget != nil {
 		t.Fatalf("upgrade changed existing preferences: %v %+v", err, task)
 	}
 }

@@ -84,6 +84,38 @@ class ApprovalInboxTest {
         assertNotNull(inbox.review(screen.items.single(), false))
     }
 
+    @Test fun sameProjectOnDifferentComputersKeepsItsLabelInBothDecisions() {
+        load(row("home").put("node", "studio").put("workspace", "sample")
+                .put("display_name", "书房").put("workspace_host", true).put("this_computer", true),
+            row("other").put("node", "laptop").put("workspace", "sample")
+                .put("display_name", "书房").put("this_computer", true),
+            row("legacy"))
+        val (home, other, legacy) = screen.items
+        assertEquals("执行电脑 · 书房（主电脑） · studio\n工作区 · sample", home.execution)
+        assertEquals("执行电脑 · 书房 · laptop\n工作区 · sample", other.execution)
+        assertEquals("", legacy.execution)
+        for (item in listOf(home, other)) {
+            for (allow in listOf(false, true)) {
+                val review = inbox.review(item, allow)!!
+                assertTrue(review.message(DateTimeFormatter.ISO_INSTANT).contains(item.execution))
+                assertEquals(!allow, review.canConfirm(false))
+                inbox.cancel(review)
+            }
+        }
+        assertTrue(fake.posts.isEmpty())
+    }
+
+    @Test fun approvalDisplayCannotAddUnrelatedLinesOrHideItsSource() {
+        load(row().put("node", "studio").put("display_name", "工作区\n错误")
+            .put("workspace", "a".repeat(80)).put("this_computer", "true"),
+            row("b").put("node", "laptop").put("display_name", "书房\u202e")
+                .put("workspace", "same\u2028name"),
+            row("c").put("node", "local").put("workspace_host", true))
+        assertEquals("执行电脑 · studio\n工作区 · " + "a".repeat(80), screen.items[0].execution)
+        assertEquals("执行电脑 · laptop", screen.items[1].execution)
+        assertEquals("执行电脑 · 主电脑", screen.items[2].execution)
+    }
+
     @Test fun malformedListsAreNotEmptySuccessAndDoNotExposeRawResponses() {
         for (body in listOf("proxy login", "{}", "[{}]", "[${row().put("input", 42)}]",
             "[${row().put("id", "..")}]", "[${row().put("expires_at", "bad")}]", "[${row()},${row()}]")) {
@@ -193,8 +225,8 @@ class ApprovalInboxTest {
 
     @Test fun conflictShowsEffectiveDecisionAndExpiredOrMissingIsNotSuccess() {
         for ((code, status, result) in listOf(
-            Triple(409, "denied", "Hub 记录为已拒绝"),
-            Triple(409, "allowed", "Hub 记录为已批准"),
+            Triple(409, "denied", "工作台记录为已拒绝"),
+            Triple(409, "allowed", "工作台记录为已批准"),
             Triple(409, "expired", "过期"),
             Triple(404, "", "找不到"))) {
             val id = "$code-$status"
@@ -245,12 +277,12 @@ class ApprovalInboxTest {
         inbox.confirm(inbox.review(screen.items.single(), true)!!, commandChecked = true)
         fake.current = false
         runNext()
-        assertTrue(fake.posts.isEmpty() && screen.error.contains("hub"))
+        assertTrue(fake.posts.isEmpty() && screen.error.contains("原工作台"))
         fake.current = true
         fake.read = { fake.current = false; Reply(200, "[${row()}]") }
         inbox.refresh()
         runNext()
-        assertTrue(screen.items.isEmpty() && screen.error.contains("hub"))
+        assertTrue(screen.items.isEmpty() && screen.error.contains("原工作台"))
     }
 
     @Test fun staleReadCannotReopenFinalDecision() {

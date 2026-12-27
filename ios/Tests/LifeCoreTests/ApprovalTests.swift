@@ -30,7 +30,8 @@ final class ApprovalTests: XCTestCase {
     func testMissingAndTruncatedInputCannotBeApproved() {
         func item(_ tool: String, _ input: String) -> PendingApproval {
             PendingApproval(id: "request", task_id: "task", task_title: nil, tool: tool, input: input,
-                            reason: "", status: "pending", expires_at: "2030-01-01T00:00:00.123Z")
+                            reason: "", status: "pending", expires_at: "2030-01-01T00:00:00.123Z",
+                            node: nil, workspace: nil, display_name: nil, workspace_host: nil)
         }
         XCTAssertFalse(item("Bash", "git").reviewable)
         XCTAssertFalse(item("Bash", "git diff …").reviewable)
@@ -39,5 +40,30 @@ final class ApprovalTests: XCTestCase {
         XCTAssertTrue(item("Bash", "git diff").reviewable)
         XCTAssertTrue(item("Grep", #"{"pattern":"value"}"#).reviewable)
         XCTAssertNotNil(item("Grep", "").expires)
+    }
+
+    func testSameProjectOnDifferentComputersAndLegacyApproval() throws {
+        func read(_ fields: [String: Any]) throws -> PendingApproval {
+            let request: [String: Any] = ["id": "approval", "task_id": "task", "tool": "Bash",
+                "input": "git diff", "reason": "", "status": "pending", "expires_at": "2030-01-01T00:00:00Z"]
+            let data = try JSONSerialization.data(withJSONObject: request.merging(fields) { _, value in value })
+            return try JSONDecoder().decode(PendingApproval.self, from: data)
+        }
+        let home = try read(["node": "studio", "display_name": "书房", "workspace": "sample",
+                            "this_computer": true, "workspace_host": true])
+        let other = try read(["node": "laptop", "display_name": "书房", "workspace": "sample",
+                              "this_computer": true])
+        XCTAssertEqual(home.execution, "执行电脑 · 书房（主电脑） · studio\n工作区 · sample")
+        XCTAssertEqual(other.execution, "执行电脑 · 书房 · laptop\n工作区 · sample")
+        let legacy = try read([:])
+        XCTAssertEqual(legacy.execution, "")
+        XCTAssertTrue(legacy.reviewable)
+        let project = String(repeating: "a", count: 80)
+        let invalid = try read(["node": "studio", "display_name": "工作区\n错误", "workspace": project])
+        XCTAssertEqual(invalid.execution, "执行电脑 · studio\n工作区 · " + project)
+        let hidden = try read(["node": "laptop", "display_name": "书房\u{202e}", "workspace": "same\u{2028}name"])
+        XCTAssertEqual(hidden.execution, "执行电脑 · laptop")
+        let local = try read(["node": "local", "workspace_host": true])
+        XCTAssertEqual(local.execution, "执行电脑 · 主电脑")
     }
 }

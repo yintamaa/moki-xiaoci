@@ -15,6 +15,27 @@ type localQuota struct {
 	good, last agent.QuotaReading
 }
 
+// Background quota RPCs participate in the same admission gate as work.
+// Join can briefly wait for the whole batch, never cancel a pending action.
+func (c *Client) startQuotaRequest() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.quotaRequests == 0 {
+		c.quotaIdle = make(chan struct{})
+	}
+	c.quotaRequests++
+}
+
+func (c *Client) finishQuotaRequest() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.quotaRequests--
+	if c.quotaRequests == 0 {
+		close(c.quotaIdle)
+		c.quotaIdle = nil
+	}
+}
+
 func (c *Client) clearLocalQuota(name string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

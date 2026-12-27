@@ -4,8 +4,11 @@ export type Folder = { name: string; path: string; container?: boolean };
 export type FolderPage = Folder & { parent: string; folders: Folder[]; next?: string };
 export type ProjectChange = { action: "create" | "bind"; name: string; path: string; worktree: boolean };
 export type Access = "path" | "picker" | "restart";
-export type Computer = {
-  name: string; online: boolean; workspace_access?: Access; project_access?: ProjectAccess;
+export type ComputerIdentity = {
+  name: string; display_name?: string; this_computer?: boolean; workspace_host?: boolean;
+};
+export type Computer = ComputerIdentity & {
+  online: boolean; workspace_access?: Access; project_access?: ProjectAccess;
   workspace_restart?: boolean; pending_workspaces?: readonly Project[];
   info?: { workspaces?: readonly Project[] | null };
 };

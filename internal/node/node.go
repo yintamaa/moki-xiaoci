@@ -153,6 +153,7 @@ type WorkspaceInfo struct {
 // TurnReq asks the node to run one turn of a task.
 type TurnReq struct {
 	WorkspaceTarget *workspace.Location `json:"workspace_target,omitempty"`
+	ResumeDir       string              `json:"resume_dir,omitempty"` // precondition only, never a directory to run in
 
 	Interactive bool         `json:"-"`
 	Chat        *agent.Chat  `json:"chat,omitempty"`
@@ -462,7 +463,7 @@ func (n *Node) prepareWorkdir(ctx context.Context, ws Workspace, taskID string) 
 	if !ws.Worktree {
 		return ws.Path, nil
 	}
-	dir, err := filepath.Abs(filepath.Join(n.cfg.DataDir, "worktrees", safeName(ws.Name), taskID))
+	dir, err := n.taskDir(ws, taskID)
 	if err != nil {
 		return "", err
 	}
@@ -515,7 +516,21 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 	if !ok {
 		return fmt.Errorf("节点 %s 没有工作区 %s", n.cfg.Name, req.Workspace)
 	}
-	if !req.WorkspaceTarget.Matches(ws.Path, ws.Worktree) {
+	var workdir string
+	if req.ResumeDir != "" {
+		if req.DeliveryDir != "" {
+			return workspace.ErrMoved
+		}
+		if err := req.WorkspaceTarget.CheckResume(ws.Path, ws.Worktree, req.ResumeDir); err != nil {
+			return err
+		}
+		// Never create a replacement checkout for a resumed task.
+		var err error
+		workdir, err = n.resumeDir(req.TaskID, ws, req.ResumeDir)
+		if err != nil {
+			return err
+		}
+	} else if !req.WorkspaceTarget.Matches(ws.Path, ws.Worktree) {
 		return errors.New("工作区位置或执行方式已变化，请重新选择工作区")
 	}
 	if err := ws.checkAdded(ctx); err != nil {
@@ -583,9 +598,8 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 	// An isolated chat has no environment or tools. Avoid creating a Git
 	// branch for a greeting. Only the real Codex adapter supports lazy checkout.
 	_, nativeCodex := rt.(*agent.Codex)
-	lazy := nativeCodex && ws.Worktree && req.Main && !req.ReadOnly && req.Chat != nil && req.SessionID == "" && req.ForkFrom == ""
-	var workdir string
-	if !lazy {
+	lazy := workdir == "" && nativeCodex && ws.Worktree && req.Main && !req.ReadOnly && req.Chat != nil && req.SessionID == "" && req.ForkFrom == ""
+	if workdir == "" && !lazy {
 		dir, err := n.prepareWorkdir(ctx, ws, req.TaskID)
 		if err != nil {
 			release()

@@ -50,6 +50,7 @@ func setup(t *testing.T) (*Server, *store.Store, *fakeConn) {
 	t.Cleanup(func() { st.Close() })
 	fc := &fakeConn{}
 	srv := NewServer(st, map[string]connector.Connector{"x": fc}, map[string]*connector.Status{}, nil)
+	t.Cleanup(srv.Close)
 	st.OnChange = srv.Notify
 	ctx := context.Background()
 	_ = st.UpsertConversation(ctx, connector.Conversation{ID: "x:c", Source: "x", Platform: "feishu", NativeID: "c", Kind: "p2p", Title: "C"})
@@ -135,6 +136,36 @@ func TestSSELeavesRoomForPageRequests(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
 		t.Fatal(resp.Status)
+	}
+}
+
+func TestSSECloseReleasesSubscribers(t *testing.T) {
+	srv, _, _ := setup(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	client := &http.Client{Timeout: 4 * time.Second}
+	var streams []io.ReadCloser
+	for range 2 {
+		resp, err := client.Get(ts.URL + "/api/events")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		streams = append(streams, resp.Body)
+	}
+	srv.Notify("pending")
+	srv.Close()
+	srv.Close()
+	for _, body := range streams {
+		b, err := io.ReadAll(body)
+		if err != nil || !strings.Contains(string(b), "retry:") {
+			t.Fatalf("stream still open or not established: %s %v", b, err)
+		}
+	}
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if len(srv.subs) != 0 {
+		t.Fatalf("retained %d clients", len(srv.subs))
 	}
 }
 

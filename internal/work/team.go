@@ -521,6 +521,9 @@ func (m *Manager) leadTurn(ctx context.Context, lead store.Task, prompt, evType 
 	if err != nil {
 		return err
 	}
+	if err := checkContinuation(lead, l.Info(ctx)); err != nil {
+		return err
+	}
 	if evType != "" {
 		_, _ = m.store.AppendTaskEvent(ctx, lead.ID, evType, payload, time.Now())
 	}

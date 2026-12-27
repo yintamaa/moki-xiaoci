@@ -14,6 +14,7 @@ export type RuntimePickerProps = {
     title: string; busy: boolean; className: string; onDismiss: () => void; children: ReactNode;
   }>;
   target: ToolTarget;
+  computerName?: string;
   allowed?: string[];
   value?: string;
   label?: string;
@@ -27,7 +28,7 @@ export type RuntimePickerProps = {
 };
 
 export function RuntimePicker({ Menu, Dialog, target, allowed, value, label = tr("运行工具"), title, disabled, manage, onSelect,
-  change, nameOf, guidance }: RuntimePickerProps) {
+  change, nameOf, guidance, computerName }: RuntimePickerProps) {
   const [opened, open] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -88,13 +89,13 @@ export function RuntimePicker({ Menu, Dialog, target, allowed, value, label = tr
     </Dialog>}
     {opened === "@manage" && <Dialog className="runtime-access" title={manageLabel} busy={false} onDismiss={() => open("")}>
       <h3>{manageLabel}</h3>
-      <p>{node} / {workspace || tr("尚未添加项目")}</p>
+      <p>{computerName || node} / {workspace || tr("尚未添加项目")}</p>
       {list}
       <footer><button type="button" className="btn btn-quiet" onClick={() => open("")}>{tr("关闭")}</button></footer>
     </Dialog>}
     {row && <Dialog className="runtime-access" title={nameOf(row.name)} busy={pending} onDismiss={() => open("")}>
       <h3>{nameOf(row.name)} · {tr(row.detail)}</h3>
-      <p>{node} / {workspace || tr("尚未添加项目")}{row.version && " · " + row.version}</p>
+      <p>{computerName || node} / {workspace || tr("尚未添加项目")}{row.version && " · " + row.version}</p>
       {row.error && <p role="alert">{row.error}</p>}
       {row.available && row.name === "t3" && <p>{tr("已检查命令版本和会话参数。请确认 T3 服务已启动且模型可用。")}</p>}
       {row.state === "disabled" ? <p>{tr("电脑配置已明确关闭此工具。请在执行电脑检查配置，修改后重启工作台。")}</p> :

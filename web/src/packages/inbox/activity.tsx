@@ -27,8 +27,7 @@ export function orderedActivity(items: readonly Activity[]) {
 // Store only opaque row markers for this origin. Never store titles, replies or
 // external read receipts. Marking an item seen never dismisses an approval.
 const marker = (row: Activity) => JSON.stringify([row.id, row.kind, row.time]);
-const key = "life.activity.seen.v1";
-function loadSeen(): Set<string> {
+function loadSeen(key: string): Set<string> {
   try {
     const entries = JSON.parse(localStorage.getItem(key) || "[]");
     if (Array.isArray(entries)) return new Set(entries.filter(v => typeof v === "string").slice(-600));
@@ -44,6 +43,7 @@ export function filterActivity(items: readonly Activity[], filter: Filter, searc
 }
 
 export interface ActivityProps {
+  storageKey?: string;
   items: Activity[];
   state: "ok" | "loading" | "off" | "error";
   onOpen: (id: string) => void;
@@ -65,10 +65,10 @@ export function ActivityContent({ status, title, trailing, summary, source, time
   </>;
 }
 
-export function ActivityInbox({ items, state, onOpen, onRefresh, onCreate }: ActivityProps) {
+export function ActivityInbox({ items, state, onOpen, onRefresh, onCreate, storageKey = "life.activity.seen.v1" }: ActivityProps) {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, search] = useState("");
-  const [seen, setSeen] = useState(loadSeen);
+  const [seen, setSeen] = useState(() => loadSeen(storageKey));
   const [limit, setLimit] = useState(40);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(false);
@@ -79,7 +79,7 @@ export function ActivityInbox({ items, state, onOpen, onRefresh, onCreate }: Act
   function mark(rows: Activity[]) {
     const next = new Set([...Array.from(seen), ...rows.map(marker)].slice(-600));
     setSeen(next);
-    try { localStorage.setItem(key, JSON.stringify([...next])); } catch { /* retain in memory */ }
+    try { localStorage.setItem(storageKey, JSON.stringify([...next])); } catch { /* retain in memory */ }
   }
   async function refresh() {
     if (busy) return;

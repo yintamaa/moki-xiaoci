@@ -115,6 +115,8 @@ def check(tmp, env):
         stage("start", lambda: run(*PYTHON, "scripts/test-local-bundle.py", ARCHIVE))
         stage("update", lambda: run(*PYTHON, "scripts/test-node-update.py",
                                     tmp / "moki-windows-x64/bin/lifeagent.exe"))
+        stage("shared-workbench", lambda: run(*PYTHON, "scripts/test-shared-workbench.py",
+                                              tmp / "moki-windows-x64/bin/lifeagent.exe"))
     stage("CLI", cli)
     if failures:
         sys.exit("Failed checks: " + ", ".join(failures))

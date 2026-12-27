@@ -270,7 +270,14 @@ details > div { padding:8px 0 20px 31px; }
   :host h1 { font-size:20px; }
 }
 #node { padding:0 20px; }
-#sourceHint { font-size:14px; color:var(--sub); margin:6px 0 14px; }
+#sourceHint,#workspaceHint,#oldComputer { font-size:14px; color:var(--sub); margin:6px 0 14px; }
+#oldComputer { color:var(--error); }
+.desktop-grant,#personalDesktop { padding:10px 14px; margin:8px 0 16px; border-radius:12px; background:var(--hover); }
+.desktop-grant label.grant,#personalDesktop label.grant { margin:0; }
+#requests .desktop-grant small,#personalRights { display:block; margin:0 0 4px; line-height:1.55; }
+.source-detail .actions { margin:6px 0; }
+.source-detail .actions button { min-height:44px; }
+.peer>div { min-width:0; overflow-wrap:anywhere; }
 #addSource > div { padding:0; }
 #addSource #nodeOptions { border:0; border-top:1px solid var(--line); border-radius:0; }
 #sourceInfo { padding-bottom:0; }
@@ -281,7 +288,7 @@ details > div { padding:8px 0 20px 31px; }
 .source-detail .meta { padding:0 0 8px; overflow-wrap:anywhere; }
 @media (max-width:580px) {
   #node { padding:0 14px; }
-  #peers:has(#sourceHint:not([hidden])) .peer { flex:1 1 120px; }
-  #peers:has(#sourceHint:not([hidden])) .actions { flex:0 0 auto; }
+  #peers:has(:is(#sourceHint,#workspaceHint):not([hidden])) .peer { flex:1 1 120px; }
+  #peers:has(:is(#sourceHint,#workspaceHint):not([hidden])) .line > .actions { flex:0 1 auto; }
   .source-detail summary { min-height:44px; }
 }

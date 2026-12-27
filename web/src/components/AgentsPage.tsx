@@ -1,3 +1,4 @@
+import { useComputerName } from "../packages/workspace-picker/computer";
 import { tr } from "@life-agent/language/locale";
 import { messageText } from "../packages/message-display";
 import { pairedPhone } from "../packages/phone";
@@ -15,6 +16,7 @@ import { RuleInfo } from "./MessageRules";
 import { RUNTIME_LABEL, STATUS, TEAM_PHASE, isLive } from "../lib/task";
 import { UsagePanel } from "../packages/usage";
 import { relTime } from "../lib/time";
+import { desk } from "../lib/desktop";
 import type { AgentPreset, Conversation, MessageRule, Task, Template, TemplateKind, WorkflowRun } from "../types";
 import { TemplateEditor, templateLabel } from "./TemplateEditor";
 
@@ -25,7 +27,10 @@ const tabs = [
   { key: "runs", icon: History, label: "运行记录", hint: "查看工作流的每一步，确认下一步或重试失败的步骤。" },
   { key: "usage", icon: ChartColumn, label: "用量统计", hint: "" },
 ] as const;
-const packStorage = () => window.localStorage;
+const packStorage = () => ({
+  getItem: (key: string) => window.localStorage.getItem(desk.storageKey(key)),
+  setItem: (key: string, value: string) => window.localStorage.setItem(desk.storageKey(key), value),
+});
 type Tab = typeof tabs[number]["key"];
 const runStatus = {
   running: ["运行中", "run"], waiting: ["待确认", "warn"], failed: ["失败", "err"],
@@ -45,6 +50,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
 }) {
   const tab = tabs.find((t) => t.key === (runID ? "runs" : section)) ?? tabs[0];
   const showingUsage = tab.key === "usage";
+  const computerName = useComputerName();
   const [data, setData] = useState<{ templates: Template[]; presets: AgentPreset[]; runs: WorkflowRun[]; rules: MessageRule[] }>();
   const [edit, setEdit] = useState<{ kind: TemplateKind; initial?: Template }>();
   const [pendingOnly, setPendingOnly] = useState(false);
@@ -156,7 +162,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
               </div>
             </div>
             {t.kind === "resident" && <>
-              <p>{display(t.agent)}{agent && ` · ${agent.node} / ${agent.workspace} · ${agent.runtime}`}</p>
+              <p>{display(t.agent)}{agent && ` · ${computerName(agent.node)} / ${agent.workspace} · ${agent.runtime}`}</p>
               {t.single_conversation && <p>{tr("来源限制 ·")} {t.usage?.closed || !t.bound_conversation_id ? tr("等待绑定首个聊天会话") : tr("已绑定「{0}」", t.usage?.bound_title || tr("原会话"))}</p>}
               {t.notes && <details className="resident-notes"><summary>{tr("长期说明")}{t.assistant_role && " " + tr("· 团队分工 / {0}", t.assistant_role === "reviewer" ? tr("只读复核") : tr("执行"))}</summary><p>{t.notes}</p></details>}
               {(t.usage || !!t.cost_limit_usd) && <p>

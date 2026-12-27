@@ -22,6 +22,7 @@ struct ApprovalsView: View {
                 ForEach(items) { item in
                     Section(item.task) {
                         Text(item.tool).font(.headline)
+                        if !item.execution.isEmpty { Text(item.execution).font(.subheadline) }
                         if !item.reason.isEmpty { Text(item.reason) }
                         Text(item.input).textSelection(.enabled).font(.system(.body, design: .monospaced))
                         if let expires = item.expires { Text("到期时间 \(expires.formatted())").font(.caption) }
@@ -46,6 +47,7 @@ struct ApprovalsView: View {
                 NavigationStack {
                     Form {
                         Text(item.task).bold()
+                        if !item.execution.isEmpty { Text(item.execution).font(.subheadline) }
                         Text(item.tool + " · " + item.reason)
                         Text(item.input).font(.system(.body, design: .monospaced)).textSelection(.enabled)
                         Text(allow ? "允许 Agent 执行本次操作，可能立即生效。" : "仅拒绝本次操作，Agent 可能继续尝试其他操作。")

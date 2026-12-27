@@ -8,8 +8,8 @@ export const PairingURL = createContext<string | undefined>(undefined);
 
 // The host supplies the local recovery entry. A regular browser cannot
 // choose a native route or start a new pairing on behalf of a phone.
-export function ConnectionNotice({ message, settings, checking, retry }: {
-  message: string; settings?: string; checking: boolean; retry: () => void;
+export function ConnectionNotice({ message, settings, computer, checking, retry }: {
+  message: string; settings?: string; computer?: string; checking: boolean; retry: () => void;
 }) {
   return <div className="desk-recovery">
     <WifiOff size={16} aria-hidden/>
@@ -19,6 +19,7 @@ export function ConnectionNotice({ message, settings, checking, retry }: {
       <span aria-hidden={!checking}>{tr("检测中…")}</span>
     </button>
     {settings && <a href={settings}>{tr("手机设置")}</a>}
+    {computer && <a href={computer}>{tr("本机连接设置")}</a>}
   </div>;
 }
 

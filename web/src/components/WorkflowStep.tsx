@@ -1,3 +1,4 @@
+import { useComputerName } from "../packages/workspace-picker/computer";
 import { tr } from "@life-agent/language/locale";
 import { Plus, Trash2 } from "lucide-react";
 import type { AgentPreset, Branch, Condition, Step, Template, WorkflowRun } from "../types";
@@ -10,6 +11,7 @@ export function StepOptions({ index, step, presets, patch }: {
   presets: AgentPreset[];
   patch: (fields: Partial<Step>) => void;
 }) {
+  const computerName = useComputerName();
   const { parallel, when } = step;
   const updateBranch = (i: number, fields: Partial<Branch>) => {
     patch({ parallel: parallel?.map((b, j) => i === j ? { ...b, ...fields } : b) });
@@ -20,7 +22,7 @@ export function StepOptions({ index, step, presets, patch }: {
         <div className="template-step-head">
           <span>{tr("分支")} {i + 1}</span>
           <select required aria-label={tr("分支 {0} 执行者", i + 1)} value={b.agent} onChange={(e) => updateBranch(i, { agent: e.target.value })}>
-            {presets.map((p) => <option value={p.name} key={p.name}>{p.title || p.name} · {p.node} / {p.workspace}{!p.available && tr("（离线）")}</option>)}
+            {presets.map((p) => <option value={p.name} key={p.name}>{p.title || p.name} · {computerName(p.node)} / {p.workspace}{!p.available && tr("（离线）")}</option>)}
           </select>
           <button type="button" aria-label={tr("删除分支 {0}", i + 1)} className="btn btn-ghost btn-sm" disabled={parallel.length <= 2}
             onClick={() => patch({ parallel: parallel.filter((_, j) => j !== i) })}><Trash2 size={14} /></button>

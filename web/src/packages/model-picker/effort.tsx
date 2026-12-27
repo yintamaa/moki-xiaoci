@@ -20,7 +20,17 @@ const names: Record<string, string> = {
 };
 export const effortName = (value: string) => Object.prototype.hasOwnProperty.call(names, value) ? tr(names[value]) : value || tr("默认");
 
+// A catalog from another runtime must never supply the model or reasoning
+// defaults of the selected project, even when both have the same model ID.
+export function catalogForRuntime(runtime: string, catalog: ModelCatalog) {
+  if (catalog.runtime && catalog.runtime !== runtime) return;
+  return catalog.runtime ? catalog : { ...catalog, runtime };
+}
+
+export const nativeEffort = (runtime?: string) => runtime === "traecli" || runtime === "t3";
+
 export function effortOptions(catalog: ModelCatalog, model = "") {
+  if (nativeEffort(catalog.runtime)) return { levels: [], defaultLevel: "" };
   const selected = catalog.models?.find(item => item.id === (model || catalog.default));
   const fallback = catalog.runtime === "agy" ? ["none", "low", "medium", "high", "xhigh", "max"]
     : catalog.runtime === "claude-code" ? ["low", "medium", "high", "xhigh", "max"] : [];
@@ -57,12 +67,12 @@ export function EffortPicker({ catalog, model, value, onChange, disabled, retry,
   disabled?: boolean; retry?: () => void; settingsHref?: string;
 }) {
   if (!catalog) return <span className="effort-hint is-loading" role="status">{tr("读取思考等级…")}</span>;
+  if (nativeEffort(catalog.runtime)) return <span className="effort-hint" role="status">{tr("思考等级由原工具管理")}</span>;
   const { levels, defaultLevel } = effortOptions(catalog, model);
   const unavailable = !catalog.can_effort || !levels.length;
   const preferred = catalog.workspace_effort;
   const workspace = !!preferred && levels.includes(preferred);
-  const native = catalog.runtime === "traecli" || catalog.runtime === "t3";
-  const hint = native ? tr("思考等级由原工具管理") : catalog.warning || (!catalog.can_effort ? tr("节点不支持调整思考等级") : tr("当前模型没有提供思考等级"));
+  const hint = catalog.warning || (!catalog.can_effort ? tr("节点不支持调整思考等级") : tr("当前模型没有提供思考等级"));
   return <>
     {(!unavailable || value) && <EffortMenu levels={unavailable ? [] : levels} defaultLevel={defaultLevel}
       value={value} onChange={onChange} disabled={disabled} workspace={workspace} settingsHref={settingsHref}/>}
@@ -70,7 +80,7 @@ export function EffortPicker({ catalog, model, value, onChange, disabled, retry,
       {tr("当前模型不支持工作台默认的「{0}」，跟随工具默认", effortName(preferred))}{defaultLevel && tr("（{0}）", effortName(defaultLevel))}{tr("。")}
     </span>}
     {(unavailable || !!catalog.warning) && <span className="effort-hint" role="status">{hint}
-      {!native && retry && <button type="button" disabled={disabled} onClick={retry}>{tr("重试")}</button>}
+      {retry && <button type="button" disabled={disabled} onClick={retry}>{tr("重试")}</button>}
     </span>}
   </>;
 }

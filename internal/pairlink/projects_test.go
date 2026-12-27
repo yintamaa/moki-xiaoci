@@ -18,11 +18,24 @@ import (
 	"github.com/yintamaa/life-agent/pkg/workspace"
 )
 
+func projectComputer(t *testing.T, cfg node.Config, home *Hub) *Node {
+	t.Helper()
+	if home == nil {
+		n, err := NewNode(t.Context(), cfg, "/bin/true", "", "")
+		must(t, err)
+		return n
+	}
+	local, err := node.New(cfg, nil, "/bin/true")
+	must(t, err)
+	n, err := home.NewEmbedded(cfg, "/bin/true", local, func(bool) {})
+	must(t, err)
+	return n
+}
+
 // Keep the installed tools, home directory and original sessions out of
 // both the HTTP tests and the phone's second, disposable workbench.
-func projectFixture(t *testing.T, h *Hub) (*Node, node.Config, string) {
+func projectFixture(t *testing.T, h, home *Hub) (*Node, node.Config, string) {
 	t.Helper()
-	ctx := t.Context()
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
 	t.Setenv("HOME", t.TempDir())
@@ -38,6 +51,12 @@ case "$*" in
     echo "$2 $PWD" >> "$TURN_LOG"
     reply=ok
     if [ "$2" = send ]; then reply=continued; fi
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in
+        *desktop186*) reply=desktop-replied;;
+        *back186*) reply=phone-replied;;
+      esac
+    done
     printf '{"threadId":"original","runId":"turn","status":"completed","reply":"%s"}\n' "$reply";;
   *) exit 1;;
 esac
@@ -48,16 +67,20 @@ esac
 	existing := filepath.Join(root, "existing")
 	must(t, os.MkdirAll(existing, 0700))
 	cfg := node.Config{Name: "studio", DataDir: t.TempDir(), ProjectFolders: node.ProjectFolders{Roots: []string{root}}, Outside: node.OutsideConfig{Disabled: true}}
+	return pairProjectComputer(t, h, home, cfg), cfg, log
+}
+
+func pairProjectComputer(t *testing.T, h, home *Hub, cfg node.Config) *Node {
+	t.Helper()
 	ts := httptest.NewServer(http.HandlerFunc(h.Direct))
 	t.Cleanup(ts.Close)
-	n, err := NewNode(ctx, cfg, "/bin/true", "", "")
-	must(t, err)
+	n := projectComputer(t, cfg, home)
 	must(t, n.act(Action{Op: "pair", Address: ts.URL, Code: h.view().Code}))
 	q := h.view().Requests[0]
-	must(t, h.act(Action{Op: "approve", ID: q.Key, Code: n.view().Requests[0].Verify}))
+	must(t, h.act(Action{Op: "approve", ID: q.Key, Code: n.view().Requests[0].Verify, Workbench: home != nil}))
 	must(t, n.act(Action{Op: "confirm", ID: n.view().Requests[0].Key, Code: q.Verify}))
 	must(t, n.act(Action{Op: "switch", ID: h.id.ID}))
-	return n, cfg, log
+	return n
 }
 
 // Real Hub pairing, WebSocket and workbench handlers. Only the installed T3
@@ -72,7 +95,7 @@ func TestPairedProjectsAcrossClients(t *testing.T) {
 	defer m.Wait()
 	h, err := NewHub(ctx, t.TempDir(), "hub", m.ServePairedNode)
 	must(t, err)
-	n, cfg, log := projectFixture(t, h)
+	n, cfg, log := projectFixture(t, h, nil)
 	defer func() { n.Close() }()
 	root := cfg.ProjectFolders.Roots[0]
 	existing := filepath.Join(root, "existing")
@@ -82,6 +105,7 @@ func TestPairedProjectsAcrossClients(t *testing.T) {
 	}
 	until(t, ready)
 	app := api.NewServer(db, nil, nil, nil)
+	defer app.Close()
 	app.Auth = api.NewAuthenticator(api.AuthConfig{Tokens: []string{"fixture"}})
 	app.Work = m
 	web, phone := app.Handler(), app.PhoneHandler()
@@ -215,9 +239,14 @@ func TestPairedProjectsAcrossClients(t *testing.T) {
 	expect = "continued"
 	call("android", "tasks/"+task.ID+"/input", fields{"text": "again"}, 204, nil)
 	until(t, idle)
+	// A normally paired phone can continue the shared session without the
+	// project or tool management rights denied to this client above.
+	expect = "phone-replied"
+	call("phone", "tasks/"+task.ID+"/input", fields{"text": "back186"}, 204, nil)
+	until(t, idle)
 	data, err := os.ReadFile(log)
 	must(t, err)
-	if strings.TrimSpace(string(data)) != "start "+folder+"\nsend "+folder {
+	if string(data) != "start "+folder+"\n"+strings.Repeat("send "+folder+"\n", 2) {
 		t.Fatal("wrong working directory or thread", string(data))
 	}
 	if len(h.view().Requests) != 0 || len(n.view().Requests) != 0 {

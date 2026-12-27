@@ -8,6 +8,41 @@ class HubBookTest {
     private val a = Hub("https://10.0.0.1:32160", "c".repeat(64), 4, "a".repeat(64), "Mac")
     private val b = Hub("https://10.0.0.2:32160", "d".repeat(64), 0, "b".repeat(64), "Mac")
 
+    @Test fun localNoteIsOnlyUsedForPresentation() {
+        assertEquals("书房", a.workspaceTitle("  书房  "))
+        assertEquals("Mac", a.workspaceTitle("无效\n名字"))
+        assertEquals("Mac", a.workspaceTitle(null))
+        assertEquals("Mac", a.name)
+    }
+
+    @Test fun singlePairWithoutNameOrRoutesKeepsItsAuthorization() {
+        val saved = JSONObject().put("url", a.url).put("token", a.token).put("gen", a.gen).put("pin", a.pin)
+        val legacy = Hub.decode(saved, 9)
+        assertEquals("工作台 aaaaaa", legacy.workspaceTitle(null))
+        assertEquals("旧版工作台", Hub(a.url, a.token, 0).workspaceTitle(null))
+        assertEquals(a.routes, legacy.routes)
+        val book = HubBook.load(legacy, "[]", 9).select(b, false)
+        val restored = HubBook.load(book.current, book.encodeOthers(), book.revision)
+        val back = restored.select(restored.others.single(), true)
+        assertTrue(back.current.sameAuthorization(a))
+        assertEquals(9, back.current.draft)
+        assertEquals(a.queue, back.current.queue)
+    }
+
+    @Test fun verifiedRenamePreservesPairingAndLocalNote() {
+        val saved = HubBook(a, emptyList(), 0).select(b, false)
+        val renamed = saved.others.single().withVerifiedName("  主工作台  ")
+        val back = saved.select(renamed, true)
+        assertEquals("主工作台", back.current.workspaceTitle(null))
+        assertEquals("书房", back.current.workspaceTitle("书房"))
+        assertTrue(back.current.sameAuthorization(a))
+        assertEquals(a.draft, back.current.draft)
+        assertEquals(a.queue, back.current.queue)
+        for (invalid in listOf(null, "", "无效\n名称", "A".repeat(49))) {
+            assertEquals(a, a.withVerifiedName(invalid))
+        }
+    }
+
     @Test fun oldSettingsSurviveSwitchRestartAndReturn() {
         val migrated = Hub.decode(a.json().apply { remove("draft"); remove("queue") }, 9)
         val first = HubBook.load(migrated, "[]", 9)

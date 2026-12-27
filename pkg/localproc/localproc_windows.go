@@ -15,6 +15,9 @@ import (
 
 const exeSuffix = ".exe"
 
+// Windows status probes invoke the executable directly.
+func isolateProbe(*exec.Cmd) {}
+
 // Go synthesizes Unix permission bits on Windows. Check the ACL instead,
 // including inherited grants and an executable's actual open handle.
 func trusted(sd *windows.SECURITY_DESCRIPTOR, private bool) bool {

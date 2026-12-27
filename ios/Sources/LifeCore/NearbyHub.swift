@@ -83,7 +83,7 @@ public final class HubDiscovery: NSObject, ObservableObject, NetServiceBrowserDe
     public func start() {
         stop()
         started = ProcessInfo.processInfo.systemUptime
-        hint = "正在查找可加入的 Hub…"
+        hint = "正在查找附近的工作台…"
         let active = NetServiceBrowser()
         browser = active
         active.delegate = self
@@ -115,7 +115,7 @@ public final class HubDiscovery: NSObject, ObservableObject, NetServiceBrowserDe
     private func expire() {
         let now = ProcessInfo.processInfo.systemUptime
         if now - started >= 5 && hint.hasPrefix("正在") {
-            hint = "暂未发现可加入的 Hub"
+            hint = "暂未发现附近的工作台"
         }
         for (id, at) in lastSeen where now - at >= 10 {
             lastSeen[id] = nil

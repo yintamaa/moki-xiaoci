@@ -1,5 +1,6 @@
 import { tr } from "@life-agent/language/locale";
 import { request, nativeEvents, pairedPhone } from "./packages/phone";
+import { desk } from "./lib/desktop";
 import type { Origin } from "./packages/origin";
 import type { ItemRef } from "./packages/priority";
 import type { DialoguePage, DialogueRequest } from "./packages/session-search";
@@ -13,7 +14,7 @@ import type {
 const enc = encodeURIComponent;
 
 export async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await request(path, init);
+  const r = await request(desk.api(path), init);
   if (!r.ok) {
     let msg = `${r.status}`;
     let body: unknown;
@@ -26,6 +27,21 @@ export async function req<T>(path: string, init?: RequestInit): Promise<T> {
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: unknown) { super(message); }
+  get unconfirmed() { return (this.body as { unconfirmed?: unknown } | undefined)?.unconfirmed === true; }
+}
+
+// A temporary loss of the connection to the other computer also returns 503.
+// Only a response that explicitly says agents are disabled can hide the tools.
+export function agentsDisabled(error: unknown) {
+  return error instanceof ApiError && error.status === 503 && error.message.includes("未启用 Agent");
+}
+
+export function missingReceipt(error: unknown) {
+  if (!(error instanceof ApiError)) return true;
+  if (error.unconfirmed || error.status === 408 || error.status === 504) return true;
+  // Older workspaces return a bare conflict or the original in-flight label.
+  if (error.status === 409) return !error.body || error.message === "任务正在创建中";
+  return error.status >= 500 && !error.body;
 }
 
 export function stopFailure(reason: unknown) {
@@ -48,7 +64,7 @@ export const postJSON = <T>(path: string, body: unknown, headers: Record<string,
   req<T>(path, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
 
 /** A fresh idempotency key; reuse the same key only for automatic retries of one send. */
-export const newOpKey = () =>
+export const newOpKey = (): string =>
   (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export interface Connection extends Source {
@@ -202,9 +218,10 @@ export const api = {
   /** opKey: keep the same key across automatic retries of one submit. */
   createTask: (body: CreateTaskReq, opKey: string) =>
     postJSON<Task>("/api/tasks", body, { "Idempotency-Key": opKey }),
-  taskInput: (id: string, text: string, effort?: string) => post(`/api/tasks/${enc(id)}/input`, { text, effort }),
-  taskAction: (id: string, action: { mode: "queue" | "steer" | "withdraw"; text?: string; effort?: string; ticket?: string; turn_at?: string }) =>
-    post(`/api/tasks/${enc(id)}/action`, action),
+  taskInput: (id: string, text: string, effort?: string, key = newOpKey()) =>
+    post(`/api/tasks/${enc(id)}/input`, { text, effort }, { "Idempotency-Key": key }),
+  taskAction: (id: string, action: { mode: "queue" | "steer" | "withdraw"; text?: string; effort?: string; ticket?: string; turn_at?: string }, key = newOpKey()) =>
+    post(`/api/tasks/${enc(id)}/action`, action, { "Idempotency-Key": key }),
   taskCancel: async (id: string) => {
     try { await post(`/api/tasks/${enc(id)}/cancel`); }
     catch (reason) { throw stopFailure(reason); }
@@ -228,7 +245,10 @@ export const api = {
   // ---- 小刺 (main session) ----
   assistant: (signal?: AbortSignal) => req<AssistantState>("/api/assistant", { signal }),
   /** Talk to 小刺; queued while it is busy. */
-  ask: (text: string, choice?: ModelChoice, runtime?: string, switch_from?: string, options?: {main_id?: string; mode?: string; ticket?: string; question?: string; goal_mode?: string; goal_limit?: number; priority?: ItemRef}) => postJSON<Task>("/api/assistant/messages", { text, choice, runtime, switch_from, ...options }),
+  ask: (text: string, choice?: ModelChoice, runtime?: string, switch_from?: string, options?: {main_id?: string; mode?: string; ticket?: string; question?: string; goal_mode?: string; goal_limit?: number; priority?: ItemRef}, key = newOpKey()) =>
+    postJSON<Task>("/api/assistant/messages", { text, choice, runtime, switch_from, ...options }, { "Idempotency-Key": key }),
+  assistantReceipt: (key: string) =>
+    postJSON<Task>("/api/assistant/messages", { mode:"receipt" }, { "Idempotency-Key": key }),
   controlGoal: (id: string, command: "pause" | "resume" | "end") => post(`/api/assistant/goals/${enc(id)}/${command}`, {}),
   handoff: () => postJSON<Task>("/api/assistant/handoff", {}),
   noteAction: (id: string, action: "accept" | "cancel" | "resume", text?: string) =>
@@ -276,7 +296,7 @@ const notify = (source?: string) => listeners.forEach((background, listener) => 
 });
 
 function connectEvents(recovering = false, delay = 3000) {
-  const stream = new EventSource("/api/events");
+  const stream = new EventSource(desk.api("/api/events"));
   es = stream;
   stream.addEventListener("changed", event => {
     if (es !== stream) return;

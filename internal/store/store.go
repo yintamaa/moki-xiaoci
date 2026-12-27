@@ -160,6 +160,7 @@ func Open(path string, tri *triage.Engine) (*Store, error) {
 	_, _ = db.Exec(`ALTER TABLE client_ops ADD COLUMN fingerprint TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN effort TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN workspace_effort TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN workspace_target TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN agent TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN parent_id TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE tasks ADD COLUMN team TEXT NOT NULL DEFAULT ''`)
@@ -927,6 +928,14 @@ func (s *Store) BeginBoundOp(ctx context.Context, key, fingerprint string) (*Op,
 		return nil, ErrOpMismatch
 	}
 	return &op, err
+}
+
+// GetOp reads an existing receipt without claiming a missing key. The original
+// write may still be in flight, even if this read finds no receipt.
+func (s *Store) GetOp(ctx context.Context, key string) (Op, error) {
+	var op Op
+	err := s.db.QueryRowContext(ctx, `SELECT status, body FROM client_ops WHERE key = ?`, key).Scan(&op.Status, &op.Body)
+	return op, err
 }
 
 // FinishOp stores the final response for an idempotency key.

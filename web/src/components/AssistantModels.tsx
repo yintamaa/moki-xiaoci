@@ -1,5 +1,8 @@
 import { tr } from "@life-agent/language/locale";
 import { createSubmissionGroup } from "../packages/composer/submission";
+import type { Draft } from "../packages/composer/drafts";
+import { checkAssistantReceipt, draftRequest, manualRequest } from "../lib/useTaskDraft";
+import { drafts } from "../lib/useSessionDraft";
 import { reference, type ItemRef } from "../packages/priority";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { reasoningSettings, useReasoningRevision } from "./useSessionCatalog";
@@ -10,7 +13,7 @@ import { RUNTIME_LABEL } from "../lib/task";
 import type { AssistantState, ModelChoice } from "../types";
 import "./assistant-models.css";
 
-import { ModelMenu, ModelIdInput, EffortPicker, type ModelCatalog as Catalog } from "../packages/model-picker";
+import { ModelMenu, ModelIdInput, EffortPicker, catalogForRuntime, nativeEffort, type ModelCatalog as Catalog } from "../packages/model-picker";
 const defaults: ModelChoice = { model: "", effort: "" };
 const entry = createSubmissionGroup();
 export const assistantSubmissions = { today: entry(), chat: entry(), priority: entry() };
@@ -34,8 +37,37 @@ function modelDraft() {
 }
 const selections = { today: modelDraft(), chat: modelDraft() };
 
-export function useAssistantModels(state: AssistantState | null | undefined, busy: boolean, source: keyof typeof selections, fresh = false, reload?: () => void) {
+// A new topic can become the current topic before the receipt arrives. Keep
+// a way to check the original draft even when the composer has changed.
+function useAssistantReceipt(source: keyof typeof selections, composer: {key:string; value:Draft}, busy: boolean) {
+  const entry = assistantSubmissions[source];
+  const [review, allowReview] = useState("");
+  const previous = useSyncExternalStore(drafts.subscribe, () => source === "chat"
+    ? drafts.keys().find(key => key.startsWith("assistant-") && drafts.read(key).retryKey) : undefined);
+  const key = composer.value.retryKey ? composer.key : previous;
+  if (!key || busy) return null;
+  const value = drafts.read(key);
+  if (!value.retryKey) return null;
+  const check = () => {
+    allowReview("");
+    void entry.run(() => checkAssistantReceipt(key, value, allowReview), () => {});
+  };
+  const release = () => {
+    if (entry.pending() || review !== value.retryKey) return;
+    if (drafts.replace(key, value, { text:value.text, fields:value.fields })) entry.dismiss();
+    allowReview("");
+  };
+  return <div className="assistant-receipt" role="status">
+    <span>{key === composer.key ? tr("发送未确认，草稿已保留。") : tr("上个话题的发送结果未确认。")}</span>
+    <button type="button" onClick={check}>{tr("核对上次发送")}</button>
+    {review === value.retryKey && <button type="button" onClick={release}>{tr("已核对，恢复发送")}</button>}
+  </div>;
+}
+
+export function useAssistantModels(state: AssistantState | null | undefined, busy: boolean, source: keyof typeof selections,
+  composer: {key:string; value:Draft}, fresh = false, reload?: () => void) {
   const active = state?.main?.runtime || state?.runtime;
+  const receipt = useAssistantReceipt(source, composer, busy);
   const store = selections[source];
   const stored = useSyncExternalStore(store.subscribe, store.snapshot);
   const session = JSON.stringify([state?.main?.id, active, state?.tool_target?.node, state?.tool_target?.workspace]);
@@ -61,7 +93,12 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
     if (!runtime || !available) return;
     const controller = new AbortController();
     req<Catalog>("/api/assistant/models?runtime=" + encodeURIComponent(runtime), { signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) setCatalog(data); }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+      .then(data => {
+        if (controller.signal.aborted) return;
+        const next = catalogForRuntime(runtime, data);
+        if (next) setCatalog(next);
+        else setFailed(true);
+      }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [retry, runtime, available, session, revision]);
 
@@ -74,9 +111,10 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   const models = catalog?.models ?? [];
   const current = models.find(m => m.id === (choice.model || catalog?.default));
   const manual = typing || (!!choice.model && !current && !!catalog);
-  const native = runtime === "t3" || runtime === "traecli";
+  const native = nativeEffort(runtime);
   const incomplete = !state || (native && !catalog) || !!catalog?.verification_required || (runtime === "agy" && !catalog && !failed) || available === false || (manual && !choice.model.trim()) || (switching && locked);
   const picker = <div className="assistant-models">
+    {receipt}
     {runtime && <RuntimeTools key={session} label={tr("小刺运行时")} value={runtime}
       title={locked ? tr("本轮结束后可以切换运行时") : tr("选择小刺运行时")} disabled={busy || locked}
       target={state?.tool_target ?? { node: "", workspace: state?.main?.workspace || "default" }}
@@ -105,7 +143,13 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   return { picker, incomplete, available, switching, send: (text: string, action?: string | ItemRef, question?: string, goal_mode?: string, goal_limit?: number) => {
     const priority = typeof action === "object" ? reference(action) : undefined;
     const mode = typeof action === "object" ? "priority" : fresh && !action && !question ? "new_topic" : action;
-    return api.ask(text, choice, runtime, switching ? state?.main?.id : undefined, { main_id: state?.main?.id, mode, priority, ticket: mode === "steer" ? state?.ticket : undefined, question, goal_mode, goal_limit }).then(task => {
+    const main = state?.main?.id;
+    const request = (key: string) => api.ask(text, choice, runtime, switching ? main : undefined,
+      { main_id:main, mode, priority, ticket: mode === "steer" ? state?.ticket : undefined, question, goal_mode, goal_limit }, key);
+    if (!priority && composer.value.retryKey) return Promise.reject(Error(tr("请先核对上次发送的结果。")));
+    const send = priority ? manualRequest("assistant:priority", JSON.stringify([main,runtime,switching,choice,priority,text]), request)
+      : draftRequest(composer.key, composer.value, request);
+    return send.then(task => {
       store.set();
       return task;
     });

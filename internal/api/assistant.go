@@ -15,6 +15,7 @@ import (
 //
 //	GET  /api/assistant               main session, notes, readiness
 //	GET  /api/assistant/models?runtime=...   model catalog and defaults
+//	POST /api/assistant/messages      {mode:"receipt"}: check an earlier Idempotency-Key without sending
 //	POST /api/assistant/messages      {text, choice?, runtime?, switch_from?}: talk to 小刺 (queued while it is busy)
 //	POST /api/assistant/handoff       start the next generation
 //	POST /api/assistant/notes/{id}    {action: accept|cancel|resume, text?}: the user acts on a note
@@ -118,7 +119,7 @@ type assistantState struct {
 	ReviewIssue          string               `json:"review_issue,omitempty"`
 	Roles                []work.AssistantRole `json:"roles,omitempty"`
 	Ticket               string               `json:"ticket,omitempty"`
-	Approvals            []store.Approval     `json:"approvals,omitempty"`
+	Approvals            []approvalView       `json:"approvals,omitempty"`
 	Runtime              string               `json:"runtime"`
 	Runtimes             []string             `json:"runtimes"`
 	ToolTarget           *work.ToolTarget     `json:"tool_target,omitempty"`
@@ -167,7 +168,8 @@ func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
 		out.CanStartTopic = work.CanStartTopic(main)
 		out.Ticket = s.Work.InputTicket(main)
 		if main.PendingApprovals > 0 {
-			out.Approvals, _ = s.Store.ListApprovals(ctx, main.ID, true)
+			approvals, _ := s.Store.ListApprovals(ctx, main.ID, true)
+			out.Approvals = s.approvalViews(r, approvals)
 		}
 		out.Choice = work.NextChoice(main.Team)
 		out.Busy = main.Status == store.TaskRunning || main.Status == store.TaskQueued || main.Status == store.TaskWaiting || main.Team.Awaiting
@@ -202,15 +204,29 @@ func (s *Server) assistantAsk(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "bad json")
 		return
 	}
+	if body.Mode == "receipt" {
+		if body != (work.AssistantInput{Mode: "receipt"}) {
+			writeErr(w, http.StatusBadRequest, "查询发送结果时请勿附带新消息或话题。")
+			return
+		}
+		s.assistantReceipt(w, r)
+		return
+	}
+	key, proceed := s.beginTaskOp(w, r, assistantMessageOp, body)
+	if !proceed {
+		return
+	}
 	t, err := s.Work.AssistantMessage(r.Context(), body)
-	if errors.Is(err, store.ErrPriorityChanged) || errors.Is(err, store.ErrPrioritySent) {
-		writeErr(w, http.StatusConflict, err.Error())
-		return
-	}
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		status := http.StatusBadRequest
+		if errors.Is(err, store.ErrPriorityChanged) || errors.Is(err, store.ErrPrioritySent) {
+			status = http.StatusConflict
+		}
+		s.finishTaskOp(r, key, status, err.Error())
+		writeErr(w, status, err.Error())
 		return
 	}
+	s.finishTaskOp(r, key, http.StatusOK, t.ID)
 	writeJSON(w, t)
 }
 

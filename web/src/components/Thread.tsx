@@ -3,6 +3,7 @@ import { createReplyDrafts, type Outgoing } from "../packages/composer/replyDraf
 import { sendOnEnter } from "../packages/composer";
 import { createTailTracker } from "../packages/session-sync";
 import { Md } from "../lib/md";
+import { desk } from "../lib/desktop";
 import { collect } from "./PersonalPage";
 import { AttachmentPicker } from "./ChatMedia";
 import { Gallery, useGallery } from "../packages/gallery";
@@ -15,7 +16,7 @@ import { inlineEmotions } from "../lib/feishuEmoji";
 import { MessageRules } from "./MessageRules";
 import { ListPlus, ArrowDown, Workflow, Bot, Check, Copy, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { api, ApiError, newOpKey } from "../api";
+import { api, ApiError, missingReceipt, newOpKey } from "../api";
 import { PLATFORM } from "../platform";
 import { clockTime, dayLabel, sameDay } from "../lib/time";
 import type { Conversation, Message, Source } from "../types";
@@ -387,7 +388,7 @@ function imageCount(m: Message, platform: string) {
 }
 
 function mediaPath(m: Message) {
-  return `/api/conversations/${encodeURIComponent(m.conversation_id)}/messages/${encodeURIComponent(m.id)}`;
+  return desk.api(`/api/conversations/${encodeURIComponent(m.conversation_id)}/messages/${encodeURIComponent(m.id)}`);
 }
 
 function VideoPreview({ m }: { m: Message }) {
@@ -516,7 +517,7 @@ function Composer({ loadQuote, paging, store, text, sendError, review, confirm, 
     try {
       result = await api.send(conv.id, t, item.key, quote?.id, fingerprint);
     } catch (e) {
-      const unknown = !(e instanceof ApiError) || [409, 504].includes(e.status);
+      const unknown = missingReceipt(e) || e instanceof ApiError && e.status === 409;
       if (instant) showOutgoing({ ...item, error: unknown ? tr("结果未确认，请先核对飞书") : tr("发送失败") });
       if (fingerprint && e instanceof ApiError && [403, 502].includes(e.status)) retry?.();
       ticket.finish(e instanceof ApiError && e.status === 501 ? tr("该渠道暂不支持发送")

@@ -44,6 +44,9 @@ private struct WorkbenchScreen: View {
     @State private var confirming = false
     @State private var chooseAfterDismiss = false
     @State private var replaceAfterDismiss = false
+    @State private var notes = WorkspaceNoteButton.saved
+
+    private var workspaceTitle: String { hub.workspaceTitle(note: notes[hub.pin]) }
 
     private var disconnected: Bool {
         session.workspaceOffline || session.reconnecting ||
@@ -111,6 +114,7 @@ private struct WorkbenchScreen: View {
                         ScrollView {
                             VStack(spacing: 16) {
                                 Image(systemName: "wifi.exclamationmark").font(.largeTitle)
+                                Text(workspaceTitle).font(.headline)
                                 Text(issue.localizedDescription).multilineTextAlignment(.center)
                                 Button("查看连接状态") { session.openSettings = true }
                                 if issue != .authorization && issue != .identity {
@@ -131,6 +135,7 @@ private struct WorkbenchScreen: View {
         .background(Color(rgb: scheme == .dark ? 0x1C1916 : 0xFCFAF7).ignoresSafeArea())
         .preferredColorScheme(session.appearance)
         .onReceive(NotificationCenter.default.publisher(for: WorkspaceNoteButton.changed)) { _ in
+            notes = WorkspaceNoteButton.saved
             session.showWorkspaceNote()
         }
         .onChange(of: phase) { value in
@@ -159,7 +164,7 @@ private struct WorkbenchScreen: View {
             NavigationStack {
                 Form {
                     Section("当前工作台") {
-                        Text(hub.name.isEmpty ? "小刺 Hub" : hub.name)
+                        Text(workspaceTitle)
                         Text(session.manage ? "已获工作台管理权限" : "普通设备权限")
                         Button("切换工作台") { chooseAfterDismiss = true; session.openSettings = false }
                         Button("重新配对") { replaceAfterDismiss = true; session.openSettings = false }

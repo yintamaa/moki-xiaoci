@@ -1,4 +1,4 @@
-import { requiresHold } from "./packages/ux-planning/index.mjs";
+import { holdReason, scoreObservations } from "./packages/ux-planning/index.mjs";
 // A decision is immutable evidence of one attempt. Link later reviews through Git.
 import { execFileSync } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
@@ -32,6 +32,10 @@ export function summarize(decisions, log) {
   }
   const designs = new Set();
   const candidates = new Map();
+  const assessments = [];
+  // A later ordinary design with the same patch cannot clear a journey's
+  // unresolved checks. Keep the newest run with the original scope.
+  const scoped = new Set(decisions.filter(row => row.plan?.checkpoints && row.candidate).map(row => row.candidate.hash));
   const durations = [];
   let automatic = 0;
   for (const row of decisions) {
@@ -41,19 +45,26 @@ export function summarize(decisions, log) {
     if (row.plan?.mode === "design" && row.plan.kind && Number.isSafeInteger(row.cycle))
       designs.add(row.cycle);
     const c = row.candidate;
+    const checks = row.plan?.checkpoints ?? row.plan?.item?.checkpoints;
+    if (checks) assessments.push({ cycle: row.cycle, mode: row.plan.mode, base: row.head, hash: c?.hash ?? row.review?.hash,
+      ...scoreObservations(checks, row.observations ?? c?.evidence?.observations) });
     if (!c || !/^[a-f0-9]{64}$/.test(c.hash)) continue;
+    if (scoped.has(c.hash) && !row.plan?.checkpoints) continue;
     if (candidates.get(c.hash)?.cycle > row.cycle) continue;
     const review = reviews.get(c.hash);
+    const checkpoints = row.plan?.checkpoints;
+    const reason = holdReason({ ...c, kind: row.plan?.kind, checkpoints });
     candidates.set(c.hash, { base: row.head, mode: row.plan?.mode, kind: row.plan?.kind, task: row.plan?.task, evidence: c.evidence,
       adaptedFrom: row.plan?.source?.hash,
       adaptedAt: adaptations.get(c.hash) > row.cycle ? adaptations.get(c.hash) : undefined,
-      incomplete: requiresHold({ ...c, kind: row.plan?.kind }),
+      incomplete: !!reason, holdReason: reason, checkpoints,
       review: review?.cycle > row.cycle ? review : undefined, cycle: row.cycle, focus: row.plan?.focus, hash: c.hash,
       typed: c.typed, peerReplied: c.peerReplied, revision: adopted.get(c.hash), declinedAt: declined.get(c.hash) });
   }
   durations.sort((a, b) => a - b);
   const all = [...candidates.values()].sort((a, b) => b.cycle - a.cycle);
-  return { designs: [...designs].sort((a, b) => a - b), attempts: decisions.length, automatic, durationSamples: durations.length,
+  return { assessments: assessments.sort((a, b) => b.cycle - a.cycle),
+    designs: [...designs].sort((a, b) => a - b), attempts: decisions.length, automatic, durationSamples: durations.length,
     medianMinutes: durations.length ? Math.round((durations[(durations.length - 1) >> 1] +
       durations[durations.length >> 1]) / 12000) / 10 : null,
     integrated: all.filter(c => c.revision), declined: all.filter(c => !c.revision && (c.declinedAt || c.review?.vote === "decline")),

@@ -16,14 +16,19 @@ import (
 )
 
 type Peer struct {
+	joinError           error          // from this authenticated probe only
+	Computer            string         `json:",omitempty"`
 	Verified            []pairing.Path `json:",omitempty"`
 	Routes              pairing.Routes `json:",omitzero"`
 	Path                pairing.Path   `json:",omitempty"`
 	Platform            string         `json:",omitempty"`
 	ID, Name, Address   string
 	LAN, Mobile, Manage bool
-	Relay               bool
-	Online              bool `json:",omitempty"`
+	// Receiving tasks never implies permission to read a workbench.
+	Workbench        bool `json:",omitempty"`
+	WorkbenchCapable bool `json:",omitempty"`
+	Relay            bool
+	Online           bool `json:",omitempty"`
 }
 type Request struct {
 	Personal  string `json:",omitempty"` // verified name shown only during confirmation
@@ -35,6 +40,7 @@ type Request struct {
 	Until       time.Time
 }
 type book struct {
+	TasksOnly                     bool                   `json:",omitempty"`
 	Personal                      pairing.PersonalAccess `json:",omitzero"`
 	Display                       string                 `json:",omitempty"` // explicit public nickname, never the system hostname
 	TailAccount                   uint64                 `json:",omitempty"` // legacy account restriction, preserved on upgrade
@@ -118,6 +124,8 @@ func (s *state) request(p Peer, verify string) Request {
 }
 
 type Action struct {
+	savedPeerID                   *string // owned by one panel request, never accepted from JSON
+	Workbench, TasksOnly          bool
 	Display, Device, Pin          string
 	Target                        string // selected private listener, never an override for a typed code
 	Discover                      bool
@@ -129,6 +137,10 @@ type Action struct {
 	Relay                         bool
 }
 type View struct {
+	WorkbenchCapable                          bool             `json:",omitempty"`
+	DesktopScope                              string           `json:",omitempty"`
+	SavedPeerID                               string           `json:",omitempty"`
+	TasksOnly                                 bool             `json:",omitempty"`
 	PersonalNode                              bool             `json:",omitempty"`
 	Nearby                                    []pairing.Nearby `json:",omitempty"`
 	DefaultRelay                              string           `json:",omitempty"`
@@ -184,8 +196,9 @@ func management(c controller, workbench bool) http.HandlerFunc {
 			http.Error(w, "本机管理请求缺少标记", 403)
 			return
 		}
+		var saved string
 		if r.Method == "POST" {
-			var a Action
+			a := Action{savedPeerID: &saved}
 			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&a) != nil {
 				http.Error(w, "无效请求", 400)
 				return
@@ -200,6 +213,7 @@ func management(c controller, workbench bool) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		v := c.view()
+		v.SavedPeerID = saved
 		if !workbench && !v.Embedded {
 			labels.show(r.Context(), &v, nil)
 		}

@@ -6,11 +6,14 @@ import { effortName } from "../packages/model-picker";
 import { RUNTIME_LABEL } from "../lib/task";
 import { isAndroidApp, isIOSApp } from "../lib/push";
 import { pairedPhone, phoneMenu, phoneSettings } from "../packages/phone";
+import { desk } from "../lib/desktop";
+import { localComputer } from "../packages/workspaces/desktop";
+import { Workspace, workspaceRecovery } from "../packages/workspaces";
 import { PhoneActions } from "./PhoneActions";
 import { useContext, useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Setup, useConnectionStatus } from "../packages/onboarding";
 import { ProjectTools } from "./RuntimeTools";
-import { api, ApiError, postJSON, req, watchNodes } from "../api";
+import { api, agentsDisabled, postJSON, req, watchNodes } from "../api";
 import { ArrowLeft, Bot, Wifi, Clock3, Gauge, Inbox, MessageSquare, QrCode, Settings2, Smartphone, Sparkles, Users, BookOpen, History } from "lucide-react";
 import { AppearancePicker } from "../packages/appearance";
 import { PushControl } from "./PushControl";
@@ -25,7 +28,7 @@ const setupProbes = {
   agents: async () => {
     try { return await api.nodes(); }
     catch (error) {
-      if (error instanceof ApiError && error.status === 503 && error.message.includes("未启用 Agent")) return [];
+      if (agentsDisabled(error)) return [];
       throw error;
     }
   },
@@ -60,10 +63,11 @@ const save = async (change: Change) => {
 export function useWorkspaceSettings(active: boolean, local: boolean) {
   const paired = pairedPhone();
   const mobile = isAndroidApp() || isIOSApp() || paired;
+  const delegated = paired || !!desk.scope;
   const [manager, setManager] = useState<boolean>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (!active || !paired) return;
+    if (!active || !delegated) return;
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
@@ -75,9 +79,9 @@ export function useWorkspaceSettings(active: boolean, local: boolean) {
     }
     void refresh();
     return () => { alive = false; clearTimeout(timer); setManager(undefined); };
-  }, [active, paired]);
-  const allowed = paired ? !!manager && !failed : local;
-  const editor = useConfigEditor({ load, save, active: active && allowed, authorized: !paired || manager !== false });
+  }, [active, delegated]);
+  const allowed = delegated ? !!manager && !failed : local;
+  const editor = useConfigEditor({ load, save, active: active && allowed, authorized: !delegated || manager !== false });
   return { editor, mobile, paired, allowed, manager, failed };
 }
 
@@ -95,6 +99,7 @@ export function SettingsPage({ pages, value, onChange, params, settings, checkin
   open: (target: string, replace?: boolean) => void;
 }) {
   const pairing = useContext(PairingURL);
+  const workspace = useContext(Workspace);
   const { editor, mobile, paired, manager, allowed, failed } = settings;
   const section = params.get("section");
   const setup = params.get("setup") || (section === "messages" ? "channels" : "");
@@ -134,7 +139,9 @@ export function SettingsPage({ pages, value, onChange, params, settings, checkin
     hint:!paired ? tr("旧版连接") : failed ? tr("暂时无法检查权限") : manager === undefined ? tr("正在检查…") :
       manager ? tr("已连接 · 可管理工作台") : tr("已连接 · 查看管理权限"), keywords:"配对 二维码 电脑 设备 连接状态 局域网 Tailscale 中继 心跳 检查更新 升级 版本 update upgrade version pairing QR computer device network relay" });
   else if (pairing) connection.push({ title:tr("设备配对"), icon:<QrCode/>, href:pairing,
-    hint:tr("配对设备，选择哪个工作台能给本机派任务"), keywords:"切换 Hub 接单来源 本机接任务 来源 task source 扫码 二维码 安卓 android ios node 连接 配对码 中继 权限 局域网 Tailscale 心跳 QR code permissions network relay" });
+    hint:tr("连接手机、加入工作台或管理设备权限"), keywords:"切换 Hub 接单来源 本机接任务 来源 task source 扫码 二维码 安卓 android ios node 连接 配对码 中继 权限 局域网 Tailscale 心跳 QR code permissions network relay" });
+  else if (desk.scope) connection.push({ title:tr("本机连接设置"), icon:<Wifi/>, href:localComputer,
+    hint:tr("正在使用「{0}」。检查或更换本机连接的工作台。", workspace?.name), keywords:"配对 设备 电脑 连接状态 切换 工作台 权限 connection pairing permissions" });
   else connection.push({ title:tr("连接状态"), icon:<Wifi/>, href:sectionLink("paths"),
     hint:tr("查看工作台的局域网、Tailscale 和公网中继"), keywords:"网络 线路 心跳" });
   connection.push(
@@ -192,6 +199,7 @@ export function SettingsPage({ pages, value, onChange, params, settings, checkin
     : detail && (typeof from !== "string" || from.startsWith("#/settings")) ? tr("返回设置")
     : fromPairing ? tr("返回设备配对") : /^#\/new(?:\?|$)/.test(from || "") ? tr("返回新会话") : tr("返回工作台");
   function visit(target: string) {
+    if (target === localComputer) return location.assign(target);
     previous.current = { y: scroller.current?.scrollTop || 0, href:target };
     open(target);
   }
@@ -234,7 +242,9 @@ export function SettingsPage({ pages, value, onChange, params, settings, checkin
             {editor.error ? <>{editor.error} <button onClick={editor.reload}>{tr("重新读取")}</button></> : tr("正在读取工作台规则…")}
           </p>}
         </>}
-        {pairingDetail && (mobile || !pairing
+        {pairingDetail && (desk.scope ? <p className="settings-state" role="status">
+          {tr("要连接新设备，请在保存会话的电脑上打开「设备配对」。")} <a href={localComputer}>{tr("本机连接设置")}</a>
+        </p> : mobile || !pairing
           ? <p className="settings-state" role="status">{checkingPairing ? tr("正在检查权限…")
             : tr("请在运行工作台的电脑上，用本机地址打开工作台，点右上角的「设备配对」。")}</p>
           : <PairingSettings href={pairing} node={params.get("node") === "1"} replace={target => open(target, true)}
@@ -242,7 +252,7 @@ export function SettingsPage({ pages, value, onChange, params, settings, checkin
         {(guide || heldGuide) && <div hidden={pairingDetail}>
           <Setup embedded paired={mobile} selected={heldGuide || setup} probes={setupProbes}
             renderTools={(nodes, replace) => <ProjectTools nodes={nodes} replace={replace}/>}
-            links={{ ...setupLinks, pair:pairing, phone:pairing }}/>
+            links={{ ...setupLinks, pair:pairing, phone:pairing, recovery: workspaceRecovery(workspace) }}/>
         </div>}
         {paths && !guide && <HubConnections read={readConnections}/>}
         {!guide && preferences && <section className="settings-detail">

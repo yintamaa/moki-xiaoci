@@ -7,6 +7,31 @@ import (
 	"testing"
 )
 
+func TestResumeLocation(t *testing.T) {
+	original := &Location{Path: "/repo"}
+	checkout := &Location{Path: "/repo", Worktree: true}
+	for _, c := range []struct {
+		target *Location
+		path   string
+		tree   bool
+		dir    string
+		ok     bool
+	}{
+		{original, "/repo", false, "/repo", true},
+		{original, "/repo", true, "/repo", false},
+		{original, "/other", false, "", false},
+		{checkout, "/repo", true, "/tasks/checkout", true},
+		{checkout, "/other", true, "/tasks/checkout", false},
+		{nil, "/other", false, "/repo", false},
+		{nil, "/repo", false, "/repo", true},
+		{nil, "D:\\work", false, "E:\\work", false},
+	} {
+		if err := c.target.CheckResume(c.path, c.tree, c.dir); (err == nil) != c.ok || err != nil && err != ErrMoved {
+			t.Errorf("resume %+v: %v", c, err)
+		}
+	}
+}
+
 func TestCheckFolderAndGitRoot(t *testing.T) {
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

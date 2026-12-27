@@ -13,8 +13,8 @@ import (
 	"unicode/utf8"
 )
 
-// Location is also an optional precondition on a first turn. Never use a
-// request's Path to choose the working directory of a task.
+// Location is a precondition on a turn. Never use a request's Path to
+// choose the working directory of a task.
 type Location struct {
 	Path     string `json:"path"`
 	Worktree bool   `json:"worktree"`
@@ -22,6 +22,19 @@ type Location struct {
 
 func (l *Location) Matches(path string, worktree bool) bool {
 	return l == nil || (l.Path == path && l.Worktree == worktree)
+}
+
+var ErrMoved = errors.New("原项目的目录或执行方式已变化。请恢复原工作区后继续，或在新项目中另开会话。")
+
+// CheckResume compares paths from the same execution computer. The host
+// may use a different OS and must not normalize the computer's paths.
+// Older tasks only know the actual working directory. For a Git worktree
+// that directory must be checked at the executor, not against the repo.
+func (l *Location) CheckResume(path string, worktree bool, dir string) error {
+	if !l.Matches(path, worktree) || !worktree && dir != "" && path != "" && path != dir {
+		return ErrMoved
+	}
+	return nil
 }
 
 type Project struct {

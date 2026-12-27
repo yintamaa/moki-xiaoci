@@ -126,7 +126,7 @@ func notFoundOr500(w http.ResponseWriter, err error) {
 }
 
 func canManageTools(r *http.Request) bool {
-	return phoneManager(r) || (!isPhone(r) && UserFrom(r.Context()) == "local" && directLocalRequest(r))
+	return pairedManager(r) || (!isPaired(r) && UserFrom(r.Context()) == "local" && directLocalRequest(r))
 }
 
 func (s *Server) nodes(w http.ResponseWriter, r *http.Request) {
@@ -203,34 +203,9 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "bad json")
 		return
 	}
-	// Idempotency: a retried "交给 Agent" must not start two agents.
-	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
-	if key != "" {
-		key = "task|" + key
-		prev, err := s.Store.BeginOp(r.Context(), key)
-		if err != nil {
-			writeErr(w, 500, err.Error())
-			return
-		}
-		if prev != nil {
-			w.Header().Set("Idempotent-Replayed", "true")
-			if prev.Status == 0 {
-				writeErr(w, http.StatusConflict, "任务正在创建中")
-				return
-			}
-			if prev.Status != http.StatusCreated {
-				writeErr(w, prev.Status, prev.Body)
-				return
-			}
-			t, err := s.Store.GetTask(r.Context(), prev.Body)
-			if err != nil {
-				notFoundOr500(w, err)
-				return
-			}
-			w.WriteHeader(http.StatusCreated)
-			writeJSON(w, t)
-			return
-		}
+	key, proceed := s.beginTaskOp(w, r, "task", req)
+	if !proceed {
+		return
 	}
 	t, err := s.Work.Create(r.Context(), req)
 	status, body := http.StatusCreated, t.ID
@@ -240,13 +215,12 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 			status, body = http.StatusBadGateway, err.Error()
 		}
 	}
-	if key != "" {
-		_ = s.Store.FinishOp(r.Context(), key, status, body)
-	}
+	s.finishTaskOp(r, key, status, body)
 	if err != nil {
 		writeErr(w, status, body)
 		return
 	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusCreated)
 	writeJSON(w, t)
 }
@@ -275,10 +249,16 @@ func (s *Server) taskAction(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "消息格式错误或内容过长")
 		return
 	}
+	key, proceed := s.beginTaskOp(w, r, "task-action", action)
+	if !proceed {
+		return
+	}
 	if err := s.Work.TaskAction(r.Context(), r.PathValue("id"), action); err != nil {
+		s.finishTaskOp(r, key, http.StatusConflict, err.Error())
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}
+	s.finishTaskOp(r, key, http.StatusNoContent, "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -324,14 +304,21 @@ func (s *Server) taskInput(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "text required")
 		return
 	}
+	key, proceed := s.beginTaskOp(w, r, "task-input", body)
+	if !proceed {
+		return
+	}
 	if err := s.Work.ContinueWithEffort(r.Context(), r.PathValue("id"), body.Text, body.Effort); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			s.finishTaskOp(r, key, http.StatusNotFound, "not found")
 			notFoundOr500(w, err)
 			return
 		}
+		s.finishTaskOp(r, key, http.StatusConflict, err.Error())
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}
+	s.finishTaskOp(r, key, http.StatusNoContent, "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -389,6 +376,21 @@ func (s *Server) teamAction(fn func(*http.Request) error) http.HandlerFunc {
 	}
 }
 
+// Keep the same execution target on the inbox, the assistant and all
+// decision receipts. "This computer" depends on the requesting device.
+type approvalView struct {
+	store.Approval
+	computerView
+}
+
+func (s *Server) approvalViews(r *http.Request, as []store.Approval) []approvalView {
+	out := make([]approvalView, len(as))
+	for i, a := range as {
+		out[i] = approvalView{a, s.computerView(r, a.Node)}
+	}
+	return out
+}
+
 func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 	if !s.workOK(w) {
 		return
@@ -399,7 +401,7 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, as)
+	writeJSON(w, s.approvalViews(r, as))
 }
 
 // decideApproval: first decision wins across devices. A late one gets 409
@@ -420,19 +422,20 @@ func (s *Server) decideApproval(w http.ResponseWriter, r *http.Request) {
 		who = "local"
 	}
 	a, err := s.Work.Decide(r.Context(), r.PathValue("id"), body.Allow, who)
+	view := approvalView{a, s.computerView(r, a.Node)}
 	switch {
 	case errors.Is(err, store.ErrAlreadyDecided):
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "already", "approval": a})
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": "already", "approval": view})
 	case errors.Is(err, sql.ErrNoRows):
 		writeErr(w, 404, "not found")
 	case err != nil:
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusGone)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": err.Error(), "approval": a})
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": err.Error(), "approval": view})
 	default:
-		writeJSON(w, a)
+		writeJSON(w, view)
 	}
 }
 

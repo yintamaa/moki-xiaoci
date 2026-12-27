@@ -84,6 +84,9 @@ func (m *Manager) resumeInterrupted(ctx context.Context, t store.Task, data []by
 	if err := local.CheckResumeDir(t.ID, t.Workspace, r.Dir); err != nil {
 		return err
 	}
+	if err := checkContinuation(t, link.Info(ctx)); err != nil {
+		return err
+	}
 	restricted, err := m.store.IsReadOnlyTask(ctx, t.ID)
 	if err != nil {
 		return err

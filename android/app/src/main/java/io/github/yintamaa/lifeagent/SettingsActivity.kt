@@ -38,6 +38,7 @@ class SettingsActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var root: LinearLayout
     private lateinit var group: LinearLayout
+    private lateinit var workspaceHeading: TextView
     private lateinit var deviceName: EditText
     private lateinit var backfill: EditText
     private lateinit var status: TextView
@@ -84,7 +85,7 @@ class SettingsActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(root) })
 
         val hub = prefs.hub
-        section(hub.name.ifBlank { "工作台" })
+        workspaceHeading = section(prefs.workspaceTitle(hub))
         status = text("")
         if (hub.pin.isNotEmpty()) {
             val id = io.github.yintamaa.lifeagent.mobile.Invite.digest(hub.token.toByteArray()).take(10)
@@ -173,6 +174,8 @@ class SettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // The picker can rename the current workbench without switching it.
+        workspaceHeading.text = prefs.workspaceTitle(prefs.hub)
         ui.post(tick)
         checkReceiver()
     }
@@ -437,21 +440,22 @@ class SettingsActivity : Activity() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun section(title: String) {
+    private fun section(title: String): TextView {
         group = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.drawable.phone_section)
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         root.addView(group, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
-        group.addView(TextView(this).apply {
+        return TextView(this).apply {
             setTextAppearance(android.R.style.TextAppearance_Material_Title)
             text = title
             textSize = 17f
             setTypeface(typeface, Typeface.BOLD)
             setPadding(0, 0, 0, dp(4))
             ViewCompat.setAccessibilityHeading(this, true)
-        })
+            group.addView(this)
+        }
     }
 
     private fun text(s: String) = TextView(this).apply {

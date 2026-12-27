@@ -1,3 +1,4 @@
+import { useComputerName } from "../packages/workspace-picker/computer";
 import { tr } from "@life-agent/language/locale";
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -21,6 +22,7 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const computerName = useComputerName();
   const dialog = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState(initial?.name ?? "");
   const fallback = presets.find((p) => p.available)?.name ?? presets[0]?.name ?? "";
@@ -85,7 +87,7 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
   };
   const options = (current: string) => <>
     {!presets.some((p) => p.name === current) && <option value="" disabled>{tr("请选择预设")}</option>}
-    {presets.map((p) => <option key={p.name} value={p.name}>{p.title || p.name} · {p.node} / {p.workspace}{!p.available && tr("（离线）")}</option>)}
+    {presets.map((p) => <option key={p.name} value={p.name}>{p.title || p.name} · {computerName(p.node)} / {p.workspace}{!p.available && tr("（离线）")}</option>)}
   </>;
   const title = tr(initial ? "编辑{0}" : "新建{0}", tr(templateLabel[kind]));
   return <dialog className="modal handoff template-editor" ref={dialog} aria-label={title}
@@ -105,7 +107,7 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
           {presets.map((p) => <label key={p.name} className="template-check">
             <input type="checkbox" checked={members.includes(p.name)} onChange={(e) =>
               setMembers(e.target.checked ? [...members, p.name] : members.filter((x) => x !== p.name))} />
-            {p.title || p.name} <span className="muted">{p.node} / {p.workspace}{p.name === agent && " " + tr("· 主 Agent")}</span>
+            {p.title || p.name} <span className="muted">{computerName(p.node)} / {p.workspace}{p.name === agent && " " + tr("· 主 Agent")}</span>
           </label>)}
           {members.some((id) => !presets.some((p) => p.name === id)) &&
             <button className="btn btn-ghost" type="button" onClick={() => setMembers(members.filter((id) => presets.some((p) => p.name === id)))}>{tr("移除失效成员")}</button>}
@@ -168,7 +170,7 @@ export function TemplateEditor({ kind, initial, presets, teams, onClose, onSaved
                 }}>
                 <option value="parallel">{tr("并行执行并汇合")}</option>
                 <optgroup label="Agent">
-                  {presets.map((p) => <option key={p.name} value={"agent:" + p.name}>{p.title || p.name} · {p.node} / {p.workspace}{!p.available && tr("（离线）")}</option>)}
+                  {presets.map((p) => <option key={p.name} value={"agent:" + p.name}>{p.title || p.name} · {computerName(p.node)} / {p.workspace}{!p.available && tr("（离线）")}</option>)}
                 </optgroup>
                 {teams.length > 0 && <optgroup label={tr("团队")}>
                   {teams.map((t) => <option key={t.id} value={"team:" + t.id}>{tr("团队 ·")} {t.name}</option>)}

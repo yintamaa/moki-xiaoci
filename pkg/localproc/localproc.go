@@ -3,12 +3,25 @@
 package localproc
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"time"
 )
+
+// Probe builds a short-lived, non-interactive status check. On Unix a
+// shell wrapper may otherwise leave its command running after cancellation.
+// Only use it for probes whose helpers should end with the probe.
+func Probe(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = 200 * time.Millisecond
+	isolateProbe(cmd)
+	return cmd
+}
 
 // Shared means several processes hold the file. Report it as busy without
 // designating any of them as the sole owner.

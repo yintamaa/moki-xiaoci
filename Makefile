@@ -48,10 +48,11 @@ web:
 test:
 	$(GO) vet ./... && $(GO) test ./...
 
-test-node-update:     ## real local processes, fixture tool, temporary installation
+test-node-update:     ## local process updates and cross-desktop handoff (build web first)
 	@set -eu; root=$$(mktemp -d "$${TMPDIR:-/tmp}/moki.XXXXXXXX"); trap 'rm -rf "$$root"' EXIT; \
 	$(GO) build -o "$$root/lifeagent" ./cmd/lifeagent; \
-	python3 scripts/test-node-update.py "$$root/lifeagent"
+	python3 scripts/test-node-update.py "$$root/lifeagent"; \
+	python3 scripts/test-shared-workbench.py "$$root/lifeagent"
 
 .PHONY: test-windows-cross
 test-windows-cross:    ## compile Windows tests on an external Mac worktree, without running them

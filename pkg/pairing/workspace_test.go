@@ -26,3 +26,18 @@ func TestWorkspaceLabel(t *testing.T) {
 		}
 	}
 }
+
+func TestComputerLabelKeepsRegistrationSeparate(t *testing.T) {
+	for _, tc := range []struct{ name, display, host, want string }{
+		{"local", "", "device-owner-MacBook-Air.local", "MacBook Air"},
+		{"node-00001", "", "owner-Mac-mini-2.local", "Mac mini 2"},
+		{"node-00002", "", "device-owner.local", ""},
+		{"local", "书房", "device-owner.local", "书房"},
+		{"build", "", "device-owner-MacBook-Air.local", "build"},
+		{"local", "bad\u202e", "workstation", ""},
+	} {
+		if got := ComputerLabel(tc.name, tc.display, tc.host); got != tc.want {
+			t.Errorf("%+v: %q", tc, got)
+		}
+	}
+}

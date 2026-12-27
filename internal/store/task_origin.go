@@ -4,21 +4,24 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/workspace"
 )
 
 const automaticSessionSQL = `(t.automatic=1 OR t.parent_id<>'' OR
  COALESCE(json_extract(NULLIF(t.team,''),'$.role'),'') IN ('sub','note'))`
 
 type SessionChild struct {
-	ID               string    `json:"id"`
-	Title            string    `json:"title"`
-	Status           string    `json:"status"`
-	Node             string    `json:"node"`
-	Workspace        string    `json:"workspace"`
-	Runtime          string    `json:"runtime"`
-	SessionID        string    `json:"session_id"`
-	UpdatedAt        time.Time `json:"updated_at"`
-	PendingApprovals int       `json:"pending_approvals"`
+	ID               string              `json:"id"`
+	Title            string              `json:"title"`
+	Status           string              `json:"status"`
+	Node             string              `json:"node"`
+	Workspace        string              `json:"workspace"`
+	WorkspaceTarget  *workspace.Location `json:"workspace_target,omitempty"`
+	Runtime          string              `json:"runtime"`
+	SessionID        string              `json:"session_id"`
+	UpdatedAt        time.Time           `json:"updated_at"`
+	PendingApprovals int                 `json:"pending_approvals"`
 }
 
 type SessionTask struct {
@@ -44,7 +47,7 @@ func (s *Store) SessionTasks(ctx context.Context, tasks []Task) ([]SessionTask, 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT t.parent_id,t.id,t.title,t.status,t.node,t.workspace,t.runtime,
+	rows, err := s.db.QueryContext(ctx, `SELECT t.parent_id,t.id,t.title,t.status,t.node,t.workspace,t.workspace_target,t.runtime,
  t.session_id,t.updated_at,(SELECT COUNT(*) FROM approvals a WHERE a.task_id=t.id AND a.status='pending' AND a.expires_at>?)
  FROM tasks t WHERE t.parent_id!='' AND t.parent_id IN (SELECT value FROM json_each(?)) ORDER BY t.updated_at DESC,t.id`, time.Now().UnixMilli(), string(encoded))
 	if err != nil {
@@ -53,13 +56,18 @@ func (s *Store) SessionTasks(ctx context.Context, tasks []Task) ([]SessionTask, 
 	defer rows.Close()
 	for rows.Next() {
 		var child SessionChild
-		var parent string
+		var parent, target string
 		var updated int64
-		if err := rows.Scan(&parent, &child.ID, &child.Title, &child.Status, &child.Node, &child.Workspace, &child.Runtime,
+		if err := rows.Scan(&parent, &child.ID, &child.Title, &child.Status, &child.Node, &child.Workspace, &target, &child.Runtime,
 			&child.SessionID, &updated, &child.PendingApprovals); err != nil {
 			return nil, err
 		}
 		child.UpdatedAt = fromMS(updated)
+		if target != "" {
+			if err := json.Unmarshal([]byte(target), &child.WorkspaceTarget); err != nil {
+				return nil, err
+			}
+		}
 		index := parents[parent]
 		result[index].Children = append(result[index].Children, child)
 	}

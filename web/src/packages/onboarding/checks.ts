@@ -38,7 +38,7 @@ export function channelSummary(channels: ReturnType<typeof inspectChannels>, tra
 // A list refresh cannot create a missing workspace or reconnect an offline computer.
 export function workspaceNotice(nodes: readonly Device[]) {
   switch (inspectAgent(nodes).state) {
-    case "empty": return { label: "未连接电脑", hint: "还没有执行任务的电脑，请先连接电脑和项目。" };
+    case "empty": return { label: "未连接电脑", hint: "当前工作台还没连接电脑。请在要运行任务的电脑上打开小刺，连接到这个工作台。" };
     case "offline": return { label: "电脑离线", hint: "运行工具的电脑已离线。请在电脑上启动工作台，再刷新列表。" };
     case "workspace": return { label: "未添加项目", hint: "电脑已连接，请先添加工作区。" };
     case "runtime": return { label: "选择工作区", hint: "工作区已连接。打开「管理工具」查看检测结果或启用工具。" };

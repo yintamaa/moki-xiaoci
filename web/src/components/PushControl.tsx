@@ -27,6 +27,7 @@ export function PushControl({ showUnsupported = false }: { showUnsupported?: boo
   };
 
   if (st === null) return null;
+  if (st === "shared") return showUnsupported ? <div className="push-ctl"><span className="push-hint"><BellOff size={13} /> {tr("请在保存会话的电脑或已连接的手机上设置通知。")}</span></div> : null;
   if (st === "unsupported") return showUnsupported ? <div className="push-ctl"><span className="push-hint"><BellOff size={13} /> {tr("这个浏览器收不到推送")}</span></div> : null;
   return (
     <div className="push-ctl">

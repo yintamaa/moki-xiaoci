@@ -182,6 +182,16 @@ public struct Hub: Codable, Sendable, Equatable {
 
     public var routes: Routes?
     var initialRoutes: Routes { routes ?? Routes(origin: origin) }
+    public func workspaceTitle(note: String?) -> String {
+        let local = NearbyHub.clean(note ?? "")
+        let title = local.isEmpty ? NearbyHub.clean(name) : local
+        return title.isEmpty ? "工作台 " + pin.prefix(6) : title
+    }
+    func withVerifiedName(_ value: String?) -> Hub {
+        let display = NearbyHub.clean(value ?? "")
+        guard !display.isEmpty, display != name else { return self }
+        return Hub(origin: origin, pin: pin, name: display, token: token, routes: routes)
+    }
     public var valid: Bool {
         isHexKey(token) && isHexKey(pin) && initialRoutes.valid &&
             [initialRoutes.lan, initialRoutes.tailscale, initialRoutes.relay].contains(origin.absoluteString)

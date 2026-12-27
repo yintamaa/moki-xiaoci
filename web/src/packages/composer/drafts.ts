@@ -4,14 +4,16 @@ export type Draft = Readonly<{
   text: string;
   fields: Readonly<Record<string, string>>;
   retryKey?: string;
+  retryIntent?: string;
 }>;
 const empty: Draft = { text: "", fields: {} };
 type StoragePort = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-type Options = { storage?: () => StoragePort; namespace?: string; maxAge?: number };
+type Options = { storage?: () => StoragePort; namespace?: string; maxAge?: number; ready?: Promise<void> };
 
-export function createDrafts({ storage, namespace = "drafts", maxAge = 86400000 }: Options = {}) {
+export function createDrafts({ storage, namespace = "drafts", maxAge = 86400000, ready }: Options = {}) {
   const entries = new Map<string, Draft & { updated: number }>();
   const listeners = new Set<() => void>();
+  const pending = new Set<string>();
   const read = (key: string): Draft => entries.get(key) ?? empty;
   let limited = false;
   function persist() {
@@ -30,7 +32,9 @@ export function createDrafts({ storage, namespace = "drafts", maxAge = 86400000 
     }
   }
 
-  if (storage) {
+  let keys:string[] = [];
+  function restore() {
+    if (!storage || entries.size) return;
     try {
       const raw = storage().getItem(namespace);
       if (raw) {
@@ -45,23 +49,26 @@ export function createDrafts({ storage, namespace = "drafts", maxAge = 86400000 
               !value.fields || typeof value.fields !== "object" || Array.isArray(value.fields) ||
               !Object.values(value.fields).every(field => typeof field === "string")) continue;
           entries.set(key, { text: value.text, fields: value.fields, updated: value.updated,
-            retryKey: typeof value.retryKey === "string" ? value.retryKey : undefined });
+            retryKey: typeof value.retryKey === "string" ? value.retryKey : undefined,
+            ...(typeof value.retryIntent === "string" && { retryIntent:value.retryIntent }) });
         }
         if (saved.length !== entries.size) persist();
       }
     } catch {
       try { storage().removeItem(namespace); } catch { /* Warn if writing also fails. */ }
     }
+    // Navigation only needs the most recent non-empty keys, not every keystroke.
+    keys = [...entries].filter(([, draft]) => draft.text.trim()).map(([key]) => key).reverse();
   }
-
-  // Navigation only needs the most recent non-empty keys, not every keystroke.
-  let keys = [...entries].filter(([, draft]) => draft.text.trim()).map(([key]) => key).reverse();
+  const loaded = ready?.then(restore);
+  if (!loaded) restore();
 
   // Compare snapshots, not text. Deleting and retyping the same words is a new edit.
   function replace(key: string, before: Draft, next: Draft) {
     if (read(key) !== before) return false;
     entries.delete(key);
-    if (next.text) entries.set(key, { text: next.text, fields: { ...next.fields }, retryKey: next.retryKey, updated: Date.now() });
+    if (next.text) entries.set(key, { text: next.text, fields: { ...next.fields }, retryKey: next.retryKey,
+      ...(next.retryIntent !== undefined && { retryIntent:next.retryIntent }), updated: Date.now() });
     if (next.text.trim()) {
       if (keys[0] !== key) keys = [key, ...keys.filter(item => item !== key)];
     } else if (keys.includes(key)) keys = keys.filter(item => item !== key);
@@ -69,7 +76,30 @@ export function createDrafts({ storage, namespace = "drafts", maxAge = 86400000 
     listeners.forEach(notify => notify());
     return true;
   }
+  // Reserve an operation only on an explicit send. The host describes the
+  // target and mode without tickets, secrets, attachments or another copy of
+  // the text. An uncertain receipt is never an instruction to resend.
+  function begin(key: string, before: Draft, newKey: () => string, intent?: string) {
+    if (!before.text.trim() || read(key) !== before || pending.has(key)) return;
+    const id = before.retryKey && before.retryIntent === intent ? before.retryKey : newKey();
+    pending.add(key);
+    replace(key, before, { ...before, retryKey:id, retryIntent:intent });
+    const submitted = read(key);
+    let done = false;
+    return {
+      key:id,
+      current: () => read(key) === submitted,
+      finish(result: "accepted" | "rejected" | "unknown" | "cancelled") {
+        if (done) return;
+        done = true;
+        pending.delete(key);
+        if (result !== "unknown") replace(key, submitted, result === "accepted" ? empty :
+          result === "cancelled" ? before : { text:before.text, fields:before.fields });
+      },
+    };
+  }
   return {
+    loaded, begin,
     read, replace,
     keys: (): readonly string[] => keys,
     clear: (key: string, before: Draft) => replace(key, before, empty),

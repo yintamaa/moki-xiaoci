@@ -66,7 +66,7 @@ export function useQuota(source: QuotaSource | undefined) {
         setError("");
       } catch (failure: any) {
         if (!request.signal.aborted) setError(failure?.status === 404 ? "当前工作台不支持查询套餐额度，请先更新 Hub。"
-          : failure?.status === 503 ? "尚未启用 Agent 协同，请先连接执行电脑。"
+          : failure?.status === 503 && failure.message?.includes("未启用 Agent") ? "尚未启用 Agent 协同，请先连接执行电脑。"
           : "无法获取工具列表，请检查工作台连接后重试。");
       } finally {
         if (!request.signal.aborted) {

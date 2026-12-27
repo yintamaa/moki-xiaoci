@@ -10,10 +10,14 @@ import org.json.JSONObject
 
 typealias Hub = io.github.yintamaa.lifeagent.mobile.Hub
 
-/** App settings, kept in one SharedPreferences file. */
+/** Native connection settings and local-only display names. */
 class Prefs(context: Context) {
     private val sp: SharedPreferences =
         context.applicationContext.getSharedPreferences("lifeagent", Context.MODE_PRIVATE)
+    internal val workspaceNotes: SharedPreferences =
+        context.applicationContext.getSharedPreferences("local-hub-notes", Context.MODE_PRIVATE)
+
+    internal fun workspaceTitle(target: Hub) = target.workspaceTitle(workspaceNotes.getString(target.pin, null))
 
     init { Connections.preferences = sp }
 

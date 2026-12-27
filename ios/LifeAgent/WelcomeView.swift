@@ -103,7 +103,7 @@ struct WelcomeView: View {
                             manualEntry
                         } else {
                             title(cancel == nil ? "你好，我是小刺" : "添加工作台", size: 28)
-                            Text("选择要连接的电脑。同账号 Tailscale 设备可直接连接。").lineSpacing(3)
+                            Text("连接保存会话的工作台。进入「新建会话」后可以选执行电脑。").lineSpacing(3)
                             if cancel != nil { Text("成功后打开新工作台，原配对保留。").font(.footnote) }
                             feedback
                             if let retry { action("重试连接", primary: true) { start(retry) } }
@@ -127,7 +127,7 @@ struct WelcomeView: View {
                                         .foregroundStyle(ink).background(soft, in: RoundedRectangle(cornerRadius: 16))
                                     }.buttonStyle(.plain)
                                 }
-                                action("刷新附近的 Hub", plain: true) { discovery.start() }
+                                action("刷新附近的工作台", plain: true) { discovery.start() }
                             }
                             .onAppear { if phase == .active { discovery.start() } }
                             .onDisappear { discovery.stop() }
@@ -188,7 +188,7 @@ struct WelcomeView: View {
         } else {
             codeEntry
         }
-        action(selected == nil ? "返回" : "返回选择 Hub", plain: true) {
+        action(selected == nil ? "返回" : "返回选择工作台", plain: true) {
             if selected != nil { entry = "" }
             selected = nil
             manual = false
@@ -329,7 +329,7 @@ struct WelcomeView: View {
                 return
             }
             guard selected.accepts(code) else {
-                error = "配对码与所选 Hub 或线路不符。请核对电脑和网络，或返回重选。"
+                error = "配对码与所选工作台或线路不符。请核对电脑和网络，或返回重选。"
                 return
             }
             start(code)

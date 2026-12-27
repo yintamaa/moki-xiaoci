@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { desk } from "../lib/desktop";
 import { PlatformMark, tintFor } from "../platform";
 import type { Platform } from "../types";
 
@@ -8,7 +9,7 @@ export function Avatar({ title, src, platform, size = 36, badge = true }: { titl
   return (
     <span className="avatar" style={{ width: size, height: size }}>
       {src && !broken ? (
-        <img src={src} alt="" onError={() => setBroken(true)} referrerPolicy="no-referrer" />
+        <img src={desk.api(src)} alt="" onError={() => setBroken(true)} referrerPolicy="no-referrer" />
       ) : (
         <span className="avatar-fallback" style={{ background: tintFor(title), fontSize: Math.round(size * 0.42) }}>{initial}</span>
       )}

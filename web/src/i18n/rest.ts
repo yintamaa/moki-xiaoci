@@ -36,6 +36,7 @@ export const rest = {
   "发送未确认，草稿已保留。请先核对会话再重试。": "Delivery unconfirmed. Your draft is saved. Check the session before retrying.",
   "会话可能已创建。草稿已保留，请先查看会话列表。": "The session may already exist. Your draft is saved. Check the session list first.",
   "上次发送未确认，请先核对会话再重试。": "Last delivery unconfirmed. Check the session before retrying.",
+  "草稿已变化，请核对后重试。": "The draft changed. Check it and try again.",
   // lib/workMessages
   "未命名会话": "Untitled session",
   "原窗口会话": "Original window session",

@@ -52,7 +52,7 @@ class WelcomeActivity : Activity() {
     private var manual = false
     private var selected: NearbyHub? = null
     private var preferCode = false
-    private val notes by lazy { getSharedPreferences("local-hub-notes", MODE_PRIVATE) }
+    private val notes get() = prefs.workspaceNotes
     private fun hubTitle(row: NearbyHub) = notes.getString(row.noteKey, null)?.takeIf { it.isNotBlank() } ?: row.title
     private var entry = ""
     private var relay = ""
@@ -127,7 +127,7 @@ class WelcomeActivity : Activity() {
                     render()
                 }
             }
-            action("刷新附近的 Hub", plain = true, parent = nearby) { browse() }
+            action("刷新附近的工作台", plain = true, parent = nearby) { browse() }
         }.also { it.start() }
     }
 
@@ -164,7 +164,7 @@ class WelcomeActivity : Activity() {
 
     private val switchHint get() = if (previous.pin.isEmpty())
         "旧版手填地址无法保存。连接成功将替换旧地址，请先保留草稿。"
-    else "切到另一台电脑会保留原配对，暂停短信和通知采集。"
+    else "切换工作台会保留原配对，暂停短信和通知采集。"
 
     private fun chooser(error: String) {
         label("切换工作台", 24, true)
@@ -174,11 +174,12 @@ class WelcomeActivity : Activity() {
             return
         }
         fun title(h: Hub): String {
-            val name = notes.getString(h.pin, null) ?: h.title
-            val similar = (others + previous).count { (notes.getString(it.pin, null) ?: it.title) == name }
+            val name = prefs.workspaceTitle(h)
+            val similar = (others + previous).count { prefs.workspaceTitle(it) == name }
             return if (similar > 1) "$name · ${h.pin.take(8)}" else name
         }
         label("${title(previous)} · 当前")
+        if (!managing && checking == null) label("想换执行电脑？在「新建会话」中点工作区即可。", 14)
         if (error.isNotEmpty()) feedback(error)
         checking?.let { target ->
             label("正在连接${title(target)}…")
@@ -198,17 +199,20 @@ class WelcomeActivity : Activity() {
                             else { prefs.forgetSaved(target); managing = false; render() }
                         } catch (_: Exception) { render("未能移除，请重试。") }
                     }.show()
-            } else action(title(target)) { visit(target) }
+            } else {
+                val name = title(target)
+                action(name) { visit(target, name) }
+            }
         }
         if (!managing) {
             if (prefs.smsEnabled || prefs.notifyEnabled) label("切换会暂停新采集，待上传内容保留在原工作台。", 14)
-            action("添加工作台", primary = others.isEmpty()) { choosing = false; render() }
+            action("添加工作台") { choosing = false; render() }
         }
         if (others.isNotEmpty()) action(if (managing) "完成" else "管理", plain = true) { managing = !managing; render() }
         action("保留当前连接", plain = true) { finish() }
     }
 
-    private fun visit(target: Hub) {
+    private fun visit(target: Hub, name: String) {
         if (checking != null) return
         checking = target
         render()
@@ -221,7 +225,7 @@ class WelcomeActivity : Activity() {
                     render(when {
                         it is PhonePaths.Revoked || it is PairError -> "授权已失效，请通过「添加工作台」重新配对。"
                         ConnectionIssue.identityFailure(it) -> "无法核实电脑身份，已保留当前工作台。"
-                        else -> "暂时连不上${target.title}，请点名称重试。"
+                        else -> "暂时连不上${name}，请点名称重试。"
                     })
                 }
             }
@@ -236,7 +240,7 @@ class WelcomeActivity : Activity() {
             return
         }
         label(if (previous.configured) "添加工作台" else "你好，我是小刺", 28, true)
-        label("选择要连接的电脑。同账号 Tailscale 设备可直接连接。", 15)
+        label("连接保存会话的工作台。进入「新建会话」后可以选执行电脑。", 15)
         if (previous.configured) label(switchHint, 14)
         if (error.isNotEmpty()) feedback(error)
         space(16)
@@ -305,7 +309,7 @@ class WelcomeActivity : Activity() {
                 if (error.isNotEmpty()) feedback(error)
                 action("确认连接", true) { start(personal) }
                 action("改用配对码") { preferCode = true; render() }
-                action("返回选择 Hub", plain = true) { leaveEntry() }
+                action("返回选择工作台", plain = true) { leaveEntry() }
                 return
             }
             label("在这台电脑的「设备配对」中生成配对码，输入 ${row.path.title} 的 12 位直连码。", 15)
@@ -437,7 +441,7 @@ class WelcomeActivity : Activity() {
                 issue.visibility = View.VISIBLE
             }
         }
-        action(if (row != null) "返回选择 Hub" else "返回", plain = true) { leaveEntry() }
+        action(if (row != null) "返回选择工作台" else "返回", plain = true) { leaveEntry() }
     }
 
     private fun leaveEntry() {
@@ -488,7 +492,7 @@ class WelcomeActivity : Activity() {
             val direct = Invite.parse(value)
             when {
                 direct == null || direct.code.length != 12 -> render("请输入所选电脑显示的 12 位直连码。")
-                !row.accepts(direct) -> render("配对码与所选 Hub 或线路不符。请核对电脑和网络，或返回重选。")
+                !row.accepts(direct) -> render("配对码与所选工作台或线路不符。请核对电脑和网络，或返回重选。")
                 else -> start(direct)
             }
             return

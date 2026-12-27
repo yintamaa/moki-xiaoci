@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Md as Markdown } from "../packages/richtext";
 import { Gallery, useGallery } from "../packages/gallery";
 import { parseOutsideKey } from "./agents";
+import { desk } from "./desktop";
 
 type Props = ComponentProps<typeof Markdown> & { session?: string; seq?: number };
 
@@ -17,7 +18,7 @@ function Illustrated({ session, seq, ...props }: Props) {
     const enc = encodeURIComponent;
     const ext = parseOutsideKey(session);
     const route = ext ? "outside/" + enc(ext.node) + "/" + enc(ext.id) : "tasks/" + enc(session);
-    return "/api/" + route + "/events/" + seq + "/image?ref=" + enc(ref);
+    return desk.api("/api/" + route + "/events/" + seq + "/image?ref=" + enc(ref));
   } : undefined;
   return <>
     <Markdown {...props} imageURL={imageURL} openImages={show}/>

@@ -9,6 +9,8 @@ data class Hub(val url: String, val token: String, val gen: Int, val pin: String
                val routes: Routes = Routes.single(url), val queue: Int = gen, val draft: Int = 0) {
     val configured get() = url.isNotEmpty()
     val title get() = NearbyHub.clean(name).ifEmpty { if (pin.isEmpty()) "旧版工作台" else "工作台 " + pin.take(6) }
+    fun workspaceTitle(note: String?) = NearbyHub.clean(note.orEmpty()).ifEmpty { title }
+    internal fun withVerifiedName(value: String?) = copy(name = NearbyHub.clean(value.orEmpty()).ifEmpty { name })
 
     internal fun sameAuthorization(other: Hub) =
         pin == other.pin && token == other.token && (pin.isNotEmpty() || url == other.url)

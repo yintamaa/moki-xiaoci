@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/priority"
+	"github.com/yintamaa/life-agent/pkg/workspace"
 )
 
 const taskSchema = `
@@ -24,6 +25,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   model TEXT NOT NULL DEFAULT '',
   effort TEXT NOT NULL DEFAULT '',
   workspace_effort TEXT NOT NULL DEFAULT '',
+  workspace_target TEXT NOT NULL DEFAULT '',
   conversation_id TEXT NOT NULL DEFAULT '',
   session_id TEXT NOT NULL DEFAULT '',
   workdir TEXT NOT NULL DEFAULT '',
@@ -79,27 +81,28 @@ const (
 
 // Task is one unit of work handed to an agent.
 type Task struct {
-	Automatic        bool      `json:"automatic,omitempty"`
-	ID               string    `json:"id"`
-	Title            string    `json:"title"`
-	Agent            string    `json:"agent"` // preset name, "" = custom
-	Instruction      string    `json:"instruction"`
-	Status           string    `json:"status"`
-	Node             string    `json:"node"`
-	Workspace        string    `json:"workspace"`
-	Runtime          string    `json:"runtime"`
-	Model            string    `json:"model"`
-	Effort           string    `json:"effort,omitempty"`
-	WorkspaceEffort  string    `json:"workspace_effort,omitempty"` // last turn, never a user override
-	ConversationID   string    `json:"conversation_id"`
-	SessionID        string    `json:"session_id"`
-	Workdir          string    `json:"workdir"`
-	Result           string    `json:"result"`
-	Error            string    `json:"error"`
-	CostUSD          float64   `json:"cost_usd"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
-	PendingApprovals int       `json:"pending_approvals"`
+	Automatic        bool                `json:"automatic,omitempty"`
+	ID               string              `json:"id"`
+	Title            string              `json:"title"`
+	Agent            string              `json:"agent"` // preset name, "" = custom
+	Instruction      string              `json:"instruction"`
+	Status           string              `json:"status"`
+	Node             string              `json:"node"`
+	Workspace        string              `json:"workspace"`
+	WorkspaceTarget  *workspace.Location `json:"workspace_target,omitempty"`
+	Runtime          string              `json:"runtime"`
+	Model            string              `json:"model"`
+	Effort           string              `json:"effort,omitempty"`
+	WorkspaceEffort  string              `json:"workspace_effort,omitempty"` // last turn, never a user override
+	ConversationID   string              `json:"conversation_id"`
+	SessionID        string              `json:"session_id"`
+	Workdir          string              `json:"workdir"`
+	Result           string              `json:"result"`
+	Error            string              `json:"error"`
+	CostUSD          float64             `json:"cost_usd"`
+	CreatedAt        time.Time           `json:"created_at"`
+	UpdatedAt        time.Time           `json:"updated_at"`
+	PendingApprovals int                 `json:"pending_approvals"`
 	// ParentID: the team lead this task was dispatched by ("" = standalone).
 	ParentID string `json:"parent_id,omitempty"`
 	// Team: set on team leads and their subtasks.
@@ -231,6 +234,8 @@ type Approval struct {
 	ID        string    `json:"id"`
 	TaskID    string    `json:"task_id"`
 	TaskTitle string    `json:"task_title,omitempty"`
+	Node      string    `json:"node,omitempty"`
+	Workspace string    `json:"workspace,omitempty"`
 	Tool      string    `json:"tool"`
 	Input     string    `json:"input"`
 	Reason    string    `json:"reason"`
@@ -285,9 +290,17 @@ func (s *Store) createLinkedTask(ctx context.Context, t Task, personalID string,
 			return fmt.Errorf("待办不存在或已完成")
 		}
 	}
-	_, err = exec(ctx, `INSERT INTO tasks (automatic, id, title, agent, instruction, status, node, workspace, runtime, model, effort, workspace_effort, conversation_id, parent_id, team, error, created_at, updated_at, change_seq)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.Automatic, t.ID, t.Title, t.Agent, t.Instruction, t.Status, t.Node, t.Workspace, t.Runtime, t.Model, t.Effort, t.WorkspaceEffort, t.ConversationID, t.ParentID, team, t.Error, now, now, s.nextSeq())
+	var target string
+	if t.WorkspaceTarget != nil {
+		b, err := json.Marshal(t.WorkspaceTarget)
+		if err != nil {
+			return err
+		}
+		target = string(b)
+	}
+	_, err = exec(ctx, `INSERT INTO tasks (automatic, id, title, agent, instruction, status, node, workspace, workspace_target, runtime, model, effort, workspace_effort, conversation_id, parent_id, team, error, created_at, updated_at, change_seq)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.Automatic, t.ID, t.Title, t.Agent, t.Instruction, t.Status, t.Node, t.Workspace, target, t.Runtime, t.Model, t.Effort, t.WorkspaceEffort, t.ConversationID, t.ParentID, team, t.Error, now, now, s.nextSeq())
 	if err == nil && draft != nil {
 		err = linkPriorityInput(ctx, tx, t.ID, *t.Team.Priorities.Active, draft)
 	}
@@ -422,16 +435,22 @@ func (s *Store) updateTaskLocked(ctx context.Context, ex execer, id string, p Ta
 }
 
 const taskCols = `t.automatic,` + taskFields
-const taskFields = `t.id, t.title, t.agent, t.instruction, t.status, t.node, t.workspace, t.runtime, t.model, t.effort, t.workspace_effort, t.conversation_id, t.session_id, t.workdir, t.result, t.error, t.cost_usd, t.created_at, t.updated_at, t.parent_id, t.team, t.activity, t.activity_at, t.turn_at,
+const taskFields = `t.id, t.title, t.agent, t.instruction, t.status, t.node, t.workspace, t.workspace_target, t.runtime, t.model, t.effort, t.workspace_effort, t.conversation_id, t.session_id, t.workdir, t.result, t.error, t.cost_usd, t.created_at, t.updated_at, t.parent_id, t.team, t.activity, t.activity_at, t.turn_at,
   (SELECT COUNT(*) FROM approvals a WHERE a.task_id = t.id AND a.status = 'pending' AND a.expires_at > ?)`
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	var created, updated, activityAt, turnAt int64
-	var team string
-	err := sc.Scan(&t.Automatic, &t.ID, &t.Title, &t.Agent, &t.Instruction, &t.Status, &t.Node, &t.Workspace, &t.Runtime, &t.Model, &t.Effort, &t.WorkspaceEffort, &t.ConversationID,
+	var team, target string
+	err := sc.Scan(&t.Automatic, &t.ID, &t.Title, &t.Agent, &t.Instruction, &t.Status, &t.Node, &t.Workspace, &target, &t.Runtime, &t.Model, &t.Effort, &t.WorkspaceEffort, &t.ConversationID,
 		&t.SessionID, &t.Workdir, &t.Result, &t.Error, &t.CostUSD, &created, &updated, &t.ParentID, &team, &t.Activity, &activityAt, &turnAt, &t.PendingApprovals)
 	t.CreatedAt, t.UpdatedAt = fromMS(created), fromMS(updated)
+	if err == nil && target != "" {
+		t.WorkspaceTarget = &workspace.Location{}
+		if jerr := json.Unmarshal([]byte(target), t.WorkspaceTarget); jerr != nil {
+			return t, fmt.Errorf("task %s workspace: %w", t.ID, jerr)
+		}
+	}
 	if activityAt > 0 {
 		at := fromMS(activityAt)
 		t.ActivityAt = &at
@@ -625,9 +644,9 @@ func (s *Store) ExpireApproval(ctx context.Context, id string) error {
 func (s *Store) GetApproval(ctx context.Context, id string) (Approval, error) {
 	var a Approval
 	var created, expires int64
-	err := s.db.QueryRowContext(ctx, `SELECT a.id, a.task_id, IFNULL(t.title, ''), a.tool, a.input, a.reason, a.status, a.decided_by, a.created_at, a.expires_at
+	err := s.db.QueryRowContext(ctx, `SELECT a.id, a.task_id, IFNULL(t.title, ''), IFNULL(t.node, ''), IFNULL(t.workspace, ''), a.tool, a.input, a.reason, a.status, a.decided_by, a.created_at, a.expires_at
 FROM approvals a LEFT JOIN tasks t ON t.id = a.task_id WHERE a.id = ?`, id).
-		Scan(&a.ID, &a.TaskID, &a.TaskTitle, &a.Tool, &a.Input, &a.Reason, &a.Status, &a.DecidedBy, &created, &expires)
+		Scan(&a.ID, &a.TaskID, &a.TaskTitle, &a.Node, &a.Workspace, &a.Tool, &a.Input, &a.Reason, &a.Status, &a.DecidedBy, &created, &expires)
 	a.CreatedAt, a.ExpiresAt = fromMS(created), fromMS(expires)
 	if a.Status == "pending" && time.Now().After(a.ExpiresAt) {
 		a.Status = "expired"

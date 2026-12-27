@@ -1,7 +1,7 @@
 import { tr } from "@life-agent/language/locale";
 import { api, folderActions } from "../api";
 import { useState } from "react";
-import { WorkspaceSetup } from "../packages/workspace-picker";
+import { WorkspaceSetup, computerNames, useComputerName } from "../packages/workspace-picker";
 import { RUNTIME_LABEL } from "../lib/task";
 import { ActionDialog } from "../packages/controls";
 import { ChoiceMenu } from "../packages/model-picker";
@@ -18,7 +18,8 @@ function guidance(name: string) {
 export function RuntimeTools({ onUpdate, ...props }: Omit<RuntimePickerProps, "change" | "nameOf" | "guidance" | "Menu" | "Dialog"> & {
   onUpdate: (info: NodeInfo) => void;
 }) {
-  return <RuntimePicker {...props} Menu={ChoiceMenu} Dialog={ActionDialog} change={async change => onUpdate(await api.changeTool(change))}
+  const computerName = useComputerName();
+  return <RuntimePicker computerName={computerName(props.target.node)} {...props} Menu={ChoiceMenu} Dialog={ActionDialog} change={async change => onUpdate(await api.changeTool(change))}
     nameOf={name => RUNTIME_LABEL[name] ?? name} guidance={guidance}/>;
 }
 
@@ -28,6 +29,7 @@ export function toolTarget(status: NodeStatus, workspace: string) {
 
 export function ProjectTools({ nodes, replace }: {nodes: NodeStatus[]; replace: (next: NodeStatus[]) => void}) {
   const [open, show] = useState(false);
+  const names = computerNames(nodes);
   const update = (info: NodeInfo) => replace(nodes.map(node => node.name === info.name ? {...node, info} : node));
   const computer = nodes.find(node => node.online && node.workspace_access);
   return <>
@@ -49,7 +51,7 @@ export function ProjectTools({ nodes, replace }: {nodes: NodeStatus[]; replace: 
     {nodes.filter(node => node.online && node.info && (node.info.tools || node.info.runtimes?.length)).map(node =>
     (node.info!.workspaces?.length ? node.info!.workspaces : [{ name: "" }]).map(workspace =>
       <section key={JSON.stringify([node.name, workspace.name])}>
-        <h3>{node.name}{workspace.name && ` / ${workspace.name}`}</h3>
-        <RuntimeTools manage target={toolTarget(node, workspace.name)} onUpdate={update}/>
+        <h3>{names(node.name)}{workspace.name && ` / ${workspace.name}`}</h3>
+        <RuntimeTools manage computerName={names(node.name)} target={toolTarget(node, workspace.name)} onUpdate={update}/>
       </section>))}</>;
 }

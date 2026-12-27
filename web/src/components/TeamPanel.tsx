@@ -1,3 +1,4 @@
+import { useComputerName } from "../packages/workspace-picker/computer";
 import { tr } from "@life-agent/language/locale";
 import { ChevronRight, CircleAlert, Play, ShieldAlert, Sigma, Users } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -17,6 +18,7 @@ export function TeamPanel({ task, version, onOpen, onChanged, agentTitles }: {
   onChanged: () => void;
   agentTitles: Record<string, string>;
 }) {
+  const computerName = useComputerName();
   const team = task.team!;
   const [kids, setKids] = useState<Task[]>([]);
   const [busy, setBusy] = useState(false);
@@ -106,8 +108,8 @@ export function TeamPanel({ task, version, onOpen, onChanged, agentTitles }: {
                   <button className="team-kid" onClick={() => onOpen(k.id)} title={k.error || k.instruction}>
                     <span className={`task-dot tone-${st.tone}`} aria-hidden />
                     <span className="team-kid-title">{k.title}</span>
-                    <span className="task-agent">{k.agent ? title(k.agent) : k.node}</span>
-                    <span className="team-kid-node">{k.node}</span>
+                    <span className="task-agent">{k.agent ? title(k.agent) : computerName(k.node)}</span>
+                    <span className="team-kid-node">{k.agent && computerName(k.node)}</span>
                     {k.pending_approvals > 0 && <span className="task-approvals"><ShieldAlert size={12} /> {k.pending_approvals}</span>}
                     <span className={`task-pill tone-${st.tone}`}>{st.label}</span>
                   </button>

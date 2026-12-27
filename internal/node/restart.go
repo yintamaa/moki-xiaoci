@@ -44,14 +44,23 @@ func (n *Node) CheckResumeDir(task, workspace, dir string) error {
 	if !ok || !taskIDRe.MatchString(task) {
 		return errors.New("原工作区不可用")
 	}
+	_, err := n.resumeDir(task, ws, dir)
+	return err
+}
+
+func (n *Node) taskDir(ws Workspace, task string) (string, error) {
 	want := ws.Path
 	if ws.Worktree {
 		want = filepath.Join(n.cfg.DataDir, "worktrees", safeName(ws.Name), task)
 	}
-	path, err := filepath.Abs(want)
+	return filepath.Abs(want)
+}
+
+func (n *Node) resumeDir(task string, ws Workspace, dir string) (string, error) {
+	path, err := n.taskDir(ws, task)
 	info, statErr := os.Stat(path)
 	if err != nil || statErr != nil || !info.IsDir() || path != dir {
-		return errors.New("原会话目录已变化，请检查工作区")
+		return "", errors.New("原会话目录已变化，请检查工作区")
 	}
-	return nil
+	return path, nil
 }

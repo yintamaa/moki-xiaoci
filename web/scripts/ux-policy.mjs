@@ -1,3 +1,5 @@
+import { workbenchChecks } from "./packages/ux-planning/shared-workbench.mjs";
+
 // Interval counts dispatches, not hours. Fresh reviews and regressions take priority.
 export const policy = {
   interval: 3,
@@ -10,5 +12,8 @@ export const policy = {
       task: "从任务列表找到需要自己处理的项，查看原因和后果，再取消返回。比较就地展开和独立详情对连续处理与误操作的影响。" },
     { kind: "local", focus: "失败后 · 知道下一步",
       task: "沿实际请求失败路径检查错误、重试与草稿保留。区分服务故障和空列表，禁止用示例记录兜底。后端根因单列。" },
+    { kind: "structure", focus: "换设备 · 接着处理同一件事",
+      task: "在已授权的隔离环境，从第二台电脑原入口开始。不能先替用户打开主机网址。核对会话、执行电脑与实际回复。区分界面实测和接口检查。缺设备或权限时保留缺口。",
+      checkpoints: workbenchChecks },
   ],
 };

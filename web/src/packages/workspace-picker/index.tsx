@@ -3,9 +3,11 @@ import { useRef, useState, type ComponentType, type ReactNode, type RefObject } 
 import { FolderOpen, Plus, RefreshCw, X } from "lucide-react";
 import { compactPath, projectName, type Computer, type Project, type WorkspaceChoice, type FolderPage, type ProjectChange } from "./choices";
 import { ComputerSelect, FolderBrowser, projectHint } from "./FolderBrowser";
+import { computerNames } from "./computer";
 import "./picker.css";
 
 export * from "./choices";
+export * from "./computer";
 
 export type DialogComponent = ComponentType<{
   title: string; busy: boolean; className: string; onDismiss: () => void; children: ReactNode;
@@ -31,7 +33,7 @@ function mode(ws: Project) {
   return ws.worktree ? tr("独立副本") : tr("原目录");
 }
 
-export function WorkspacePicker({ Menu, Dialog, nodes, options, selected, missing, unconfirmed, busy, error, loading, buttonRef, onSelect, onRefresh, actions }: {
+export function WorkspacePicker({ Menu, Dialog, nodes, options, selected, missing, unconfirmed, busy, error, loading, buttonRef, onSelect, onRefresh, actions, recovery, workspaceLink }: {
   Menu: MenuComponent;
   Dialog: DialogComponent;
   nodes: readonly Computer[];
@@ -46,6 +48,8 @@ export function WorkspacePicker({ Menu, Dialog, nodes, options, selected, missin
   onSelect: (node: string, project: Project) => void;
   onRefresh: () => void;
   actions: FolderActions;
+  recovery?: { href: string; label: string; hint: string };
+  workspaceLink?: { href: string; name: string };
 }) {
   const [adding, open] = useState<string>();
   const [computer, filter] = useState("");
@@ -53,10 +57,20 @@ export function WorkspacePicker({ Menu, Dialog, nodes, options, selected, missin
   const online = nodes.filter(n => n.online);
   const active = computer ? online.find(n => n.name === computer) : online.length === 1 ? online[0] : undefined;
   const visible = computer ? options.filter(item => item.node.name === computer) : options;
-  const offline = nodes.filter(n => !n.online).map(n => n.name);
+  const name = computerNames(nodes);
+  const offline = nodes.filter(n => !n.online).map(n => name(n.name));
   const current = !missing ? selected : undefined;
-  const summary = current ? current.ws.name + (current.node.name !== "local" || options.some(o => o.node.name !== current.node.name) ? " / " + current.node.name : "")
+  const duplicate = current && options.some(o => o.ws.name === current.ws.name && o.node.name !== current.node.name);
+  const computerLabel = current && name(current.node.name);
+  const summary = current && duplicate ? computerLabel + " / " + current.ws.name
+    : current ? current.ws.name + (computerLabel !== "local" || options.some(o => o.node.name !== current.node.name) ? " / " + computerLabel : "")
     : missing ? tr("重选工作区") : loading ? tr("正在读取…") : tr("选择工作区");
+  const recover = !loading && !error && !online.length ? recovery : undefined;
+  const source = !loading && !error && online.length ? workspaceLink : undefined;
+  const empty = !nodes.length ? tr("这个工作台还没有连接电脑")
+    : !online.length || computer && !active ? tr("电脑已离线")
+    : active ? tr("「{0}」已连接，还没有可用项目", name(active.name))
+    : tr("已连接的电脑还没有可用项目");
   const label = tr("节点 / 工作区");
   function close() {
     open(undefined);
@@ -72,12 +86,12 @@ export function WorkspacePicker({ Menu, Dialog, nodes, options, selected, missin
       value={current?.key ?? ""} icon={<FolderOpen size={16} aria-hidden/>}
       prefix={current ? tr("工作区") + " · " : undefined} summary={summary}
       badge={current?.pending ? tr("待重启") : current ? mode(current.ws) : undefined}
-      title={current && [current.node.name, current.ws.path, mode(current.ws)].join(" · ")}
-      accessibleName={current ? tr("节点 / 工作区，{0} / {1}", current.node.name, current.ws.name) + " · " + (current.pending ? tr("待重启") : mode(current.ws)) : label + "，" + summary}
+      title={current && [computerLabel, current.ws.path, mode(current.ws)].join(" · ")}
+      accessibleName={current ? tr("节点 / 工作区，{0} / {1}", computerLabel, current.ws.name) + " · " + (current.pending ? tr("待重启") : mode(current.ws)) : label + "，" + summary}
       beforeList={online.length > 1 || computer ? clear => <ComputerSelect nodes={nodes} value={computer} all onChange={name => { clear(); filter(name); }}/> : undefined}
       disabled={busy} searchLabel={visible.length > 3 ? tr("搜索项目、电脑或路径") : undefined}
-      emptyLabel={loading ? tr("正在读取…") : error || tr("没有可选的工作区")}
-      choices={visible.map(({key, node, ws, pending}) => ({ value: key, label: ws.name, detail: node.name,
+      emptyLabel={loading ? tr("正在读取…") : error || empty}
+      choices={visible.map(({key, node, ws, pending}) => ({ value: key, label: ws.name, detail: name(node.name),
         title: ws.path, description: [pending && tr("待重启"), mode(ws), compactPath(ws.path)].filter(Boolean).join(" · ") }))}
       onChange={key => {
         const item = options.find(o => o.key === key);
@@ -86,10 +100,18 @@ export function WorkspacePicker({ Menu, Dialog, nodes, options, selected, missin
       footer={dismiss => <footer className="workspace-actions">
         {error && options.length > 0 && <p role="alert">{error}</p>}
         {offline.length > 0 && <p>{tr("已离线 · {0}", offline.join("、"))}</p>}
-        {!loading && !error && options.length === 1 && nodes.length === 1 && <p>{tr("当前只接入了这一个工作区。")}</p>}
+        {source && <div className="workspace-source">
+          <p>{tr("当前工作台 · {0}", source.name)}</p>
+          <a href={source.href} onClick={dismiss}>{tr("切换工作台")}</a>
+        </div>}
+        {!source && !loading && !error && options.length === 1 && nodes.length === 1 && <p>{tr("当前只接入了这一个工作区。")}</p>}
         {active?.workspace_restart && <p>{tr("新添加的工作区要等电脑工作台完整重启后才能发送。")}</p>}
         {active && !loading && !error && projectHint(active) && <p>{projectHint(active)}</p>}
+        {active?.project_access === "ready" && !visible.length && !loading && !error &&
+          <p>{tr("点「添加工作区」，选择已有文件夹或新建项目。")}</p>}
+        {recover && <p>{recover.hint}</p>}
         <div>
+          {recover && <a href={recover.href} onClick={dismiss}>{recover.label}</a>}
           {!!online.length && <button type="button" disabled={loading || !!error || !!computer && !active ||
             !!active && active.project_access !== "ready" && (!active.workspace_access || active.workspace_access === "restart")}
             onClick={() => { dismiss(); open(active?.name ?? current?.node.name ?? ""); }}><Plus size={16}/>{tr("添加工作区")}</button>}
@@ -103,7 +125,7 @@ export function WorkspacePicker({ Menu, Dialog, nodes, options, selected, missin
     {changing && <Dialog className="workspace-add" title={tr("更换工作区")} busy={false} onDismiss={close}>
       <h3>{tr("上次发送还未确认")}</h3>
       <p>{tr("请先核对会话列表。更换工作区后再发送，可能会重复执行。")}</p>
-      <p className="workspace-path">{changing.node} / {changing.ws.name} · {mode(changing.ws)} · {changing.ws.path}</p>
+      <p className="workspace-path">{name(changing.node)} / {changing.ws.name} · {mode(changing.ws)} · {changing.ws.path}</p>
       <footer>
         <button type="button" data-initial-focus className="btn btn-quiet" onClick={close}>{tr("取消")}</button>
         <button type="button" className="btn btn-primary" onClick={() => {
@@ -123,14 +145,15 @@ export function WorkspaceSetup({ Dialog, nodes, initial = "", actions, onClose, 
   const computer = nodes.find(n => n.online && n.name === name);
   const legacy = computer?.workspace_access && computer.workspace_access !== "restart" && computer.project_access !== "ready";
   if (computer && (native || legacy)) {
-    return <AddWorkspace Dialog={Dialog} computer={computer} actions={actions} onClose={onClose} onAdded={p => onAdded(name, p)}/>;
+    return <AddWorkspace Dialog={Dialog} computer={computer} label={computerNames(nodes)(name)} actions={actions} onClose={onClose} onAdded={p => onAdded(name, p)}/>;
   }
   return <FolderBrowser key={name} Dialog={Dialog} nodes={nodes} computer={computer} value={name} onChange={setName}
     actions={actions} onClose={onClose} onNative={() => useNative(true)} onAdded={p => onAdded(name, p)}/>;
 }
 
-export function AddWorkspace({Dialog, computer, actions, onClose, onAdded}: {
+export function AddWorkspace({Dialog, computer, label, actions, onClose, onAdded}: {
   Dialog: DialogComponent;
+  label?: string;
   computer: Computer; actions: FolderActions; onClose: () => void; onAdded: (project: Project) => void;
 }) {
   const [path, setPath] = useState("");
@@ -167,7 +190,7 @@ export function AddWorkspace({Dialog, computer, actions, onClose, onAdded}: {
     <header><h3>{tr("添加工作区")}</h3>
       <button type="button" className="btn btn-quiet" disabled={pending} aria-label={tr("关闭")} onClick={onClose}><X size={18}/></button>
     </header>
-    <p>{tr("执行电脑 · {0}", node)}</p>
+    <p>{tr("执行电脑 · {0}", label || computerNames([computer])(node))}</p>
     {computer.workspace_restart && <p>{tr("可以先保存工作区和草稿。请等任务、待发和审批结束后完整重启电脑工作台，再刷新列表。")}</p>}
     {project ? <>
       <label>{tr("工作区名称")}

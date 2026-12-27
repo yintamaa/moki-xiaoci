@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { InboxTriage } from "./InboxTriage";
 import { postJSON, req } from "../api";
 import { receiptHref } from "../lib/task";
+import { desk } from "../lib/desktop";
 import { DailyReminder, PriorityBrief, reminderSeen, type Action, type Brief, type Item, type Reminder } from "../packages/priority";
 import { messageSummary, messageText } from "../packages/message-display";
 import { CheckInLink } from "../packages/priority/CheckInLink";
@@ -19,7 +20,7 @@ const change = async ({ personal, ...action }: Action) => {
   await postJSON<void>("/api/priorities", action, admin);
 };
 const setCapture = (enabled: boolean) => postJSON<void>("/api/priorities/capture", { enabled }, admin);
-const reminderKey = "life-agent.last-brief";
+const reminderKey = desk.storageKey("life-agent.last-brief");
 let viewed = "";
 const seen = (day: string, attentionAt?: number) => {
   if (reminderSeen(viewed, day, attentionAt)) return true;

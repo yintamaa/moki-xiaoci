@@ -21,6 +21,23 @@ test("both people must review the same complete patch in one team", () => {
   assert.equal(decision({ ...task, model: "default" }, [child], hash), "hold");
 });
 
+test("only a scoped review needs independent results for every original step", async () => {
+  const { verifyCandidate } = await import("../scripts/ux-integration.mjs");
+  const checkpoints = { entry: "reopen", upgrade: "upgrade and resume" };
+  const entry = { state: "passed", detail: "same history after reopening" };
+  const report = observations => "UX_DESIGN=" + JSON.stringify({ observations }) + "\n" + result;
+  const vote = observations => decision(task, [{ ...child, result: report(observations) }], hash, checkpoints);
+  assert.equal(decision(task, [child], hash), "accept");
+  assert.equal(decision(task, [child], hash, checkpoints), "hold");
+  assert.equal(vote({ entry }), "hold");
+  for (const state of ["failed", "unverified"]) assert.equal(vote({ entry, upgrade: { state, detail: "blocked" } }), "hold");
+  const observations = { entry, upgrade: { state: "passed", detail: "same thread after upgrade" } };
+  assert.equal(vote(observations), "accept");
+  const item = { hash, kind: "local", checkpoints, typed: true, peerReplied: true,
+    evidence: { baseline: "A", candidate: "B", desktop: "keys", mobile: "touch", cost: "cost", counterexample: "other", observations } };
+  await assert.rejects(verifyCandidate("", "", item, { task, children: [child] }), /双人同意/);
+});
+
 test("retire reviewed items without conflating acceptance and delivery", () => {
   const offer = { cycle: 4, candidate: { hash, typed: true } };
   const review = { cycle: 5, review: { hash, vote: "accept" } };

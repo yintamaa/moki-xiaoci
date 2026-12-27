@@ -67,7 +67,7 @@ def start_reader():
             time.sleep(0.15)
 
 
-def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout=45, alongside=None):
+def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout=45, alongside=None, occurrence=0):
     alternatives = label if isinstance(label, tuple) else (label,)
     end = time.monotonic() + timeout
     report = time.monotonic() + 5
@@ -79,12 +79,16 @@ def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout
             report = time.monotonic() + 10
         nodes = snapshot(reader)
         labels = []
+        skip = occurrence
         for node in nodes:
             values = [node.get("text", ""), node.get("content-desc", ""), node.get("resource-id", ""), node.get("class", "")]
             labels.extend(v for v in values if v)
             if not any((name in v if match == "contains" else name == v) for name in alternatives for v in values):
                 continue
             if clickable and node.get("clickable") != "true":
+                continue
+            if skip:
+                skip -= 1
                 continue
             if tap:
                 left, top, right, bottom = map(int, re.findall(r"-?\d+", node["bounds"]))
@@ -250,31 +254,73 @@ def check_phone_actions():
     print("Phone actions", centers, flush=True)
 
 
+def verify_approval_sources():
+    find("更多页面", tap=True)
+    # Tap the link after the two approvals arrive, not its moving text child.
+    find("待我审批 2", tap=True, clickable=True)
+    find("2 条待审批操作", match="contains")
+    targets = ("执行电脑 · 书房电脑（主电脑） · simulator", "执行电脑 · 笔记本 · studio")
+    sources = [find(targets, match="contains", occurrence=i) for i in range(2)]
+    if set(sources) != {label + "\n工作区 · sample" for label in targets}:
+        raise RuntimeError("Approval previews must distinguish computers sharing a project name")
+    for i, verb in enumerate(("批准", "拒绝")):
+        find(verb + "…", tap=True, occurrence=i)
+        find("确认" + verb + "这次操作？")
+        dialog = find("允许 Agent" if verb == "批准" else "仅拒绝本次操作", match="contains")
+        if sources[i] not in dialog:
+            raise RuntimeError("Approval confirmation changed the target computer")
+        if verb == "批准":
+            find("我已核对这是本次要执行的完整命令")
+            if any(can_tap(n, "确认批准") for n in snapshot(reader)):
+                raise RuntimeError("Command approval is enabled before confirmation")
+        find("取消", tap=True)
+        find("2 条待审批操作", match="contains")
+    shell("input", "keyevent", "KEYCODE_BACK")
+    find("切换工作台，当前为书房电脑", match="contains")
+    find("关闭", tap=True)
+    print("Both approval confirmations retained the selected computer and were cancelled", flush=True)
+
+
+def check_project_filter(computer, conversation):
+    # The two shortcuts follow recently used projects. A third project may
+    # already occupy one, so exercise the same overflow menu a user sees.
+    find("全部项目", clickable=True)
+    label = "sample · " + computer
+    if any(label in (n.get("text"), n.get("content-desc")) for n in snapshot(reader)):
+        find(label, tap=True)
+    else:
+        find("选择项目", tap=True)
+        find("sample / " + computer, tap=True, match="contains")
+    find(label)
+    find(conversation, match="contains")
+
+
 def verify_remote_project():
-    """Drive the second Hub's real paired node. Only the T3 CLI is a fixture."""
+    """Drive the shared workbench's real paired node with a disposable T3 CLI."""
     find("新建会话", tap=True, clickable=True)
-    find("节点 / 工作区，simulator / sample", tap=True, match="contains")
-    find("执行电脑 · studio", match="contains")
+    find("节点 / 工作区，书房电脑（主电脑） / sample", tap=True, match="contains")
+    find("执行电脑 · 笔记本", match="contains")
     marker = sys.argv[3] + ".node"
     try:
         with open(marker, "x", encoding="utf-8"):
-            find("已离线 · studio", match="contains")
+            find("已离线 · 笔记本", match="contains")
     finally:
         os.unlink(marker)
     # No tap on refresh, no dismissal of the menu.
-    find("执行电脑 · studio", tap=True, match="contains")
-    find("没有可选的工作区")
+    find("执行电脑 · 笔记本", tap=True, match="contains")
+    find("「笔记本」已连接，还没有可用项目")
     find("添加工作区", tap=True)
     find("Shared", tap=True, match="contains")
     find("existing", tap=True, match="contains")
     find("使用此文件夹", tap=True)
-    find("节点 / 工作区，studio / existing", tap=True, match="contains")
+    find("节点 / 工作区，笔记本 / existing", tap=True, match="contains")
     find("添加工作区", tap=True)
     find("新建项目", tap=True)
     find("项目名称", match="contains")
-    shell("input", "text", "android182")
+    # Deliberately collide with simulator/sample on the other computer.
+    shell("input", "text", "sample")
     find("创建并选用", tap=True, clickable=True)
-    find("节点 / 工作区，studio / android182", match="contains")
+    find("节点 / 工作区，笔记本 / sample", match="contains")
     find("运行工具，选择工具", tap=True, match="contains")
     find("T3 Code / 在此项目启用", tap=True, match="contains")
     find("运行工具，T3 Code", match="contains")
@@ -282,34 +328,120 @@ def verify_remote_project():
     shell("input", "text", "hello182")
     find("发送", tap=True, clickable=True)
     find("ok")
+    find("笔记本")
+    find("sample")
+    find("思考等级由原工具管理")
     find("android.widget.EditText", tap=True, clickable=True)
     shell("input", "text", "again182")
     find("发送", tap=True, clickable=True)
+    find("未收到工作台回执", match="contains")
+    lost_at = time.monotonic()
     find("continued")
+    find("desktop186")
+    find("desktop-replied")
+    # Terminate the phone app. Its first new page request returns 503.
+    # No pairing code, launch URL or task ID is supplied on recovery.
+    print(f"Force-stopping {time.monotonic() - lost_at:.2f}s after the missing receipt", flush=True)
+    shell("am", "force-stop", package)
+    shell("am", "start", "-W", "-n", component)
+    find("暂时连不上工作台")
+    find("书房电脑", match="contains")
+    find("重试", tap=True)
+    find("会话", tap=True, clickable=True)
+    find("hello182", tap=True, match="contains")
+    find("笔记本")
+    find("sample")
+    find("desktop186")
+    find("desktop-replied")
+    find("思考等级由原工具管理")
+    find("上次发送未确认", match="contains")
+    if find("android.widget.EditText", clickable=True) != "again182":
+        raise RuntimeError("Missing unconfirmed phone draft after reconnect")
+    # Manually retry the unchanged draft after checking the shared thread.
+    # The server checks the original receipt and counts actual executions.
+    find("发送", tap=True, clickable=True)
+    for _ in range(60):
+        if any(n.get("class") == "android.widget.EditText" and n.get("text") != "again182"
+               for n in snapshot(reader)):
+            break
+        time.sleep(0.15)
+    else:
+        raise RuntimeError("The retried phone draft was not acknowledged")
+    find("android.widget.EditText", tap=True, clickable=True)
+    shell("input", "text", "back186")
+    find("发送", tap=True, clickable=True)
+    find("phone-replied")
     find("返回", tap=True)
+    verify_approval_sources()
+    check_project_filter("书房电脑（主电脑）", "模拟器会话")
+    check_project_filter("笔记本", "hello182")
+    find("全部项目", tap=True, clickable=True)
+    # The tab's accessible label now also contains its approval count.
+    find("今天", tap=True, clickable=True, match="contains")
     find("新建会话", tap=True, clickable=True)
-    find("节点 / 工作区，studio / android182", match="contains")
-    find("返回", tap=True)
-    print("Paired project browser, bind, create, tool selection and follow-up passed", flush=True)
+    find("节点 / 工作区，笔记本 / sample", tap=True, match="contains")
+    # Go back to the saved workbench through the empty menu, without
+    # changing where the last conversation ran or creating a new one.
+    marker = sys.argv[3] + ".all"
+    try:
+        with open(marker, "x", encoding="utf-8"):
+            find("电脑已离线")
+            find("笔记本", match="contains")
+            find("请切到保存会话的工作台", match="contains")
+            find("切换工作台", tap=True)
+            find("书房电脑 · 当前")
+    finally:
+        os.unlink(marker)
+    print("Paired project browser, bind, create, tool selection and desktop handoff passed", flush=True)
+
+
+def add_workbench(code):
+    find("添加工作台", tap=True)
+    find("连接保存会话的工作台。进入「新建会话」后可以选执行电脑。")
+    find("输入配对码或粘贴邀请", tap=True)
+    find("android:id/edit", tap=True)
+    shell("input", "text", code)
+    shell("input", "keyevent", "KEYCODE_ENTER")
 
 
 def verify_workspaces(draft):
-    """Use only UI for pairing and switching, and a disposable second Hub."""
+    """Use only UI for pairing and switching, and the disposable workbenches."""
     find("更多页面", tap=True)
-    find("切换工作台，当前为测试工作台", tap=True, match="contains")
+    find("切换工作台，当前为测试工作台", match="contains")
+    find("手机设置", tap=True)
+    find("测试工作台")
+    find("切换工作台", tap=True)
     find("测试工作台 · 当前")
+    find("想换执行电脑？在「新建会话」中点工作区即可。")
     find("本机备注", tap=True)
     find("android.widget.EditText", tap=True)
     shell("input", "text", "Desk185")
     find("保存", tap=True)
     find("Desk185 · 当前")
     find("保留当前连接", tap=True)
+    find("Desk185")
+    shell("input", "keyevent", "KEYCODE_BACK")
     find("切换工作台，当前为Desk185", tap=True, match="contains")
-    find("添加工作台", tap=True)
-    find("输入配对码或粘贴邀请", tap=True)
-    find("android:id/edit", tap=True)
-    shell("input", "text", sys.argv[2])
-    shell("input", "keyevent", "KEYCODE_ENTER")
+    # A phone paired only to the other computer starts with its own
+    # history and no executor. The user follows the workbench's hint.
+    add_workbench(sys.argv[4])
+    find("切换工作台，当前为笔记本", match="contains")
+    find("手机当前连接的是「笔记本」", match="contains")
+    # The inline shortcut on Today opens the local, already paired list.
+    # Cancelling must leave this computer's own history accessible.
+    find("切换工作台", tap=True)
+    find("笔记本 · 当前")
+    find("保留当前连接", tap=True)
+    find("会话", tap=True, clickable=True)
+    find("本机任务", match="contains")
+    find("今天", tap=True, clickable=True)
+    find("新建会话", tap=True, clickable=True)
+    find("请切到「书房电脑」查看共同会话", match="contains")
+    find("节点 / 工作区，选择工作区", tap=True, match="contains")
+    find("这个工作台还没有连接电脑")
+    find("切换工作台", tap=True)
+    find("笔记本 · 当前")
+    add_workbench(sys.argv[2])
     find("切换工作台，当前为书房电脑", match="contains")
     find("小刺", tap=True, clickable=True)
     find("近 7 天常提", match="contains")
@@ -324,8 +456,6 @@ def verify_workspaces(draft):
     find("今天", tap=True, clickable=True)
     find("新建会话", clickable=True)
     verify_remote_project()
-    find("切换工作台，当前为书房电脑", tap=True, match="contains")
-    find("书房电脑 · 当前")
     find("Desk185", tap=True)
     find("切换工作台，当前为Desk185", match="contains")
     find("继续草稿", tap=True)
@@ -349,11 +479,27 @@ def verify_workspaces(draft):
     finally:
         os.unlink(sys.argv[3])
     find("书房电脑", tap=True)
-    find("切换工作台，当前为书房电脑", tap=True, match="contains")
+    find("切换工作台，当前为书房工作台", tap=True, match="contains")
+    find("书房工作台 · 当前")
+    find("笔记本", tap=True)
+    find("切换工作台，当前为笔记本", match="contains")
+    find("请切到「书房工作台」查看共同会话", match="contains")
+    find("新建会话", tap=True, clickable=True)
+    find("节点 / 工作区，资料机 / sample", tap=True, match="contains")
+    find("当前工作台 · 笔记本", match="contains")
+    find("切换工作台", tap=True)
+    find("笔记本 · 当前")
+    find("保留当前连接", tap=True)
+    find("节点 / 工作区，资料机 / sample", match="contains")
+    find("返回", tap=True)
+    find("会话", tap=True, clickable=True)
+    find("本机任务", match="contains")
+    find("今天", tap=True, clickable=True)
+    find("切换工作台，当前为笔记本", tap=True, match="contains")
     find("测试工作台", tap=True)
     find("切换工作台，当前为测试工作台", match="contains")
     find("继续草稿")
-    print("Two paired workspaces: isolated draft, switch back, HTTP 503 kept original host and retry succeeded", flush=True)
+    print("Three paired workspaces: isolated draft, switch back, HTTP 503 kept original host and retry succeeded", flush=True)
 
 
 def verify_paired_release():
@@ -398,9 +544,14 @@ reader = start_reader()
 adb("install", signed_apk(previous or current) if current else "android/app/build/outputs/apk/debug/app-debug.apk")
 shell("am", "start", "-W", "-n", component)
 find("扫码连接")
-before = find("刷新附近的 Hub", bounds=True)
-state = find(("暂未发现可加入的 Hub", "无法查找局域网设备", "连接 · 小刺", "申请加入 · 小刺", "局域网 · 配对", "Tailscale · 配对", "Tailscale · 免输码", "Tailscale · 申请免输码"), match="contains")
-if state == "暂未发现可加入的 Hub" and find("刷新附近的 Hub", bounds=True) != before:
+legacy_welcome = previous and tuple(map(int, previous.split("."))) < (0, 6, 10)
+if not legacy_welcome:
+    find("连接保存会话的工作台。进入「新建会话」后可以选执行电脑。")
+refresh = "刷新附近的 Hub" if legacy_welcome else "刷新附近的工作台"
+empty = "暂未发现可加入的 Hub" if legacy_welcome else "暂未发现附近的工作台"
+before = find(refresh, bounds=True)
+state = find((empty, "无法查找局域网设备", "连接 · 小刺", "申请加入 · 小刺", "局域网 · 配对", "Tailscale · 配对", "Tailscale · 免输码", "Tailscale · 申请免输码"), match="contains")
+if state == empty and find(refresh, bounds=True) != before:
     raise RuntimeError("The empty discovery status moved the refresh button")
 find("检查更新 · ", tap=True, match="contains")
 find("小刺 Moki · ", match="contains")

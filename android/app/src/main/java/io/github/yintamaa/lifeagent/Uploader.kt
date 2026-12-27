@@ -86,7 +86,7 @@ object Uploader {
                     // This single item is too large or malformed and would block
                     // the queue forever: set it aside and keep going.
                     Log.w(TAG, "dropping rejected item (${r.code}): ${r.body}")
-                    Status.lastUploadError = "有 1 条记录被 hub 拒绝，已跳过（${HubClient.errorText(r)}）"
+                    Status.lastUploadError = "有 1 条记录被工作台拒绝，已跳过（${HubClient.errorText(r)}）"
                     box.delete(items.map { it.first })
                 }
                 else -> {

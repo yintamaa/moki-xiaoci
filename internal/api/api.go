@@ -51,6 +51,9 @@ type Server struct {
 	ConnectionChecks func() []pairing.Check
 	WorkspaceName    func() string
 	WorkspaceScope   func() string
+	ComputerLabel    func(string) (string, bool)
+	HostsDesktops    func() bool
+	desktopPanel     http.RoundTripper
 	writes           sync.RWMutex
 	handingOver      bool
 
@@ -69,9 +72,11 @@ type Server struct {
 	Feed         *push.Feed       // notification stream for the Android app; nil when push is disabled
 	Device       *device.Receiver // SMS / notifications reported by phones; nil when disabled
 
-	mu   sync.Mutex
-	subs map[*subscriber]struct{}
-	kick chan string
+	mu         sync.Mutex
+	subs       map[*subscriber]struct{}
+	kick       chan string
+	stopEvents context.CancelFunc
+	eventsDone chan struct{}
 }
 
 type subscriber struct {
@@ -85,12 +90,23 @@ type event struct {
 	Source string `json:"source"`
 }
 
-// NewServer creates a server; call Notify on any data/status change.
+// NewServer starts the event broadcaster. Call Close before closing st.
 func NewServer(st *store.Store, conns map[string]connector.Connector, stats map[string]*connector.Status, static fs.FS) *Server {
 	s := &Server{Controls: map[string]*connector.Control{}, Store: st, Connectors: conns, Statuses: stats, Static: static,
 		subs: map[*subscriber]struct{}{}, kick: make(chan string, 256)}
-	go s.fanout()
+	ctx, stop := context.WithCancel(context.Background())
+	s.stopEvents, s.eventsDone = stop, make(chan struct{})
+	go s.fanout(ctx)
 	return s
+}
+
+// Close stops background event queries and releases connected event streams.
+// The owner of the HTTP server drains requests and closes the store.
+func (s *Server) Close() {
+	if s.stopEvents != nil {
+		s.stopEvents()
+		<-s.eventsDone
+	}
 }
 
 // Notify schedules a "changed" SSE event (coalesced to <= 2/s).
@@ -101,19 +117,25 @@ func (s *Server) Notify(source string) {
 	}
 }
 
-func (s *Server) fanout() {
+func (s *Server) fanout(ctx context.Context) {
+	defer close(s.eventsDone)
 	t := time.NewTicker(500 * time.Millisecond)
 	defer t.Stop()
 	pending := map[string]bool{}
 	for {
 		select {
+		case <-ctx.Done():
+			return
 		case src := <-s.kick:
 			pending[src] = true
 		case <-t.C:
 			if len(pending) == 0 {
 				continue
 			}
-			seq, err := s.Store.CommittedSeq(context.Background())
+			seq, err := s.Store.CommittedSeq(ctx)
+			if ctx.Err() != nil {
+				return
+			}
 			if err != nil {
 				slog.Warn("sse: read seq", "err", err)
 				continue
@@ -177,25 +199,37 @@ func (s *Server) TrackWrites(next http.Handler) http.Handler {
 func (s *Server) PhoneHandler() func(bool, http.ResponseWriter, *http.Request) {
 	handler := s.handler(true)
 	return func(manage bool, w http.ResponseWriter, r *http.Request) {
-		handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), phoneGrant{}, manage)))
+		handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), grantKey{}, pairedGrant{manage: manage})))
 	}
 }
 
-type phoneGrant struct{}
+// DesktopHandler is used only on the authenticated workbench channel.
+// Like a managing phone it can work inside approved projects, never access
+// the host-only pairing panel, local folder picker or owner-input actions.
+func (s *Server) DesktopHandler() http.Handler {
+	handler := s.handler(true)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		granted := pairedGrant{desktop: true, manage: true}
+		handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), grantKey{}, granted)))
+	})
+}
 
-func isPhone(r *http.Request) bool {
-	_, paired := r.Context().Value(phoneGrant{}).(bool)
+type grantKey struct{}
+type pairedGrant struct{ desktop, manage bool }
+
+func isPaired(r *http.Request) bool {
+	_, paired := r.Context().Value(grantKey{}).(pairedGrant)
 	return paired
 }
 
-func phoneManager(r *http.Request) bool {
-	enabled, _ := r.Context().Value(phoneGrant{}).(bool)
-	return enabled
+func pairedManager(r *http.Request) bool {
+	grant, _ := r.Context().Value(grantKey{}).(pairedGrant)
+	return grant.manage
 }
 
-func canManage(r *http.Request) bool { return directLocalRequest(r) || phoneManager(r) }
+func canManage(r *http.Request) bool { return directLocalRequest(r) || pairedManager(r) }
 
-func (s *Server) handler(phone bool) http.Handler {
+func (s *Server) handler(paired bool) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/sources", s.sources)
 	mux.HandleFunc("GET /api/counts", s.counts)
@@ -243,18 +277,24 @@ func (s *Server) handler(phone bool) http.Handler {
 	}
 	protected := s.TrackWrites(mux)
 	var h http.Handler = protected
-	if phone {
+	if paired {
 		h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, pattern := mux.Handler(r)
-			if pattern == "GET /api/node" || strings.HasSuffix(pattern, " /api/device/connect") {
+			if strings.HasPrefix(r.URL.Path, "/desk/") || pattern == "GET /api/node" || strings.HasSuffix(pattern, " /api/device/connect") {
 				http.NotFound(w, r)
 				return
 			}
-			r.RemoteAddr = "paired-phone"
-			// This label is for display only. Only pairlink can issue phoneGrant.
+
+			// User-Agent is for the phone label only, never for permissions.
+			grant, _ := r.Context().Value(grantKey{}).(pairedGrant)
 			platform := "android"
-			if strings.HasPrefix(r.UserAgent(), "LifeAgentIOS/") {
-				platform = "ios"
+			if grant.desktop {
+				platform = "desktop"
+			} else {
+				r.RemoteAddr = "paired-phone"
+				if strings.HasPrefix(r.UserAgent(), "LifeAgentIOS/") {
+					platform = "ios"
+				}
 			}
 			protected.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, platform)))
 		})
@@ -727,6 +767,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-s.Draining:
+			return
+		case <-s.eventsDone:
 			return
 		case <-sub.gone:
 			return

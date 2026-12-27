@@ -413,7 +413,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
   const draftKey = blank ? "assistant-new" : "assistant-" + state.main?.id;
   const previousDraft = useHasDraft("assistant-" + state?.main?.id);
   const nextDraft = useHasDraft("assistant-new");
-  const [text, setText] = useSessionDraft(draftKey);
+  const [text, setText, message] = useSessionDraft(draftKey);
   const [modeDraft, chooseGoal] = useSessionDraft(draftKey + "-goal", true);
   const goalMode = modeDraft as GoalMode | "";
   const [limitDraft, saveLimit] = useSessionDraft(draftKey + "-limit", true);
@@ -425,7 +425,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
   const { accepted, error: sendError } = useSyncExternalStore(submission.subscribe, submission.snapshot);
   const [replyTo, setReplyTo] = useSessionDraft(draftKey + "-reply", true);
   const newGoal = !openGoal && !replyTo ? goalMode : "";
-  const models = useAssistantModels(state, sending, "chat", fresh, () => void load());
+  const models = useAssistantModels(state, sending, "chat", {key:draftKey, value:message}, fresh, () => void load());
   const [err, setErr] = useState("");
   const [tab, setTab] = useState<"chat" | "wall" | "team">("chat");
   const mainRef = useRef<string>("");
@@ -494,14 +494,14 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
   const changed = () => { load(); onCountsChanged?.(); };
   const { stopAction, stopping } = useAssistantStop(live && peek !== state?.main?.id ? state?.main : null, sending, changed, setErr);
   const ready = !!models.available;
-  const canSend = ready && text.trim() && !blocked && !staleReply && !models.incomplete && goal?.state !== "paused" && !stopping;
+  const canSend = ready && text.trim() && !message.retryKey && !blocked && !staleReply && !models.incomplete && goal?.state !== "paused" && !stopping;
   const send = (mode?: "steer" | "background") => {
     if (!canSend || sending) return;
     setErr("");
     follow.current = true;
     void submission.run(
       () => models.send(text.trim(), mode, replyTo || undefined, newGoal || undefined, newGoal ? limit : undefined),
-      () => { setText(""); setReplyTo(""); chooseGoal(""); },
+      () => { setReplyTo(""); chooseGoal(""); },
     );
   };
   const handoff = () => {
@@ -578,7 +578,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
           </div>
           <RunningTray notes={notes} onPeek={onPeek} peek={peek} />
           {(!!state?.approvals?.length || !!Object.keys(questions).length) && <div className="assistant-decisions">
-            {state?.approvals?.map(a => <ApprovalCard key={a.id} approval={a} onDecided={changed}
+            {state?.approvals?.map(a => <ApprovalCard key={a.id} approval={a} task={state.main} onDecided={changed}
               ev={{ type: "approval", seq: 0, at: a.created_at, payload: { id: a.id, tool: a.tool, input: a.input, reason: a.reason, expires_at: a.expires_at } }} />)}
             {Object.entries(questions).map(([id, q]) => <div className="assistant-question" key={id}>
               <span>{q}</span>
@@ -609,7 +609,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
             </div>
             {err && <span className="composer-err" role="alert">{err}</span>}
             {sending && <span className="assistant-models" role="status">{tr("正在发送给小刺…")}</span>}
-            {sendError && <span className="assistant-models" role="alert">{tr("发送未确认，草稿已保留。请先核对对话再重试。")}{sendError}</span>}
+            {sendError && <span className="assistant-models" role="alert">{sendError}</span>}
             {models.picker}
             {!blank && state?.main && !models.switching && !replyTo && !newGoal && goal?.state !== "paused" && <div className="assistant-dispatch">
               {!openGoal && <button type="button" aria-disabled={sending} disabled={!canSend} onClick={() => send("background")}

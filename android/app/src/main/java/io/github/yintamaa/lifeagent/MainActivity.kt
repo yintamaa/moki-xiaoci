@@ -48,6 +48,7 @@ class MainActivity : Activity() {
     private lateinit var defaultAgent: String
     private lateinit var errorView: ScrollView
     private lateinit var errorContent: LinearLayout
+    private var issueDetail: TextView? = null
     private var retryButton: Button? = null
     private var issue: ConnectionIssue? = null
     private var loadedHub: Hub? = null
@@ -251,7 +252,10 @@ class MainActivity : Activity() {
         }
         // Reload when the address or the token changed (e.g. a fixed token
         // after a 401 page), not only the address.
-        if (loadedHub != prefs.hub) load("") else showWorkspaceNote()
+        if (loadedHub != prefs.hub) load("") else {
+            showWorkspaceNote()
+            issue?.let { issueDetail?.text = describeIssue(it) }
+        }
         HubService.start(this)
         content.post(checkConnection)
         if (issue == ConnectionIssue.UNREACHABLE) web.post(recover)
@@ -373,8 +377,7 @@ class MainActivity : Activity() {
         val hub = loadedHub ?: return
         val target = paired?.origin ?: return
         if (hub.pin.isEmpty() || hub != prefs.hub || !sameOrigin(Uri.parse(web.url ?: return))) return
-        val notes = getSharedPreferences("local-hub-notes", MODE_PRIVATE)
-        val note = NearbyHub.clean(notes.getString(hub.pin, "").orEmpty())
+        val note = NearbyHub.clean(prefs.workspaceNotes.getString(hub.pin, "").orEmpty())
         web.evaluateJavascript("""
             if (location.origin === ${JSONObject.quote(target)} && window.LifeAgentPair) {
                 window.LifeAgentWorkspaceNote = ${JSONObject.quote(note)};
@@ -405,6 +408,11 @@ class MainActivity : Activity() {
     private fun switchHub() {
         startActivity(Intent(this, WelcomeActivity::class.java)
             .putExtra(WelcomeActivity.EXTRA_REVOKED, issue == ConnectionIssue.REVOKED))
+    }
+
+    private fun describeIssue(problem: ConnectionIssue): String {
+        val target = prefs.hub
+        return if (target.configured) prefs.workspaceTitle(target) + "\n" + problem.detail else problem.detail
     }
 
     private fun showError(problem: ConnectionIssue) {
@@ -443,7 +451,8 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
             })
             addView(TextView(context).apply {
-                text = problem.detail
+                issueDetail = this
+                text = describeIssue(problem)
                 textSize = 16f
                 setTextColor(ink)
                 setLineSpacing(0f, 1.18f)

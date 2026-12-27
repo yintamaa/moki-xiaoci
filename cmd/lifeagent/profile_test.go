@@ -178,6 +178,7 @@ func TestProfileLocalCodex(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := api.NewServer(st, nil, nil, nil)
+	defer srv.Close()
 	srv.Work = m
 	handler := srv.Handler()
 	get := func(path string, out any) {

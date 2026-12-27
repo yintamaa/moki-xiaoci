@@ -42,7 +42,7 @@ import (
 // and never bind this one-use test invitation to a network interface.
 func TestPhoneSimulator(t *testing.T) {
 	platform := os.Getenv("MOBILE_TEST_PLATFORM")
-	host, code := "127.0.0.1", "ZZZZZ0000000"
+	host := "127.0.0.1"
 	switch platform {
 	case "android":
 		host = "10.0.2.2" // The Android emulator's alias for the host loopback.
@@ -85,7 +85,9 @@ func TestPhoneSimulator(t *testing.T) {
 		ID: "live", Title: "后台同步样例", Node: "simulator", Workspace: "sample", Runtime: "codex",
 		Status: store.TaskRunning,
 	}))
-	preview := filepath.Join(dir, "pictures")
+	// Both registered projects have the same directory name. The terminal
+	// windows below belong to a separate, unregistered third directory.
+	preview := filepath.Join(dir, "sample")
 	must(t, os.Mkdir(preview, 0700))
 	sample, err := os.ReadFile(filepath.Join(web, "icon-192.png"))
 	must(t, err)
@@ -124,6 +126,7 @@ func TestPhoneSimulator(t *testing.T) {
 	_, err = db.AppendTaskEvent(ctx, "illustrated", "result", map[string]string{"text": reply}, time.Now())
 	must(t, err)
 	app := api.NewServer(db, nil, nil, os.DirFS(web))
+	defer app.Close()
 	// A real, already finished receipt. The handset can open the exact
 	// answer and continue to the current topic without dispatching a job.
 	must(t, db.SavePersonal(ctx, todo.Change{ID: "minutes", Title: "核对会议纪要"}))
@@ -152,6 +155,7 @@ func TestPhoneSimulator(t *testing.T) {
 	must(t, err)
 	offline := os.Getenv("MOKI_TEST_SECOND_OFFLINE")
 	if offline != "" {
+		db.OnChange = app.Notify
 		// The second device will review this same preference in its next
 		// question. Use real event sequence numbers for the example link.
 		short := "我回来了，先看什么？"
@@ -182,10 +186,10 @@ func TestPhoneSimulator(t *testing.T) {
 	started := time.Now()
 	showWindows := func(lease string) {
 		app.Work.SetOutside("simulator", link, []node.OutsideSession{{
-			ID: "agy:" + terminal, SessionID: terminal, Runtime: "agy", Cwd: "/sample", Where: "终端",
+			ID: "agy:" + terminal, SessionID: terminal, Runtime: "agy", Cwd: "/windows", Where: "终端",
 			State: node.OutsideIdle, UpdatedAt: started, Title: "未配对终端样例", ControlReason: "unpaired",
 		}, {
-			ID: "codex:" + thread, SessionID: thread, Runtime: "codex", Cwd: "/sample", Where: "终端",
+			ID: "codex:" + thread, SessionID: thread, Runtime: "codex", Cwd: "/windows", Where: "终端",
 			State: node.OutsideIdle, UpdatedAt: started, Title: "直连窗口样例",
 			Control: &node.Control{Channel: "app-server", Lease: lease, Features: []string{"images"}},
 		}})
@@ -201,8 +205,15 @@ func TestPhoneSimulator(t *testing.T) {
 	must(t, err)
 	// Both machines have the same hostname. The public label should
 	// match in the native picker and the workbench.
+	app.WorkspaceName = h.WorkspaceName
+	var home *Hub
+	var desktop *api.Server
 	var studio *Node
 	var studioConfig node.Config
+	var turnLog string
+	var reconnect mobileReconnect
+	var panel mobilePanel
+	phoneTurns := make(chan mobileTurn, 2)
 	if offline != "" {
 		// Only the second fixture has a pending review. Keep it pending
 		// through the workspace switch, without invoking a real agent.
@@ -227,7 +238,14 @@ func TestPhoneSimulator(t *testing.T) {
 		h.Lock()
 		h.data.Display = "书房电脑"
 		h.Unlock()
-		studio, studioConfig, _ = projectFixture(t, h)
+		h.ReserveLocal("simulator")
+		app.ComputerLabel = h.ComputerLabel
+		home, desktop = newHandoffDesktop(t, web)
+		desktop.SetDesktopPanel(&panel)
+		home.ConfigureDesktop(desktop.DesktopHandler(), desktop.UsesSharedDesktop)
+		h.ConfigureDesktop(app.DesktopHandler(), app.UsesSharedDesktop)
+		studio, studioConfig, turnLog = projectFixture(t, h, home)
+		panel.node.Store(studio)
 		defer func() {
 			if studio != nil {
 				studio.Close()
@@ -242,43 +260,7 @@ func TestPhoneSimulator(t *testing.T) {
 			return false
 		})
 	}
-	app.WorkspaceName = h.WorkspaceName
 	phone := app.PhoneHandler()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	must(t, err)
-	der, err := lanCertificate(host, key)
-	must(t, err)
-	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
-	must(t, err)
-	// The two iOS fixtures have reserved codes. Android decodes the
-	// actual port from its invitation, so concurrent jobs can coexist.
-	var ln *net.TCPListener
-	last := pairing.FirstPort
-	if platform == "android" {
-		last += pairing.Ports - 1
-	} else if offline != "" {
-		last++
-		code = "ZZZZZ1000000"
-	}
-	for port := last; port >= pairing.FirstPort; port-- {
-		ln, err = net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
-		if err == nil {
-			break
-		}
-	}
-	must(t, err)
-	defer ln.Close()
-	if platform == "android" {
-		ap := netip.AddrPortFrom(netip.MustParseAddr(host), ln.Addr().(*net.TCPAddr).AddrPort().Port())
-		code, err = pairing.Invite(ap, "000000000")
-		must(t, err)
-	}
-	h.lan.listener = ln
-	h.lan.requests = map[string]map[*http.Request]context.CancelFunc{}
-	h.lan.pin = fmt.Sprintf("%x", sha256.Sum256(spki))
-	// A cold Xcode runner can spend more than 15 minutes installing its
-	// simulator. This lifetime applies only to the loopback test fixture.
-	h.lan.code, h.lan.until = code, time.Now().Add(25*time.Minute)
 	var quotaReads, undos, restores, saves, topics, retries, initialReads, stops atomic.Uint32
 	var draftChecks atomic.Uint32
 	quotaAt := time.Now().Add(-5 * time.Minute).UnixMilli()
@@ -289,13 +271,29 @@ func TestPhoneSimulator(t *testing.T) {
 	signedAndroid := platform == "android" && os.Getenv("UPGRADE_TO") != ""
 	var opened atomic.Bool
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/approvals/") {
+			t.Error("a preview or cancelled decision submitted an approval")
+			http.Error(w, "unexpected approval", http.StatusForbidden)
+			return
+		}
 		// Only the second isolated Hub has a manager phone and a paired
 		// temporary project node. Never grant the general management API.
 		if manager && offline != "" {
 			if r.Method == http.MethodGet && r.URL.Path == "/api/nodes" ||
 				r.Method == http.MethodPost && (r.URL.Path == "/api/nodes/projects" || r.URL.Path == "/api/nodes/tools" ||
 					r.URL.Path == "/api/tasks" || strings.HasPrefix(r.URL.Path, "/api/tasks/") && strings.HasSuffix(r.URL.Path, "/input")) {
-				phone(true, w, r)
+				input := strings.HasPrefix(r.URL.Path, "/api/tasks/") && strings.HasSuffix(r.URL.Path, "/input")
+				key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+				if (r.URL.Path == "/api/tasks" || input) && key == "" {
+					t.Error("native bridge lost the request key")
+					http.Error(w, "missing request key", http.StatusBadRequest)
+					return
+				}
+				if input {
+					reconnect.forward(t, w, r, phone, phoneTurns)
+				} else {
+					phone(true, w, r)
+				}
 				return
 			}
 			if r.Method == http.MethodGet {
@@ -414,12 +412,19 @@ func TestPhoneSimulator(t *testing.T) {
 			}
 			phone(false, w, r)
 		case "/":
+			// On the second workbench, the first cold launch after the
+			// desktop reply fails. Retrying may reload, never replay a turn.
+			if reconnect.interrupt.Swap(false) {
+				reconnect.restarted.Store(true)
+				http.Error(w, "handoff reconnect", http.StatusServiceUnavailable)
+				return
+			}
 			// Both clients relaunch twice with an unsent draft. First
 			// delay the document. Then fail once and delay its retry so
 			// the switch can also be exercised on the native error page.
 			// The signed APK checks relaunch immediately after writing a
 			// draft, without editing a memory. Allow the first document.
-			if undos.Load() > 0 || (signedAndroid && opened.Swap(true)) {
+			if offline == "" && (undos.Load() > 0 || (signedAndroid && opened.Swap(true))) {
 				// Reloading the first iOS scenario must not consume the next
 				// launch's failure. Keep the separate Android sequence intact.
 				var attempt uint32
@@ -515,6 +520,12 @@ func TestPhoneSimulator(t *testing.T) {
 			fmt.Fprint(w, `[{"name":"simulator","online":true,"info":{"name":"simulator","runtimes":[{"name":"codex","version":"sample"}],
 				"workspaces":[{"name":"sample","path":"/sample","worktree":false},{"name":"notes","path":"/notes","worktree":true}]}}]`)
 		case "/api/session/models":
+			// The other computer supports its own tools. Never give it the
+			// local Codex fixture's model or reasoning controls.
+			if r.URL.Query().Get("node") == "studio" {
+				phone(false, w, r)
+				return
+			}
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(w, `{"runtime":"codex","can_effort":true,"workspace_effort":"high","default":"example","models":[
 				{"id":"example","name":"Example 6.3 Pro · Provider","efforts":["low","high"],"default_effort":"low"},
@@ -526,6 +537,135 @@ func TestPhoneSimulator(t *testing.T) {
 			phone(false, w, r)
 		}
 	}
+	closed := make(chan error, 2)
+	if home != nil && (platform == "android" || os.Getenv("MOKI_TEST_LINKED_PHONE") == "1") {
+		// Pair a regular phone directly to the executor's private workbench.
+		// This uses the same browser panel as the actual desktop below.
+		home.lan.app = desktop.PhoneHandler()
+		secondary, invitation := mobileReceiver(t, home, host, false, closed)
+		defer secondary.Close()
+		fmt.Println("Simulator secondary ready", invitation)
+	}
+	srv, code := mobileReceiver(t, h, host, offline != "", closed)
+	defer srv.Close()
+	fmt.Println("Simulator receiver ready", code)
+	// Simulate the desktop in the disposable test environment. Go tests
+	// separately cover a mismatched code, denial, expiration and revocation.
+	tick := time.NewTicker(300 * time.Millisecond)
+	defer tick.Stop()
+	var previous mobileTurn
+	localOffline := false
+	for {
+		select {
+		case err := <-closed:
+			t.Fatal(err)
+		case input := <-phoneTurns:
+			if previous.path != "" && (previous.path != input.path || previous.key == input.key) {
+				t.Fatal("the phone continued a new task or reused the previous turn key")
+			}
+			task := checkMobileHandoff(t, desktop, &panel, input, turnLog, previous.path == "")
+			if previous.path == "" {
+				reconnect.interrupt.Store(true)
+			} else {
+				seedMobileApprovals(t, db, task)
+			}
+			previous = input
+		case <-tick.C:
+			// Drop one or both computers while the phone keeps the project
+			// menu open. Keep the workbench and its pairing available.
+			if offline != "" {
+				_, all := os.Stat(offline + ".all")
+				if all == nil && !localOffline {
+					app.Work.Detach(link)
+					localOffline = true
+				} else if os.IsNotExist(all) && localOffline {
+					// A different, task-only computer is now available on the
+					// laptop's private workbench. Its same-named project must
+					// not hide the way back to the shared conversation.
+					archive := pairProjectComputer(t, home, nil, node.Config{
+						Name: "资料机", DataDir: t.TempDir(), Outside: node.OutsideConfig{Disabled: true},
+						T3:         node.RuntimeConfig{Enabled: true, Path: filepath.Join(filepath.Dir(turnLog), "t3")},
+						Workspaces: []node.Workspace{{Name: "sample", Path: t.TempDir()}},
+					})
+					t.Cleanup(archive.Close)
+					until(t, func() bool {
+						machines := desktop.Work.Nodes(ctx)
+						return len(machines) == 1 && machines[0].Online && machines[0].Name == "资料机"
+					})
+					// The public name changes while the phone uses the other
+					// workspace. Do not start discovery in this test fixture.
+					h.Lock()
+					h.data.Display = "书房工作台"
+					h.Unlock()
+					app.Work.Attach(link)
+					localOffline = false
+				}
+				if _, stat := os.Stat(offline + ".node"); (localOffline || stat == nil) && studio != nil {
+					panel.node.Store(nil)
+					studio.Close()
+					studio = nil
+				} else if !localOffline && os.IsNotExist(stat) && studio == nil {
+					studio = projectComputer(t, studioConfig, home)
+					panel.node.Store(studio)
+				}
+			}
+			if approveSimulatorPhone(t, h, offline != "") {
+				fmt.Println("Simulator test device paired")
+			}
+			if home != nil && approveSimulatorPhone(t, home, false) {
+				fmt.Println("Simulator secondary phone paired")
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// All three test listeners use loopback; the phone still verifies a
+// distinct certificate and must obtain a separate approval for each.
+func mobileReceiver(t *testing.T, h *Hub, host string, primary bool, closed chan<- error) (*http.Server, string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	must(t, err)
+	der, err := lanCertificate(host, key)
+	must(t, err)
+	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	must(t, err)
+	// Use only the two reserved iOS codes. Android decodes the
+	// actual port from its invitation, so concurrent jobs can coexist.
+	var ln *net.TCPListener
+	code := "ZZZZZ0000000"
+	last := pairing.FirstPort
+	if host == "10.0.2.2" {
+		last += pairing.Ports - 1
+	} else if primary {
+		last++
+		code = "ZZZZZ1000000"
+	}
+	first := pairing.FirstPort
+	if host == "127.0.0.1" {
+		// A reserved code points to exactly one port.
+		first = last
+	}
+	for port := last; port >= first; port-- {
+		ln, err = net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+		if err == nil {
+			break
+		}
+	}
+	must(t, err)
+	t.Cleanup(func() { ln.Close() })
+	if host == "10.0.2.2" {
+		ap := netip.AddrPortFrom(netip.MustParseAddr(host), ln.Addr().(*net.TCPAddr).AddrPort().Port())
+		code, err = pairing.Invite(ap, "000000000")
+		must(t, err)
+	}
+	h.lan.listener = ln
+	h.lan.requests = map[string]map[*http.Request]context.CancelFunc{}
+	h.lan.pin = fmt.Sprintf("%x", sha256.Sum256(spki))
+	// A cold Xcode runner can spend more than 15 minutes installing its
+	// simulator. This lifetime applies only to the loopback test fixture.
+	h.lan.code, h.lan.until = code, time.Now().Add(25*time.Minute)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/link/health", func(w http.ResponseWriter, r *http.Request) {
 		h.phoneRequest(w, r, pairing.LAN)
@@ -533,44 +673,23 @@ func TestPhoneSimulator(t *testing.T) {
 	mux.HandleFunc("/link/phone", h.enroll)
 	mux.HandleFunc("/", h.workbench)
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 8 * time.Second}
-	defer srv.Close()
 	tlsCfg := &tls.Config{GetCertificate: rotatingCertificate(host, key, der, time.Now), MinVersion: tls.VersionTLS12}
-	closed := make(chan error, 1)
 	go func() { closed <- srv.Serve(tls.NewListener(ln, tlsCfg)) }()
-	fmt.Println("Simulator receiver ready", code)
-	// Simulate the desktop in the disposable test environment. Go tests
-	// separately cover a mismatched code, denial, expiration and revocation.
-	tick := time.NewTicker(300 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		select {
-		case err := <-closed:
-			t.Fatal(err)
-		case <-tick.C:
-			// Drop just the paired execution node while the phone keeps its
-			// project menu open on this Hub. Reuse the saved pairing on return.
-			if offline != "" {
-				if _, stat := os.Stat(offline + ".node"); stat == nil && studio != nil {
-					studio.Close()
-					studio = nil
-				} else if os.IsNotExist(stat) && studio == nil {
-					studio, err = NewNode(ctx, studioConfig, "/bin/true", "", "")
-					must(t, err)
-				}
-			}
-			h.Lock()
-			var pending Request
-			for _, q := range h.pending {
-				pending = q
-				break
-			}
-			h.Unlock()
-			if pending.Mobile && pending.Key != "" {
-				must(t, h.act(Action{Op: "approve", ID: pending.Key, Code: pending.Verify, Manage: offline != ""}))
-				fmt.Println("Simulator test device paired")
-			}
-		case <-ctx.Done():
-			return
-		}
+	return srv, code
+}
+
+func approveSimulatorPhone(t *testing.T, h *Hub, manage bool) bool {
+	t.Helper()
+	h.Lock()
+	var pending Request
+	for _, q := range h.pending {
+		pending = q
+		break
 	}
+	h.Unlock()
+	if pending.Mobile && pending.Key != "" {
+		must(t, h.act(Action{Op: "approve", ID: pending.Key, Code: pending.Verify, Manage: manage}))
+		return true
+	}
+	return false
 }

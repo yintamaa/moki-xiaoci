@@ -1,5 +1,7 @@
 import { tr } from "@life-agent/language/locale";
-import { DeskActions } from "../packages/desk";
+import { computerNames } from "../packages/workspace-picker/computer";
+import { DeskActions, PairingURL } from "../packages/desk";
+import { Workspace, workspaceRecovery } from "../packages/workspaces";
 import { dispatchChoice, type DispatchChoice } from "../packages/team-dispatch";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { queueKey, sendOnEnter } from "../packages/composer";
@@ -9,8 +11,8 @@ import { ArrowLeft, ArrowUp, Eraser, Bot, LoaderCircle, Plus, Users, X } from "l
 import { RuntimeTools, toolTarget } from "./RuntimeTools";
 import { workspaceNotice } from "../packages/onboarding/checks";
 import { inProject, runtimeRows } from "../packages/runtime-picker/choices";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ChoiceMenu, ModelPicker, EffortPicker } from "../packages/model-picker";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ChoiceMenu, ModelPicker, EffortPicker, nativeEffort } from "../packages/model-picker";
 import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
 import { newDraftKey, useTaskDraft } from "../lib/useTaskDraft";
 import { lastWorkspace } from "../lib/useSessionDraft";
@@ -19,7 +21,7 @@ import {
   WorkspacePicker, workspaceChoices, defaultWorkspace, onlyWorkspace,
   matchesSelection, workspaceIdentity, workspaceKey, type Project,
 } from "../packages/workspace-picker";
-import { api, ApiError, newOpKey, folderActions, watchNodes } from "../api";
+import { api, ApiError, agentsDisabled, missingReceipt, newOpKey, folderActions, watchNodes } from "../api";
 import { StepSummary } from "./WorkflowStep";
 import { templateLabel } from "./TemplateEditor";
 import { RUNTIME_LABEL } from "../lib/task";
@@ -129,7 +131,9 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
       if (read !== reads.current) return;
       setNodes(current => current ?? []);
       setLoading(false);
-      setLoadErr(e instanceof ApiError && e.status === 503 ? tr("工作台尚未启用 Agent，请在执行电脑检查本机节点。") : (e as Error).message);
+      setLoadErr(agentsDisabled(e) ? tr("工作台尚未启用 Agent，请在执行电脑检查本机节点。")
+        : e instanceof TypeError || e instanceof ApiError && e.status === 503
+        ? tr("暂时无法读取电脑和工作区。请检查工作台连接，再重试。") : (e as Error).message);
     }
   }
   useEffect(() => watchNodes(() => loadNodes(true)), []);
@@ -218,7 +222,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const scope = JSON.stringify([choice, target, effRuntime, model, selected?.id]);
   const [setting, setSetting] = useState<{ scope: string; level: string } | undefined>(() =>
     restored.effort ? { scope, level: restored.effort } : undefined);
-  const effort = setting?.scope === scope ? setting.level : "";
+  const effort = setting?.scope === scope && !nativeEffort(effRuntime) ? setting.level : "";
   const fields = { target, path, ...(worktree && {worktree}), runtime, model, effort };
   // Keep an explicit selection with its text, including changes made after typing.
   useLayoutEffect(() => {
@@ -287,9 +291,8 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
       teamDrafts.delete(draftKey);
       onCreated(t);
     } catch (e) {
-      // Server answered → that key is spent; network error → keep it for a safe retry.
-      if (e instanceof ApiError && e.status !== 409) attempt.current = null;
-      setErr(e instanceof ApiError && e.status === 409 ? tr("任务正在创建中，请稍候") : (e as Error).message);
+      if (!missingReceipt(e)) attempt.current = null;
+      setErr(e instanceof ApiError && e.status === 409 && missingReceipt(e) ? tr("任务正在创建中，请稍候") : (e as Error).message);
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -298,17 +301,24 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
 
   const noNode = nodes !== null && options.length === 0;
   const notice = workspaceNotice(chosen ? [chosen.node] : nodes ?? []);
+  const workspace = useContext(Workspace);
+  const pairing = useContext(PairingURL);
+  const recovery = !loadErr && nodes && !nodes.some(n => n.online)
+    ? workspaceRecovery(workspace, nodes.length ? undefined : pairing) : undefined;
+  const workspaceLink = newSession && workspace?.native && workspace.receivesElsewhere
+    ? { name: workspace.name, href: workspace.native } : undefined;
   const needsWorkspace = !noNode && !target && nodes && !loadErr;
   const selectedError = chosen?.node.info?.runtimes?.find(item => item.name === runtime && inProject(item, chosen.ws.name))?.error;
   const title = template ? template.name : conv ? tr("交给 Agent") : tr("新建任务");
-  const showNode = chosen && (chosen.node.name !== "local" || (nodes?.length ?? 0) > 1);
-  const recipient = selected?.name || (custom ? [showNode ? chosen.node.name : "", RUNTIME_LABEL[runtime], chosen?.ws.name, model].filter(Boolean).join(" · ")
+  const computerName = computerNames(nodes ?? []);
+  const showNode = chosen && (computerName(chosen.node.name) !== "local" || (nodes?.length ?? 0) > 1);
+  const recipient = selected?.name || (custom ? [showNode ? computerName(chosen.node.name) : "", RUNTIME_LABEL[runtime], chosen?.ws.name, model].filter(Boolean).join(" · ")
     : preset?.title || preset?.name);
   const display = (id?: string) => presetQuery.data?.find(p => p.name === id)?.title || id;
   const targetFields = <>
     <WorkspacePicker Menu={ChoiceMenu} Dialog={ActionDialog} nodes={nodes ?? []} options={options} selected={chosen} missing={missingTarget} error={loadErr}
       unconfirmed={!!newSession && !!first.retryKey} loading={loading} busy={busy} buttonRef={workspaceSelect}
-      actions={folderActions} onSelect={selectWorkspace} onRefresh={() => loadNodes()}/>
+      recovery={recovery} workspaceLink={workspaceLink} actions={folderActions} onSelect={selectWorkspace} onRefresh={() => loadNodes()}/>
     {chosen && !chosen.pending && !missingTarget && <RuntimeTools key={target} target={toolTarget(chosen.node, chosen.ws.name)}
       value={runtime} disabled={busy || loading || !!loadErr} onSelect={next => { setModel(""); setSetting(undefined); setRuntime(next as RuntimeName); }}
       onUpdate={retry}/>}
@@ -342,7 +352,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
           {tr("上次的工作区不可用，请核对当前工作区。")}
         </div>}
         {nodes && !loading && !ready && !verifying && !needsWorkspace && <div role="status" className="workspace-notice">
-          {loadErr || (missingTarget ? tr("原工作区离线或位置已更改。请刷新列表或重新选择工作区。")
+          {loadErr || recovery?.hint || (missingTarget ? tr("原工作区离线或位置已更改。请刷新列表或重新选择工作区。")
             : chosen?.pending ? tr("工作区已保存。任务、待发和审批结束后，请完整重启电脑工作台，再刷新列表。")
             : selectedError || (chosen && !chosen.node.info?.runtimes?.some(r => !r.error && inProject(r, chosen.ws.name))
               ? runtimeRows(toolTarget(chosen.node, chosen.ws.name)).some(row => row.selectable)
@@ -350,7 +360,8 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
                 : tr("工作区已连接。打开「管理工具」查看检测结果或启用工具。") : tr(notice.hint)))}
           {(loadErr || missingTarget || chosen?.pending || noNode) &&
             <button type="button" className="btn btn-quiet" onClick={() => loadNodes()}>{loadErr ? tr("重试") : tr("刷新列表")}</button>}
-          <a className="btn btn-quiet" href="#/settings?setup=agent">{tr("AI 工具与项目")}</a>
+          {recovery ? <a className="btn btn-quiet" href={recovery.href}>{recovery.label}</a>
+            : <a className="btn btn-quiet" href="#/settings?setup=agent">{tr("AI 工具与项目")}</a>}
         </div>}
         {err && <div role="alert" className="composer-err">{err}</div>}
         {nativeNotice && chosen && <p role="status">{nativeNotice}</p>}
@@ -442,7 +453,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
                   title={p.available ? p.instructions || undefined : p.reason}>
                   <span className="preset-title">{p.title || p.name}</span>
                   <span className="preset-meta">
-                    {p.available ? `${p.node} · ${p.workspace} · ${RUNTIME_LABEL[p.runtime] ?? p.runtime}` : p.reason}
+                    {p.available ? `${computerName(p.node)} · ${p.workspace} · ${RUNTIME_LABEL[p.runtime] ?? p.runtime}` : p.reason}
                   </span>
                 </button>
               ))}

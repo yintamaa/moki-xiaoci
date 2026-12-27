@@ -23,7 +23,7 @@ class ActionReceiver : BroadcastReceiver() {
                 if (hub.gen != gen) {
                     // Posted by a hub that has since been replaced: never send its
                     // approval id to the current one.
-                    Notifier.replace(app, notifId, "hub 已切换", "这条审批来自之前的 hub，请在那里处理")
+                    Notifier.replace(app, notifId, "已切换工作台", "请回到原工作台处理这条审批")
                     return@Thread
                 }
                 val r = try {
@@ -33,7 +33,7 @@ class ActionReceiver : BroadcastReceiver() {
                     null
                 }
                 when {
-                    r == null -> Notifier.replace(app, notifId, "审批未送达", "连不上 hub，请打开 App 重试")
+                    r == null -> Notifier.replace(app, notifId, "审批未送达", "连不上工作台，请打开小刺重试")
                     r.ok -> {
                         // Only report what the hub confirms (a proxy page can answer 200 too).
                         val status = try {

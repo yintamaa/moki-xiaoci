@@ -9,12 +9,14 @@ dialog.workspace-picker { width: min(392px, 100vw - 16px); }
 .model-menu.workspace-picker button[role=option] small:last-child { grid-column: 1/-1; max-width: 100%; margin-left: 0; }
 .workspace-actions { flex: none; padding: 6px 4px 0; margin-top: 4px; border-top: 1px solid var(--border); }
 .workspace-actions p { margin: 4px 6px; font-size: 13px; color: var(--text-2); line-height: 1.5; overflow-wrap: anywhere; }
+.workspace-actions .workspace-source p { flex: 1; min-width: 0; }
 .workspace-actions div, .workspace-add header, .workspace-add footer {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
 }
-.model-menu .workspace-actions button { min-height: 42px; color: var(--accent); gap: 5px; }
+.model-menu .workspace-actions :is(button,a) { min-height: 44px; color: var(--accent); gap: 5px; }
+.model-menu .workspace-actions a { display: flex; align-items: center; padding: 4px 6px; text-decoration: none; overflow-wrap: anywhere; }
 .model-menu .workspace-actions button:last-child { margin-left: auto; color: var(--text-2); }
-.model-menu .workspace-actions button:focus-visible { outline: 2px solid var(--accent); }
+.model-menu .workspace-actions :is(button,a):focus-visible { outline: 2px solid var(--accent); }
 dialog.workspace-add { padding: 20px; box-sizing: border-box; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; }
 .workspace-add h3 { margin: 0; font-size: 18px; }
 .workspace-add p { color: var(--text-2); margin: 4px 0 14px; }

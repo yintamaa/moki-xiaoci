@@ -31,18 +31,19 @@ func (s *Server) registerDevice(mux *http.ServeMux) {
 			"ingest":  s.Device != nil,
 			"stream":  s.Feed != nil,
 			"user":    UserFrom(r.Context()),
-			"manage":  phoneManager(r),
+			"manage":  pairedManager(r),
 			"pairing": directLocalRequest(r),
 		}
-		if s.WorkspaceName != nil && (isPhone(r) || directLocalRequest(r)) {
+		if s.WorkspaceName != nil && (isPaired(r) || directLocalRequest(r)) {
 			status["workspace"] = s.WorkspaceName()
 		}
-		if s.WorkspaceScope != nil && directLocalRequest(r) && !isPhone(r) {
+		if s.WorkspaceScope != nil && directLocalRequest(r) && !isPaired(r) {
 			status["workspaceScope"] = s.WorkspaceScope()
 		}
 		if s.ConnectionChecks != nil {
 			status["checks"] = s.ConnectionChecks()
 		}
+		s.desktopHint(r, status)
 		writeJSON(w, status)
 	})
 }

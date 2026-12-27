@@ -1,6 +1,6 @@
 import { tr } from "@life-agent/language/locale";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, Bot, MessageSquare, Smartphone, Terminal, ArrowLeft, CheckCircle2, ListChecks, RefreshCw } from "lucide-react";
+import { ArrowRight, Bot, Laptop, MessageSquare, Smartphone, Terminal, ArrowLeft, CheckCircle2, ListChecks, RefreshCw } from "lucide-react";
 import { channelSummary, inspectAgent, inspectChannels, type Device } from "./checks";
 import "./style.css";
 
@@ -14,14 +14,16 @@ interface Probes<Computer extends Device = Device> {
 interface Links {
   downloads?: string;
   ios?: string;
+  recovery?: { href: string; label: string; hint: string };
   agent: string; channels: string; phone?: string; personal: string; guide: string; pair?: string; settings: string; step: (id: string) => string; toolName: (id: string) => string; phoneURL?: string;
 }
 
-export function StartHere({ links }: {links: Pick<Links, "agent" | "phone" | "personal">}) {
+export function StartHere({ links }: {links: Pick<Links, "agent" | "phone" | "personal" | "recovery">}) {
   return <section className="setup-start" aria-label={tr("首次接入")}>
     <h2>{tr("你想先做什么？")}</h2>
-    <p>{tr("只想记点事？")}<a href={links.personal}>{tr("直接用待办")}</a></p>
+    <p>{links.recovery?.hint || tr("只想记点事？")} <a href={links.personal}>{tr("直接用待办")}</a></p>
     <div>{([
+      [Laptop, links.recovery?.label, links.recovery?.href],
       [Bot, tr("让 AI 帮我做事"), links.agent],
       [Smartphone, tr("在手机上用"), links.phone],
     ] as const).filter(([, , href]) => !!href).map(([Icon, title, href]) => <a key={title} href={href}>
@@ -91,6 +93,7 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
     }
   }
   const tools = agent?.tools.map(links.toolName).join("、");
+  const recovery = agent?.state === "empty" || agent?.state === "offline" ? links.recovery : undefined;
   const choices = [
     ["agent", Bot, tr("AI 工具与项目"), tools ? tr("已检测到 ·") + " " + tools : tr("用电脑上的 AI 读项目、写代码")],
     ["channels", MessageSquare, tr("消息渠道"), channels?.failed ? channels.failed + " " + tr("个连接需要处理") : channels?.connected ? channels.connected + " " + tr("个已连接") : tr("检查已有连接和同步状态")],
@@ -131,11 +134,14 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
           <a className="setup-primary" href={links.agent}>{tr("去新建会话")} <ArrowRight size={17}/></a>
           {agent.tools.includes("t3") && <p>{tr("T3 Code 仅检查了命令和会话参数。请在电脑上启动 T3 服务并确认模型可用。")}</p>}
         </> : <>
-          {nodes.value?.some(n => n.online && n.project_access === "ready") ? <>
+          {recovery ? <>
+            <p role="status">{recovery.hint}</p>
+            <a className="setup-primary" href={recovery.href}>{recovery.label} <ArrowRight size={17}/></a>
+          </> : nodes.value?.some(n => n.online && n.project_access === "ready") ? <>
             <p>{tr("在新建会话里选电脑、添加工作区，再选择运行工具。")}</p>
             <a className="setup-primary" href={links.agent}>{tr("去新建会话")} <ArrowRight size={17}/></a>
           </> : paired ? <>
-            <p role="status">{agent.state === "offline" ? tr("运行 AI 的电脑已离线。请检查电脑是否开机，Node 是否连接了这个工作台。") :
+            <p role="status">{agent.state === "offline" ? tr("电脑已离线。请在电脑上打开小刺，确认已连接到这个工作台。") :
               tr("已经连上工作台。请在电脑上打开「设置 → AI 工具与项目」，选择工具和项目。")}</p>
             <p>{tr("在电脑上添加工作区后，点「重新检查」即可，无需重新配对。")}</p>
           </> : agent.state === "workspace" && nodes.value?.some(n => n.online && n.workspace_access) ? <>
@@ -156,10 +162,10 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
               </details>
             </details>
           </> : <>
-            <p role="status">{{offline:tr("电脑已离线。请检查工作台是否在运行，以及 Node 当前连接的 Hub。"),runtime:tr("工作区已连接。点下方的工具查看原因，安装或登录后点「重新检查」。若显示「可启用」，请确认在此项目启用。")}[agent.state]}</p>
+            <p role="status">{{offline:tr("电脑已离线。请在电脑上打开小刺，确认已连接到这个工作台。"),runtime:tr("工作区已连接。点下方的工具查看原因，安装或登录后点「重新检查」。若显示「可启用」，请确认在此项目启用。")}[agent.state]}</p>
             {agent.state !== "offline" && <a href={links.guide} target="_blank" rel="noreferrer">{tr("查看电脑设置步骤 ↗")}</a>}
           </>}
-          {!paired && links.pair && <a href={links.pair}>{tr("用另一台电脑运行 AI →")}</a>}
+          {!paired && links.pair && !recovery && <a href={links.pair}>{tr("用另一台电脑运行 AI →")}</a>}
           <p>{tr("还没准备好项目？")}<a href={links.personal}>{tr("先记一条待办")}</a></p>
         </>)}
       {selected === "agent" && nodes.value && renderTools?.(nodes.value, nodes.replace)}

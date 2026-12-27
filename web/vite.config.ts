@@ -12,6 +12,8 @@ export default defineConfig({
     proxy: {
       // Preserve the browser's Host for the Hub's local-only checks.
       "/pairing": { target: hub },
+      "/api/desktop-workspace": { target: hub },
+      "^/desk/[0-9a-f]{32}/api/": { target: hub },
       "/api/device/info": { target: hub },
       "/api/pairing": { target: hub },
       "/api/this-node": { target: hub },

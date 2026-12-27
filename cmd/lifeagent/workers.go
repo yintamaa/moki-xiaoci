@@ -213,6 +213,9 @@ func runLocalNode(ctx context.Context, w *hubupdate.Worker, cfg *config.Config) 
 	defer ln.Close()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/this-node", embedded.Panel())
+	mux.HandleFunc("GET /desktop-target", embedded.Desktop)
+	mux.HandleFunc("GET /desktop-status", embedded.Desktop)
+	mux.HandleFunc("/desk/", embedded.Desktop)
 	mux.HandleFunc("GET /status", func(rw http.ResponseWriter, r *http.Request) {
 		active, info, err := embedded.LocalInfo(r.Context())
 		if err != nil {
@@ -241,9 +244,12 @@ func runLocalNode(ctx context.Context, w *hubupdate.Worker, cfg *config.Config) 
 func queryLocal(ctx context.Context, w *hubupdate.Worker) (localStatus, *http.Transport, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(w.SocketDir, "panel"))
-	}}
+	tr := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(w.SocketDir, "panel"))
+		},
+		ResponseHeaderTimeout: 140 * time.Second,
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://node/status", nil)
 	if err != nil {
 		return localStatus{}, nil, err
@@ -298,5 +304,5 @@ func localPanel(tr *http.Transport, hub *pairlink.Hub) http.HandlerFunc {
 			r.Out.Header.Set(k, r.In.Header.Get(k))
 		}
 	}}
-	return pairlink.LocalNodePanel(proxy)
+	return pairlink.LocalNodePanel(proxy, hub.HostsDesktops)
 }

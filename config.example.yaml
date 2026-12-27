@@ -83,14 +83,14 @@ qq:
 #     password_cmd: security find-generic-password -w -s life-agent-work
 #     folders: [INBOX]
 
-auth:                         # 多端访问：hub 保持 127.0.0.1，前面挂 tailscale serve
+auth:                         # 可选的独立网页访问。电脑和手机配对无需配置，hub 保持 127.0.0.1
   tailscale:
     enabled: false
     # cli_path: /Applications/Tailscale.app/Contents/MacOS/Tailscale   # 不在 PATH 时指定
     allowed_logins: ["you@github"]   # 只放行你自己的 Tailscale 账号（用 tailscale whois 反查验证）
   tokens: []                  # 脚本/远程 agent 用的 Bearer token
 
-node:                         # 初次启动连接本机 Hub。在工作台右上角的「设备配对」切换到另一台电脑
+node:                         # 初次启动连接本机。多台电脑从「设备配对 → 加入工作台」选保存会话的电脑
   enabled: true
   name: local
   # 新建会话时选用工具会在当前项目启用。显式 enabled: false 禁止启用，true 对全部工作区生效。

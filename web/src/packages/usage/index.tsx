@@ -193,7 +193,7 @@ export function UsagePanel({ load, quota, names, onClose }: UsageSource & { onCl
       } catch (failure) {
         const status = (failure as { status?: number })?.status;
         if (!signal.aborted) setError(status === 404 ? "当前工作台版本不支持用量统计，请更新 Hub 后重试。"
-          : status === 503 ? "尚未启用 Agent 协同，请在电脑工作台配置节点后重试。"
+          : status === 503 && failure instanceof Error && failure.message.includes("未启用 Agent") ? "尚未启用 Agent 协同，请在电脑工作台配置节点后重试。"
           : "用量读取失败，请检查工作台连接后重试。");
       } finally {
         if (!signal.aborted) setPending(false);

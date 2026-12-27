@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { run } from "./pd-goal.mjs";
+import { workbenchChecks } from "../web/scripts/packages/ux-planning/shared-workbench.mjs";
 
 function host() {
   const templates = [], sent = [];
@@ -43,6 +44,7 @@ test("不能抢占会话，也不能缺少复核角色", async () => {
   assert.equal(sent.length,0);
   await run("start",request);
   assert.match(sent[0].text, /默认入口.*隐藏前提.*紧接着的一步.*原起点复验/);
+  for (const step of Object.values(workbenchChecks)) assert.ok(sent[0].text.includes(step));
   assert.equal(sent[0].goal_mode,"team");
   assert.equal(sent[0].goal_limit,24);
   assert.equal(sent[0].require_integration,true);
@@ -60,6 +62,11 @@ test("只在指定团队目标成功后接续一次，切换话题或暂停即�
   assert.equal(sent.length,0);
   goal.state = "active";
   await assert.rejects(follow(request,async () => {goal.state="done"}), /验收记录/);
+  for (const receipt of [{}, { version:"v1", entry:"UI", result:"ok", recovery:" " },
+    { version:"v1", entry:"UI", result:"测".repeat(700), recovery:"ok" }]) {
+    goal.receipt = receipt;
+    await assert.rejects(follow(request), /验收记录/);
+  }
   assert.equal(sent.length,0);
   goal.state="candidate";
   await follow(request,async () => { goal.state = "done"; goal.receipt={version:"v1",entry:"UI",result:"ok",recovery:"ok"}; });

@@ -2,9 +2,11 @@ import { tr } from "@life-agent/language/locale";
 import { browserAction, composerKeyDown, composerHints, deliveryState, type Delivery } from "../packages/composer";
 import { TurnButton, TurnOptions, TurnStop } from "../packages/composer/TurnStop";
 import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
-import { effortName, EffortPicker } from "../packages/model-picker";
+import { useComputerName } from "../packages/workspace-picker/computer";
+import { ApprovalSource } from "./ApprovalSource";
+import { effortName, EffortPicker, nativeEffort } from "../packages/model-picker";
 import { useSessionDraft } from "../lib/useSessionDraft";
-import { sendFailure, useSubmission } from "../lib/useTaskDraft";
+import { draftRequest, manualRequest, sendFailure, useSubmission } from "../lib/useTaskDraft";
 import { ActionDialog, useConfirmation } from "../packages/controls";
 import { Contribute, TurnMemory } from "./Knowledge";
 import { MemoryContext, memoryReplies } from "../packages/memory";
@@ -17,7 +19,7 @@ import {
 } from "lucide-react";
 import { TeamPanel } from "./TeamPanel";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
-import { api, ApiError, newOpKey } from "../api";
+import { api, ApiError, missingReceipt, newOpKey } from "../api";
 import { clockTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
 import { Md } from "../lib/md";
@@ -164,7 +166,7 @@ function RunningBar({ task }: { task: Task }) {
   );
 }
 
-export function ApprovalCard({ ev, approval, onDecided }: { ev: TaskEvent; approval?: Approval; onDecided: () => void }) {
+export function ApprovalCard({ ev, approval, task, onDecided }: { ev: TaskEvent; approval?: Approval; task?: Task | null; onDecided: () => void }) {
   const p = ev.payload;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -205,6 +207,7 @@ export function ApprovalCard({ ev, approval, onDecided }: { ev: TaskEvent; appro
         {shown === "pending" && left && <span className="tl-countdown" title={tr("超时后自动拒绝")}>{left}</span>}
         {a?.decided_by && shown !== "pending" && <span className="tl-approval-by">{a.decided_by}</span>}
       </div>
+      <ApprovalSource approval={approval ?? a} task={task}/>
       <pre className="tl-pre tl-approval-input">{p.input}</pre>
       {p.reason && <div className="tl-approval-reason">{p.reason}</div>}
       {shown === "pending" && (
@@ -309,7 +312,7 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
       setState("sent");
     } catch (e) {
       if (e instanceof ApiError && e.status === 501) { setState("unsupported"); return; }
-      if (e instanceof ApiError && ![409, 504].includes(e.status)) key.current = null;
+      if (e instanceof ApiError && e.status !== 409 && !missingReceipt(e)) key.current = null;
       setErr(e instanceof ApiError && e.status === 409 ? tr("这条回复还在发送中") : e instanceof ApiError && e.status === 504 ? e.message : tr("发送失败：{0}", (e as Error).message));
       setState("idle");
     }
@@ -348,16 +351,18 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const [detail, setTask] = useState<Task>();
   // A list row can paint cached history immediately, but it has no controls.
   const task = detail ?? summary;
+  const computerName = useComputerName();
   const { events, loaded, error: syncError } = useTranscript(taskId, task && isLive(task.status));
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [err, setErr] = useState("");
-  const [input, setInput] = useSessionDraft("task:" + taskId);
+  const draftKey = "task:" + taskId;
+  const [input, setInput, draft] = useSessionDraft(draftKey);
   const [pendingEffort, setPendingEffort] = useSessionDraft("task-effort:" + taskId);
   const adjustable = task?.id === taskId && task.team?.role !== "main" && !task.id.startsWith("delivery-") && task.status !== "done";
   const { catalog, retry, enabled } = useSessionCatalog(adjustable ? task.node : undefined, task?.workspace, task?.runtime);
   const savedEffort = task?.team?.selection?.effort ?? task?.effort ?? "";
   const effort = pendingEffort ? pendingEffort.slice(1) : savedEffort;
-  const submission = useSubmission("task:" + taskId);
+  const submission = useSubmission(draftKey);
   const busy = submission.busy || !detail;
   const confirmClose = useConfirmation();
   const [deferred, defer] = useState<Delivery>();
@@ -404,6 +409,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const submit = (steer = false) => {
     const t = input.trim();
     if (!detail || !t || submission.pending() || !task || task.id !== taskId || (steer && !ticket)) return;
+    const level = adjustable && pendingEffort && !nativeEffort(task.runtime) ? effort : undefined;
     if (canQueue) {
       if (task.controls?.queue) {
         if (!steer && pending) {
@@ -411,9 +417,9 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
           return;
         }
         void act(async () => {
-          await api.taskAction(taskId, steer ? { mode: "steer", text: t, ticket } :
-            { mode: "queue", text: t, turn_at: task.turn_at, effort: adjustable && pendingEffort ? effort : undefined });
-          setInput("");
+          await draftRequest(draftKey, draft, key => api.taskAction(taskId, steer ? { mode: "steer", text: t, ticket } :
+            { mode: "queue", text: t, turn_at: task.turn_at, effort: level }, key),
+            JSON.stringify([steer ? "steer" : "queue", task.turn_at, steer ? undefined : level]));
           if (!steer) setPendingEffort("");
           stick.current = true;
         }, true);
@@ -427,8 +433,8 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
       return;
     }
     void act(async () => {
-      await api.taskInput(task.id, t, adjustable && pendingEffort ? effort : undefined);
-      setInput(""); setPendingEffort("");
+      await draftRequest(draftKey, draft, key => api.taskInput(task.id, t, level, key), JSON.stringify(["input", level]));
+      setPendingEffort("");
       stick.current = true;
     }, true);
   };
@@ -459,7 +465,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
   const keys = ticket ? liveKeys : canQueue ? queueKeys : live ? tr("Shift+Enter 换行") : idleKeys;
   const delivery = task.id.startsWith("delivery-");
-  const composerError = actionErr || submission.error;
+  const composerError = actionErr || submission.error || (!busy && draft.retryKey ? tr("上次发送未确认，请先核对会话再重试。") : "");
   // Android WebView needs the live region before the failed request returns.
   // Inserting the region with the error can leave it out of the accessibility tree.
   const feedback = <div id={feedbackId} role="alert" aria-atomic="true" className="composer-err">{composerError}</div>;
@@ -479,7 +485,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
           <span className="thread-meta task-meta">
             <span className={`task-pill tone-${st.tone}`}>{st.label}</span>
             {task.agent && <span className="task-agent">{agentTitles[task.agent] ?? task.agent}</span>}
-            <span className="task-chip">{task.node}</span>
+            <span className="task-chip">{computerName(task.node)}</span>
             <span className="task-chip">{task.workspace}</span>
             <span className="task-chip">{RUNTIME_LABEL[task.runtime] ?? task.runtime}</span>
             {task.cost_usd > 0 && <span className="task-cost">${task.cost_usd.toFixed(2)}</span>}
@@ -523,7 +529,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
         ) : (
           <Fragment key={r.it.ev.seq}>
             {r.it.kind === "tool" ? <ToolRow ev={r.it.ev} result={r.it.result} />
-              : r.it.ev.type === "approval" ? <ApprovalCard ev={r.it.ev} approval={r.it.ev.payload.id ? byId[r.it.ev.payload.id] : undefined} onDecided={onChanged} />
+              : r.it.ev.type === "approval" ? <ApprovalCard ev={r.it.ev} task={task} approval={r.it.ev.payload.id ? byId[r.it.ev.payload.id] : undefined} onDecided={onChanged} />
               : <EventView ev={r.it.ev} session={task.id} learned={handled.has(r.it.ev.seq)} latest={latest === r.it.ev} />}
           </Fragment>
         ))}
@@ -542,7 +548,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
         {pending && <div className="delivery-wait" role="status">
           <span className="pending-text">{pending.error || tr("已排到下一轮，可离开此页")} · {pending.text}</span>
           <button disabled={busy} onClick={() => act(async () => {
-            await api.taskAction(taskId, { mode: "withdraw", ticket: pending.id });
+            await manualRequest("withdraw:" + taskId, pending.id, key => api.taskAction(taskId, { mode: "withdraw", ticket: pending.id }, key));
             setInput(input ? input + "\n" + pending.text : pending.text);
             if (!input) {
               setPendingEffort(pending.effort === undefined ? "" : ":" + pending.effort);

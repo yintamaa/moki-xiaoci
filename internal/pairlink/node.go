@@ -15,11 +15,13 @@ import (
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/pkg/nodeupdate"
 	"github.com/yintamaa/life-agent/pkg/pairing"
+	"github.com/yintamaa/life-agent/pkg/workbench"
 )
 
 const LocalHub = "http://127.0.0.1:7788"
 
 type Node struct {
+	name        string // immutable while the executor configuration may reload
 	image       *nodeupdate.Image
 	localClient *node.Client
 	base        node.Config
@@ -28,6 +30,10 @@ type Node struct {
 	local       *node.Node
 	attach      func(bool)
 	self        string
+	labelFile   string
+	// Pinned probes can run while act holds the node lock. Sharing the
+	// in-memory name by peer ID keeps saved choices and offline pages aligned.
+	desktopNames sync.Map // peer ID -> desktopIdentity, never persisted
 	*state
 	ctx                context.Context
 	cfg                node.Config
@@ -36,8 +42,9 @@ type Node struct {
 	dial               func(context.Context, string, string, string, string, bool) (*websocket.Conn, error)
 }
 type runtime struct {
-	fleet *node.Fleet
-	paths *nodePaths
+	desktop *desktopClient
+	fleet   *node.Fleet
+	paths   *nodePaths
 	*node.Client
 	n      *node.Node
 	cancel context.CancelFunc
@@ -45,21 +52,21 @@ type runtime struct {
 }
 
 func NewNode(ctx context.Context, cfg node.Config, exe, url, token string, image ...*nodeupdate.Image) (*Node, error) {
-	return newNode(ctx, cfg, exe, url, token, nil, nil, "", nil, image...)
+	return newNode(ctx, cfg, exe, url, token, nil, nil, nil, nil, image...)
 }
 
 // NewEmbedded retains the in-process node and all its native capabilities
 // until an explicit switch. Remote work uses an isolated node and outbox.
 func (h *Hub) NewEmbedded(cfg node.Config, exe string, local *node.Node, attach func(bool)) (*Node, error) {
 	h.ReserveLocal(local.Name())
-	n, err := newNode(h.ctx, cfg, exe, "", "", local, attach, h.id.ID, nil)
+	n, err := newNode(h.ctx, cfg, exe, "", "", local, attach, h.state, nil)
 	if err == nil {
 		n.host = h
 	}
 	return n, err
 }
 
-func newNode(ctx context.Context, cfg node.Config, exe, url, token string, local *node.Node, attach func(bool), self string, client *node.Client, image ...*nodeupdate.Image) (*Node, error) {
+func newNode(ctx context.Context, cfg node.Config, exe, url, token string, local *node.Node, attach func(bool), home *state, client *node.Client, image ...*nodeupdate.Image) (*Node, error) {
 	base := cfg
 	role := "node"
 	if local != nil {
@@ -78,7 +85,10 @@ func newNode(ctx context.Context, cfg node.Config, exe, url, token string, local
 	if local != nil && cfg.Name == "local" {
 		cfg.Name = "node-" + s.id.ID[:8]
 	}
-	n := &Node{base: base, localClient: client, dial: dialTransport, state: s, ctx: ctx, cfg: cfg, exe: exe, legacy: url, token: token, local: local, attach: attach, self: self}
+	n := &Node{name: cfg.Name, base: base, localClient: client, dial: dialTransport, state: s, ctx: ctx, cfg: cfg, exe: exe, legacy: url, token: token, local: local, attach: attach}
+	if home != nil {
+		n.self, n.labelFile = home.id.ID, home.file
+	}
 	if len(image) > 0 {
 		n.image = image[0]
 	}
@@ -139,12 +149,18 @@ func (n *Node) view() View {
 	}
 	if n.local != nil {
 		v.Embedded = true
+		v.WorkbenchCapable = true
+		v.TasksOnly = n.data.TasksOnly
+		if peer, ok := n.data.Peers[n.data.Active]; ok {
+			v.DesktopScope = workbench.Remote(peer.ID, peer.Name, n.data.TasksOnly).Scope
+		}
 		v.Peers = append(v.Peers, n.selected("local"))
 	}
 	if n.legacy != "" {
 		v.Peers = append(v.Peers, n.selected("legacy"))
 	}
 	for _, p := range n.data.Peers {
+		p.Computer = n.desktopName(p.ID)
 		v.Peers = append(v.Peers, p)
 	}
 	for _, q := range n.pending {
@@ -160,8 +176,9 @@ func (n *Node) connect(ctx context.Context, p Peer, op, code string) (*pairing.C
 }
 
 type personalSelection struct {
-	row     pairing.Nearby
-	binding personalBinding
+	workbench bool
+	row       pairing.Nearby
+	binding   personalBinding
 }
 
 func (n *Node) openChannel(ctx context.Context, p Peer, op, code string, selection *personalSelection) (*pairing.Channel, hello, error) {
@@ -204,7 +221,14 @@ func (n *Node) openChannel(ctx context.Context, p Peer, op, code string, selecti
 		err = errors.New("这台设备已经配对，请查看已保存的设备")
 	}
 	if err == nil {
-		err = send(ch, hello{Op: op, Name: n.cfg.Name, Code: code})
+		request := hello{Op: op, Name: n.name, Code: code, WorkbenchCapable: n.local != nil}
+		if (op == "link" || op == "probe") && p.ID != "" {
+			request.Computer = n.publicComputer()
+		}
+		if selection != nil && n.local != nil {
+			request.Workbench = selection.workbench
+		}
+		err = send(ch, request)
 	}
 	var reply hello
 	if err == nil {
@@ -221,6 +245,12 @@ func (n *Node) openChannel(ctx context.Context, p Peer, op, code string, selecti
 		err = errors.New(reply.Error)
 		if reply.Error == pairing.ErrRevoked.Error() {
 			err = pairing.ErrRevoked
+		}
+		if reply.Error == errWorkbenchAccess.Error() {
+			err = errWorkbenchAccess
+		}
+		if reply.Error == errSecondary.Error() {
+			err = errTargetSecondary
 		}
 	}
 	if err != nil {
@@ -261,12 +291,19 @@ func (n *Node) act(a Action) error {
 		if n.browser == nil || len(n.pending) != 0 || a.Device == "" || a.Pin == "" || a.Manage || a.Relay || a.Code != "" || a.Address != "" {
 			return errPersonal
 		}
+		// Personal pairing can grant access on the other computer immediately.
+		// Reject an impossible join before asking it to change that grant.
+		if n.local != nil && a.Workbench {
+			if err := n.checkDesktopDependents(); err != nil {
+				return err
+			}
+		}
 		for _, row := range n.browser.list.Live(time.Now()) {
 			if row.Path != pairing.Tailscale || row.ID != a.ID || row.Address != a.Target || row.Pin != a.Pin {
 				continue
 			}
 			row.Device = a.Device
-			selection := &personalSelection{row: row}
+			selection := &personalSelection{row: row, workbench: a.Workbench}
 			p := Peer{Address: row.Address, LAN: true, Path: pairing.Tailscale}
 			ch, reply, err := n.openChannel(n.ctx, p, "personal", row.ID, selection)
 			if err != nil {
@@ -285,7 +322,13 @@ func (n *Node) act(a Action) error {
 					return err
 				}
 				next.Peers[p.ID] = paired
-				return n.save(next)
+				if err := n.save(next); err != nil {
+					return err
+				}
+				if a.savedPeerID != nil {
+					*a.savedPeerID = p.ID
+				}
+				return nil
 			}
 			q := n.request(p, "")
 			q.Personal, q.binding = p.Name, selection.binding
@@ -371,16 +414,33 @@ func (n *Node) act(a Action) error {
 			return err
 		}
 		delete(n.pending, a.ID)
+		if a.savedPeerID != nil {
+			*a.savedPeerID = q.ID
+		}
 		return nil
 	case "forget":
 		if a.ID == next.Active || a.ID == "legacy" || a.ID == "local" {
 			return errors.New("请先断开连接")
 		}
 		delete(next.Peers, a.ID)
-		return n.save(next)
+		if err := n.save(next); err != nil {
+			return err
+		}
+		n.desktopNames.Delete(a.ID)
+		return nil
 	case "switch":
+		if a.Workbench && (n.local == nil || a.TasksOnly || a.ID == "legacy" || a.ID == "local") {
+			return errors.New("请选择要加入的工作台")
+		}
+		next.TasksOnly = n.local != nil && a.ID != "local" && a.TasksOnly
 		if a.ID == next.Active {
-			return nil
+			if next.TasksOnly == n.data.TasksOnly {
+				return nil
+			}
+			if next.TasksOnly {
+				return n.save(next)
+			}
+			// Tasks only -> shared access requires the same checks as a new join.
 		}
 		if a.ID == "off" && n.local != nil {
 			return errors.New("请选择本机 Hub")
@@ -397,7 +457,20 @@ func (n *Node) act(a Action) error {
 					return err
 				}
 				p = verified
+				if n.local != nil && !next.TasksOnly {
+					// A new Join button asks for both directions explicitly.
+					// Pre-sharing clients can still select a tasks-only peer.
+					if p.joinError != nil && (a.Workbench || p.joinError == errTargetSecondary || p.joinError == errHostUnknown) {
+						return p.joinError
+					}
+					if err := n.checkDesktopDependents(); err != nil {
+						return err
+					}
+				}
 				next.Peers[p.ID] = p
+				if a.ID == n.data.Active {
+					return n.save(next)
+				}
 			}
 			var err error
 			candidate, err = n.prepare(p)
@@ -516,6 +589,9 @@ func (n *Node) start(rt *runtime) error {
 		n.attach(true)
 	} else {
 		if rt.paths != nil {
+			if n.local != nil {
+				rt.desktop = newDesktopClient(ctx, rt.paths)
+			}
 			rt.wg.Go(func() { rt.paths.watch(ctx, rt) })
 		}
 		rt.wg.Go(func() { rt.Run(ctx) })
@@ -567,7 +643,7 @@ func NewLocalNode(ctx context.Context, hubDir string, cfg node.Config, exe strin
 		var linkCtx context.Context
 		linkCtx, cancel = context.WithCancel(ctx)
 		wg.Go(func() { _ = client.Run(linkCtx) })
-	}, h.id.ID, client, image...)
+	}, h, client, image...)
 }
 
 func (n *Node) LocalActive() bool {

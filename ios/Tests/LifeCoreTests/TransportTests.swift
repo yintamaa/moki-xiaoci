@@ -26,6 +26,19 @@ final class TransportTests: XCTestCase {
         XCTAssertThrowsError(try BridgeRequest.parse(#"{"id":1,"method":"GET","path":"/api/tasks","headers":{},"body":"bad"}"#))
     }
 
+    func testConversationBridgePreservesIdempotencyKeys() throws {
+        let hub = Hub(origin: try Invite("00001Z3NQK8N").origin, pin: pin, name: "", token: pin)
+        let client = try HubClient(hub)
+        defer { client.close() }
+        for path in ["/api/assistant/messages", "/api/tasks", "/api/tasks/one/input", "/api/tasks/one/action"] {
+            let key = UUID().uuidString
+            let body = #"{"id":1,"method":"POST","path":"\#(path)","headers":{"Idempotency-Key":"\#(key)"},"body":"{}"}"#
+            let bridge = try BridgeRequest.parse(body)
+            let request = try client.request(bridge.path, method: bridge.method, headers: bridge.headers, body: bridge.payload())
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Idempotency-Key"), key, path)
+        }
+    }
+
     func testStreamingBoundariesAndReconnect() throws {
         for eol in ["\n", "\r\n", "\r"] {
             let lines = ["retry: 3000", "", ": ping", "", "id: 7-9", "event: hello", "data: {}", "",

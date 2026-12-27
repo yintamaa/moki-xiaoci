@@ -102,6 +102,45 @@ test("restoring an uncertain request keeps only editable content and its retry k
   assert.equal(outbox.begin("send", () => "ticket").key, "ticket");
 });
 
+test("an unconfirmed turn survives reload and only the same explicit action reuses its key", () => {
+  const db = memory();
+  const open = () => createDrafts({storage:() => db});
+  const key = "task:studio";
+  let counter = 0;
+  const reserve = (book, intent) => book.begin(key, book.read(key), () => "op-" + ++counter, intent);
+  const first = open();
+  write(first, key, "continue");
+  const attempt = reserve(first, "input:high");
+  assert.equal(reserve(first, "input:high"), undefined);
+  assert.equal(counter, 1);
+  attempt.finish("unknown");
+  const restored = open();
+  assert.equal(restored.read(key).retryIntent, "input:high");
+  assert.equal(restored.read(key).text, "continue");
+  assert.equal(counter, 1);
+  const unchanged = reserve(restored, "input:high");
+  assert.equal(unchanged.key, attempt.key);
+  unchanged.finish("unknown");
+  const changed = reserve(restored, "input:low");
+  assert.notEqual(changed.key, attempt.key);
+  changed.finish("unknown");
+  const queued = reserve(restored, "queue:low");
+  assert.notEqual(queued.key, changed.key);
+  queued.finish("rejected");
+  assert.equal(restored.read(key).retryKey, undefined);
+  assert.equal(restored.read(key).text, "continue");
+  const retry = reserve(restored, "queue:low");
+  assert.notEqual(retry.key, queued.key);
+  write(restored, key, "edited while waiting");
+  retry.finish("accepted");
+  assert.equal(open().read(key).text, "edited while waiting");
+  const edited = reserve(restored, "queue:low");
+  assert.notEqual(edited.key, retry.key);
+  edited.finish("accepted");
+  assert.equal(open().read(key).text, "");
+  assert.equal(reserve(restored, "queue:low"), undefined);
+});
+
 test("expired, corrupt and malformed cache data is discarded without dropping valid entries", () => {
   const db = memory();
   const open = () => createDrafts({ storage: () => db });

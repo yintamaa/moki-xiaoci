@@ -43,15 +43,18 @@ type Hub struct {
 	embedded  bool
 	localName string
 	*state
-	ctx      context.Context
-	name     string
-	serve    NodeHandler
-	sessions map[*stream]Peer
-	reset    context.CancelFunc
-	ready    map[string]bool
-	problems map[string]string
-	slots    chan struct{}
-	last     time.Time
+	ctx        context.Context
+	name       string
+	serve      NodeHandler
+	desktop    http.Handler
+	usesShared func(context.Context) (bool, error)
+	sessions   map[*stream]Peer
+	computers  map[string]string // last public labels by pinned peer, never persisted
+	reset      context.CancelFunc
+	ready      map[string]bool
+	problems   map[string]string
+	slots      chan struct{}
+	last       time.Time
 }
 
 // WorkspaceName is a label for local and paired clients, never an identity.
@@ -103,8 +106,9 @@ func (h *Hub) view() View {
 	v.Checks = h.hubChecks(v.Status)
 	for _, p := range h.data.Peers {
 		p.Path = "" // the pairing transport may no longer be in use
+		p.Computer = h.computers[p.ID]
 		for _, id := range h.sessions {
-			if p.ID == id.ID {
+			if p.ID == id.ID && !id.Workbench {
 				p.Online = true
 				p.Path = id.Path
 			}
@@ -166,6 +170,11 @@ func (b *book) addPeer(q Request) error {
 }
 
 func (h *Hub) act(a Action) error {
+	if a.Workbench && (a.Op == "approve" || a.Op == "approve-personal" || a.Op == "workbench") {
+		if err := h.checkDesktopHost(); err != nil {
+			return err
+		}
+	}
 	var verified personalBinding
 	if a.Op == "approve-personal" {
 		h.Lock()
@@ -289,9 +298,20 @@ func (h *Hub) act(a Action) error {
 			next.Auto = false
 		}
 		q.Manage = q.Mobile && a.Manage
+		if a.Workbench && (q.Mobile || !q.WorkbenchCapable || h.desktop == nil) {
+			return errors.New("请先更新两台电脑的小刺，再允许访问工作台")
+		}
+		q.Workbench = a.Workbench
 		if err := next.addPeer(q); err != nil {
 			return err
 		}
+	case "workbench":
+		p, ok := next.Peers[a.ID]
+		if !ok || p.Mobile || h.desktop == nil {
+			return errors.New("未找到可授权的电脑")
+		}
+		p.Workbench = a.Workbench
+		next.Peers[a.ID] = p
 	case "manage":
 		p, ok := next.Peers[a.ID]
 		if !ok || !p.Mobile {
@@ -345,12 +365,19 @@ func (h *Hub) act(a Action) error {
 		if h.pending[a.ID].Limited {
 			h.endInvite()
 		}
+		h.closeDesktopLocked(h.pending[a.ID].ID)
+		delete(h.computers, h.pending[a.ID].ID)
 		delete(h.pending, a.ID)
 		h.checkSoon()
+	case "workbench":
+		if !a.Workbench {
+			h.closeDesktopLocked(a.ID)
+		}
 	case "manage":
 		h.disconnectPhone(a.ID)
 	case "revoke":
 		h.disconnectPhone(a.ID)
+		delete(h.computers, a.ID)
 		delete(h.lan.lastUse, a.ID)
 		if !h.hasLANPeer() && (h.lan.code == "" || h.relayOnly()) {
 			h.closeNetwork()
@@ -506,7 +533,12 @@ func (h *Hub) Direct(w http.ResponseWriter, r *http.Request) {
 }
 
 type hello struct {
+	Secondary             bool   `json:",omitempty"`
+	HostUnknown           bool   `json:",omitempty"`
+	Computer              string `json:",omitempty"`
 	Op, Code, Name, Error string
+	WorkbenchCapable      bool            `json:",omitempty"`
+	Workbench             bool            `json:",omitempty"`
 	Automatic             bool            `json:",omitempty"` // personal response only, ignored by older nodes
 	Routes                *pairing.Routes `json:",omitempty"`
 }
@@ -569,7 +601,8 @@ func (h *Hub) authorize(c *stream, ch *pairing.Channel, v hello, addr string) er
 		if (!limited && !legacy) || v.Name == "" || len(v.Name) > 100 || strings.TrimSpace(v.Name) != v.Name {
 			return errors.New("匹配码或节点名无效")
 		}
-		q := h.request(Peer{ID: ch.Peer, Name: v.Name, Relay: path == pairing.Relay, LAN: lan, Path: path}, ch.Verify)
+		q := h.request(Peer{ID: ch.Peer, Name: v.Name, Relay: path == pairing.Relay, LAN: lan, Path: path,
+			WorkbenchCapable: v.WorkbenchCapable && h.desktop != nil}, ch.Verify)
 		if limited {
 			h.limitRequest(q)
 		}
@@ -579,8 +612,26 @@ func (h *Hub) authorize(c *stream, ch *pairing.Channel, v hello, addr string) er
 	if !ok || p.Mobile || p.Name != v.Name {
 		return pairing.ErrRevoked
 	}
-	if v.Op == "link" {
-		h.sessions[c] = Peer{ID: ch.Peer, Relay: path == pairing.Relay, LAN: addr == lanTransport || addr == tailTransport, Path: path}
+	// Preserve the label while a paired laptop sleeps. The next successful
+	// task connection or network probe refreshes it, including a newly hidden
+	// computer. Browser requests cannot supply or replace the label.
+	if v.Op == "link" || v.Op == "probe" {
+		if label := pairing.DisplayName(v.Computer); label != "" {
+			if h.computers == nil {
+				h.computers = make(map[string]string)
+			}
+			h.computers[ch.Peer] = label
+		} else {
+			delete(h.computers, ch.Peer)
+		}
+	}
+	if v.Op == "link" || v.Op == "workbench" {
+		desktop := v.Op == "workbench"
+		if desktop && (!p.Workbench || h.desktop == nil) {
+			return errWorkbenchAccess
+		}
+		h.sessions[c] = Peer{ID: ch.Peer, Relay: path == pairing.Relay, LAN: addr == lanTransport || addr == tailTransport,
+			Path: path, Workbench: desktop}
 		return nil
 	}
 	if v.Op == "probe" {
@@ -622,10 +673,32 @@ func (h *Hub) accept(ws *websocket.Conn, addr string) {
 	if v.Op == "probe" || v.Op == "link" {
 		h.Lock()
 		routes := h.routes()
+		if v.WorkbenchCapable && h.desktop != nil {
+			reply.WorkbenchCapable = true
+			reply.Workbench = h.data.Peers[ch.Peer].Workbench
+			reply.Name = h.workspaceNameLocked()
+			if !h.data.Hidden {
+				reply.Computer = h.data.Display
+			}
+		}
 		h.Unlock()
 		reply.Routes = &routes
+		// Only a pinned desktop can learn whether this is a secondary.
+		// Never return the upstream identity, address, or credentials.
+		if v.Op == "probe" && reply.WorkbenchCapable {
+			err := h.checkDesktopHost()
+			reply.Secondary = errors.Is(err, errSecondary)
+			reply.HostUnknown = err != nil && !reply.Secondary
+		}
 	}
-	if send(ch, reply) != nil || v.Op != "link" {
+	if send(ch, reply) != nil {
+		return
+	}
+	if v.Op == "workbench" {
+		h.serveDesktop(c, ch)
+		return
+	}
+	if v.Op != "link" {
 		return
 	}
 	c.SetDeadline(time.Time{})

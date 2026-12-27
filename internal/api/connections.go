@@ -31,7 +31,7 @@ func directLocalRequest(r *http.Request) bool {
 		host = strings.Trim(r.Host, "[]")
 	}
 	origin := r.Header.Get("Origin")
-	return isLoopback(r.RemoteAddr) && (host == "localhost" || isLoopback(host)) &&
+	return !isPaired(r) && isLoopback(r.RemoteAddr) && (host == "localhost" || isLoopback(host)) &&
 		r.Header.Get("Forwarded") == "" && r.Header.Get("X-Forwarded-For") == "" &&
 		(origin == "" || origin == "http://"+r.Host || origin == "https://"+r.Host)
 }
@@ -40,7 +40,7 @@ func workbenchManagement(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if !canManage(r) || r.Header.Get("X-Lifeagent-Admin") != "1" {
-			if isPhone(r) {
+			if isPaired(r) {
 				writeErr(w, 403, "请点电脑工作台右上角的「设备配对」，为这台手机点「允许管理」。")
 			} else {
 				writeErr(w, 403, "请在运行服务的电脑上用本机地址管理连接")

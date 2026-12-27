@@ -140,7 +140,7 @@ func (s *Server) sessionImage(w http.ResponseWriter, r *http.Request) {
 	if !s.workOK(w) {
 		return
 	}
-	if site := r.Header.Get("Sec-Fetch-Site"); !isPhone(r) && site != "" && site != "same-origin" && site != "none" {
+	if site := r.Header.Get("Sec-Fetch-Site"); !isPaired(r) && site != "" && site != "same-origin" && site != "none" {
 		writeErr(w, 403, "请从工作台查看图片")
 		return
 	}

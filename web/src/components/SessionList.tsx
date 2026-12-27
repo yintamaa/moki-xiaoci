@@ -75,7 +75,7 @@ function SessionRow({ sessions, item, selected, open, compact, feed }: ListProps
   }, [actions]);
   const runtime = RUNTIME_LABEL[item.runtime] || item.runtime;
   const project = dirName(item.projectRoot || item.workspace || item.path || "");
-  const location = [project, runtime].filter(Boolean).join(" · ");
+  const location = [item.computer, project, runtime].filter(Boolean).join(" · ");
   const showActivity = isLiveAgent(item.state) || item.state === "failed";
   const meta = [...new Set([...(item.meta?.split(" · ") ?? []), item.path].filter(Boolean))].join(" · ");
   const activity = feed && !sessions.display.value.compactSessions;

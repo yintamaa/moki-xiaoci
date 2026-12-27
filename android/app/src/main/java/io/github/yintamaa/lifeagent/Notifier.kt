@@ -27,7 +27,7 @@ object Notifier {
             description = "任务完成、失败、计划待确认"
         })
         nm.createNotificationChannel(NotificationChannel(CH_STATUS, "连接状态", NotificationManager.IMPORTANCE_MIN).apply {
-            description = "保持与 hub 连接的常驻通知，可在系统设置里隐藏"
+            description = "保持与工作台连接的常驻通知，可在系统设置里隐藏"
             setShowBadge(false)
         })
     }

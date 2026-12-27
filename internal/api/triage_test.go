@@ -147,9 +147,11 @@ func TestTriageModelPreference(t *testing.T) {
 	request(`{"model":"--unsafe"}`, 400)
 	request(`{"model":"bad id"}`, 400)
 	request(`{"enabled":true}`, 400)
+	srv.Close()
 	srv.Store.Close()
 	srv = open()
 	defer srv.Store.Close()
+	defer srv.Close()
 	h = srv.Handler()
 	if p := request("", 200); p.Enabled || p.Model != "custom-1" {
 		t.Fatal(p)

@@ -1,8 +1,9 @@
-import { WorkspaceSwitch } from "../packages/workspaces";
+import { Workspace, WorkspaceSwitch, homeConnection } from "../packages/workspaces";
+import { ApprovalSource } from "./ApprovalSource";
 import { tr, locale } from "@life-agent/language/locale";
 import { isAndroidApp, isIOSApp } from "../lib/push";
 import { StartHere } from "../packages/onboarding";
-import { ActivityDrawer, Overview, DeskActions } from "../packages/desk";
+import { ActivityDrawer, Overview, DeskActions, PairingURL } from "../packages/desk";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { useNewDrafts } from "../lib/useTaskDraft";
 import { phoneMenu } from "../packages/phone";
@@ -14,8 +15,8 @@ import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { InboxPriorities } from "./InboxPriorities";
 import { dailySummary, draftGoal, handoffLabel, mayDelegate, prepareDraft, sameItem, type Brief, type Item } from "../packages/priority";
 import { AlertTriangle, AtSign, ChevronRight, ClipboardList, ArrowUpRight, Plus, Sun, Activity, Sparkles, Users, ShieldAlert } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { api, ApiError, subscribe } from "../api";
+import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { api, agentsDisabled, subscribe } from "../api";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { greeting, readMood } from "../hedgehog/mood";
 import { PlatformMark } from "../platform";
@@ -25,10 +26,10 @@ import { messagePreview } from "./FeishuContent";
 import { Avatar } from "./Avatar";
 import { AgentRow } from "./AgentRow";
 import type { Sessions } from "./useSessions";
-import type { SessionFilter } from "../lib/sessionList";
+import { recentConversation, type SessionFilter } from "../lib/sessionList";
 import { PushControl } from "./PushControl";
 import { sourceHealth, waitingForPhone } from "./SourceStrip";
-import type { AssistantState, Approval, Conversation, Counts, Note, Source, Task } from "../types";
+import type { AssistantState, Approval, Conversation, Counts, NodeStatus, Note, Source, Task } from "../types";
 
 const submission = assistantSubmissions.today;
 
@@ -36,9 +37,10 @@ const submission = assistantSubmissions.today;
  * 今天：打开就回答「现在有什么要我管」。
  * 待处理和消息分开查看，运行概览按需展示 Agent 动态、消息渠道和设备通知。
  */
-export function HomePage({ params, emptyNodes, peek, onPreview, counts, onCounts, onOpenConversation, onPeek, onSessions, onNavigate, tasks, tasksState, onRefreshTasks, sessions }: {
+export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, onCounts, onOpenConversation, onPeek, onSessions, onNavigate, tasks, tasksState, onRefreshTasks, sessions }: {
   params: URLSearchParams;
   emptyNodes: boolean;
+  nodes: NodeStatus[];
   peek?: string | null;
   onPreview: (id: string) => void;
   counts: Counts | null;
@@ -56,7 +58,7 @@ export function HomePage({ params, emptyNodes, peek, onPreview, counts, onCounts
 }) {
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [notes, setNotes] = useState<Note[]>([]); // 小刺's notes waiting for the user
-  const [ask, setAsk] = useSessionDraft("today-ask");
+  const [ask, setAsk, message] = useSessionDraft("today-ask");
   const hasDraft = useNewDrafts().length > 0;
   const pending = useSyncExternalStore(submission.subscribe, submission.pending);
   const { accepted, error: sendError } = useSyncExternalStore(submission.subscribe, submission.snapshot);
@@ -70,7 +72,7 @@ export function HomePage({ params, emptyNodes, peek, onPreview, counts, onCounts
   const dialog = useRef<HTMLDialogElement>(null);
   const [asking, setAsking] = useState(false);
   const [assistant, setAssistant] = useState<AssistantState>();
-  const models = useAssistantModels(assistant, pending, "today", !!assistant?.can_start_topic, () => void load());
+  const models = useAssistantModels(assistant, pending, "today", {key:"today-ask", value:message}, !!assistant?.can_start_topic, () => void load());
   const [needs, setNeeds] = useState<Conversation[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [approvalsOff, setApprovalsOff] = useState(false);
@@ -88,8 +90,7 @@ export function HomePage({ params, emptyNodes, peek, onPreview, counts, onCounts
       api.approvals(true).then((a) => setApprovals(a.filter((x) => x.status === "pending"))),
       api.assistant().then((s) => { setAssistant(s); setNotes(s.notes.filter((n) => n.state === "needs_user")); }),
     ]).then((rs) => {
-      // 503 is the hub saying "agent orchestration is off"; any other failure is just a failed load.
-      const off = rs[3].status === "rejected" && rs[3].reason instanceof ApiError && rs[3].reason.status === 503;
+      const off = rs[3].status === "rejected" && agentsDisabled(rs[3].reason);
       setApprovalsOff(off);
       setFailedFeeds({ needs: rs[1].status === "rejected", work: !off && (rs[3].status === "rejected" || rs[4].status === "rejected"), sources: rs[2].status === "rejected" });
       setLoaded(true);
@@ -272,12 +273,11 @@ export function HomePage({ params, emptyNodes, peek, onPreview, counts, onCounts
   const { stopAction, stopping } = useAssistantStop(live && peek !== assistant?.main?.id ? assistant?.main : null, pending || asking, load, setNote);
   const askForm = useRef<HTMLFormElement>(null);
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
-  const canAsk = !!ask.trim() && !asking && !stopping && !models.incomplete;
+  const canAsk = !!ask.trim() && !message.retryKey && !asking && !stopping && !models.incomplete;
   const submitAsk = (mode?: "steer") => {
     const form = askForm.current;
     if (!form || !canAsk || pending) return;
     void submission.run(() => models.send(ask.trim(), mode), () => {
-      setAsk("");
       if (form.isConnected && !document.querySelector('dialog[open], [aria-modal="true"]')) {
         submission.dismiss();
         onNavigate("xiaoci?topic=current");
@@ -304,6 +304,11 @@ export function HomePage({ params, emptyNodes, peek, onPreview, counts, onCounts
     </form>
 
   );
+  const workspace = useContext(Workspace);
+  const recovery = homeConnection(workspace, nodes, useContext(PairingURL));
+  const elsewhere = workspace?.native && !!recovery;
+  const resume = !elsewhere && (workspace?.shared || workspace?.native) && tasksState === "ok" &&
+    !approvals.length && !counts?.approvals && recentConversation(manual, tasks);
   const highlights = (
     <InboxPriorities home sources={sources} version={refreshBrief} onBrief={setBrief} onDelegate={agentOff ? undefined : delegate}
       highlight={params.get("highlight") || undefined} revision={Number(params.get("revision"))}
@@ -333,13 +338,26 @@ export function HomePage({ params, emptyNodes, peek, onPreview, counts, onCounts
           title={!loaded ? tr("正在更新…") : askCount && delegated ? tr("{0} 件等你决定，{1} 件小刺在办", askCount, delegated)
             : askCount ? tr("有 {0} 件事等你处理", askCount) : summary || (loadFailed ? tr("部分数据未加载") : tr("暂无待决事项"))}>
           <div className="desk-summary">
+            {!onboarding && !elsewhere && recovery && <a href={recovery.href} title={recovery.hint}>
+              {workspace?.desktop?.href ? tr("进入共享工作台") : recovery.label}
+            </a>}
             {phoneMenu() && !!(approvals.length || counts?.approvals) && <a href="life-agent://phone/approvals">{tr("待我审批")} {approvals.length || counts?.approvals}</a>}
             <button onClick={() => setSection("messages")}>{counts?.needs ?? needs.length} {tr("条消息待看")}</button>
             {!!running && <><span>·</span><button aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}>{running} {tr("个任务进行中")}</button></>}
           </div>
         </Overview>
-        {onboarding && <StartHere links={{ agent: "#/settings?setup=agent",
-          phone: isAndroidApp() || isIOSApp() ? "" : "#/settings?setup=phone", personal: "#/personal" }}/>}
+        {resume && <button type="button" className="desk-resume" onClick={() => onPeek(resume.id)}>
+          <span>{tr("继续会话")}</span>
+          <bdi>{resume.title}</bdi>
+          {resume.computer && <small>{resume.computer}</small>}
+          <ChevronRight size={15} aria-hidden/>
+        </button>}
+        {!onboarding && elsewhere && recovery && <div className="desk-connection" role="status">
+          <span>{recovery.hint}</span>
+          <a href={recovery.href}>{recovery.label}<ChevronRight size={15} aria-hidden/></a>
+        </div>}
+        {onboarding && <StartHere links={{ agent: "#/settings?setup=agent", recovery,
+          phone: isAndroidApp() || isIOSApp() || workspace?.shared ? "" : "#/settings?setup=phone", personal: "#/personal" }}/>}
         {highlights}
         <dialog className="modal inbox-triage" ref={dialog} aria-label={tr("交给小刺")} onCancel={event => { if (asking) event.preventDefault(); }}>
           <form onSubmit={event => {
@@ -383,7 +401,7 @@ export function HomePage({ params, emptyNodes, peek, onPreview, counts, onCounts
         </dialog>
         {accepted && <div className="notice home-note" role="status">{tr("已交给小刺，可在「小刺」查看进展。")}<button type="button" className="btn btn-quiet" onClick={submission.dismiss}>{tr("知道了")}</button></div>}
         {pending && <div className="notice home-note" role="status">{tr("正在交给小刺…")}</div>}
-        {sendError && <div className="notice home-note" role="alert">{tr("发送未确认，草稿已保留。请先查看小刺对话再重试。")}{sendError}</div>}
+        {sendError && <div className="notice home-note" role="alert">{sendError}</div>}
         {note && <div className="notice home-note" role="status">{note}</div>}
 
         <div className="desk-switch">
@@ -408,6 +426,7 @@ export function HomePage({ params, emptyNodes, peek, onPreview, counts, onCounts
                       </span>
                       <span className="ask-time">{relTime(a.created_at)}</span>
                     </div>
+                    <ApprovalSource approval={a} task={tasks.find(t => t.id === a.task_id)}/>
                     <div className="desk-risk">{tr("允许后，Agent 将使用")} {a.tool} {tr("执行本次请求。")}{!a.input && tr("未提供具体参数，请先核对上下文。")}</div>
                     {a.input && <code className="ask-code">{a.input}</code>}
                     <div className="ask-actions">

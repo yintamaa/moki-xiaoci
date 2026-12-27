@@ -7,6 +7,26 @@ final class HubBookTests: XCTestCase {
             name: "Mac", token: String(repeating: token, count: 64))
     }
 
+    func testWorkspaceTitleKeepsAValidLocalNoteOnTheSameDevice() {
+        let computer = hub("a", token: "c")
+        XCTAssertEqual(computer.workspaceTitle(note: "  书房  "), "书房")
+        XCTAssertEqual(computer.workspaceTitle(note: "无效\n名字"), "Mac")
+        XCTAssertEqual(computer.workspaceTitle(note: nil), "Mac")
+        XCTAssertEqual(computer.name, "Mac")
+    }
+
+    func testVerifiedRenamePreservesPairingAndLocalNote() throws {
+        let saved = hub("a", token: "c")
+        let renamed = saved.withVerifiedName("  主工作台  ")
+        XCTAssertEqual(renamed.workspaceTitle(note: nil), "主工作台")
+        XCTAssertEqual(renamed.workspaceTitle(note: "书房"), "书房")
+        XCTAssertTrue(renamed.sameAuthorization(as: saved))
+        let old = try JSONDecoder().decode(DeviceInfo.self, from: Data(#"{"user":"android"}"#.utf8))
+        for invalid in [old.workspace, "", "无效\n名称", String(repeating: "A", count: 49)] {
+            XCTAssertEqual(saved.withVerifiedName(invalid), saved)
+        }
+    }
+
     func testLegacyPairSwitchAndReturn() throws {
         let a = hub("a", token: "c"), b = hub("b", token: "d")
         var book = try HubBook(data: JSONEncoder().encode(a), legacyRevision: 7)
@@ -35,9 +55,16 @@ final class HubBookTests: XCTestCase {
         XCTAssertThrowsError(try HubBook(data: Data("{}".utf8), legacyRevision: 0))
     }
 
-    private func checkComputerChanges(on hub: Hub, marker: URL) async throws {
+    private func checkComputerChanges(on hub: Hub, marker: URL, all: Bool = false) async throws {
         struct Change: Decodable { let source: String }
-        struct Computer: Decodable { let name: String; let online: Bool; let project_access: String? }
+        struct Computer: Decodable {
+            let name: String
+            let online: Bool
+            let project_access: String?
+            let display_name: String?
+            let workspace_host: Bool?
+            let this_computer: Bool?
+        }
         let client = try HubClient(hub)
         let subscribed = expectation(description: "node change stream connected")
         let left = expectation(description: "selected computer offline")
@@ -51,9 +78,18 @@ final class HubBookTests: XCTestCase {
                 if change.source.isEmpty { subscribed.fulfill(); return }
                 guard change.source == "nodes", let reply = try? await client.send("/api/nodes"),
                       let list = try? JSONDecoder().decode([Computer].self, from: reply.data),
-                      let node = list.first(where: { $0.name == "studio" }) else { return }
-                if !node.online && !offline { offline = true; left.fulfill() }
-                if offline && node.online && node.project_access == "ready" { returned.fulfill() }
+                      let node = list.first(where: { $0.name == "studio" }),
+                      let home = list.first(where: { $0.name == "simulator" }) else { return }
+                if !node.online && home.online == !all && !offline {
+                    XCTAssertEqual(node.display_name, "笔记本")
+                    XCTAssertNil(node.this_computer)
+                    XCTAssertEqual(home.display_name, "书房电脑")
+                    XCTAssertEqual(home.workspace_host, true)
+                    XCTAssertNil(home.this_computer)
+                    offline = true
+                    left.fulfill()
+                }
+                if offline && home.online && node.online && node.project_access == "ready" { returned.fulfill() }
             }
         }
         defer { stream.cancel(); client.close() }
@@ -64,14 +100,74 @@ final class HubBookTests: XCTestCase {
         await fulfillment(of: [returned], timeout: 8)
     }
 
-    private func checkProjectSelection(on hub: Hub) async throws {
-        typealias Object = [String: Any]
+    private func checkSecondaryPhone(on hub: Hub, archive: Bool = false) async throws {
+        struct Hint: Decodable {
+            let workspace: String
+            let receivesElsewhere: Bool
+            let sharedWorkspaceName: String
+            let workspaceScope: String?
+            let manage: Bool
+        }
+        struct TaskRow: Decodable { let id: String }
+        struct Computer: Decodable {
+            struct Info: Decodable {
+                struct Item: Decodable { let name: String }
+                let workspaces: [Item]
+                let runtimes: [Item]
+            }
+            let name: String
+            let online: Bool
+            let info: Info?
+        }
         let client = try HubClient(hub)
         defer { client.close() }
-        func post(_ path: String, _ payload: Object, status: Int = 200) async throws -> Object {
+        let info = try await client.send("/api/device/info").decode(Hint.self)
+        XCTAssertEqual(info.workspace, "笔记本")
+        XCTAssertTrue(info.receivesElsewhere)
+        XCTAssertEqual(info.sharedWorkspaceName, archive ? "书房工作台" : "书房电脑")
+        XCTAssertNil(info.workspaceScope)
+        XCTAssertFalse(info.manage)
+        let nodes = try await client.send("/api/nodes").decode([Computer].self)
+        if archive {
+            XCTAssertEqual(nodes.map(\.name), ["资料机"])
+            let machine = try XCTUnwrap(nodes.first)
+            XCTAssertTrue(machine.online)
+            XCTAssertEqual(machine.info?.workspaces.map(\.name), ["sample"])
+            XCTAssertEqual(machine.info?.runtimes.map(\.name), ["t3"])
+        } else {
+            XCTAssertTrue(nodes.isEmpty)
+        }
+        let tasks = try await client.send("/api/tasks").decode([TaskRow].self)
+        XCTAssertEqual(tasks.map(\.id), ["studio-private"])
+    }
+
+    private func checkApprovalSources(_ client: HubClient, task: String) async throws {
+        for _ in 0..<50 {
+            let rows = try await client.pendingApprovals()
+            if rows.count == 2 {
+                let main = try XCTUnwrap(rows.first { $0.task_id == "simulator" })
+                let other = try XCTUnwrap(rows.first { $0.task_id == task })
+                XCTAssertEqual(main.execution, "执行电脑 · 书房电脑（主电脑） · simulator\n工作区 · sample")
+                XCTAssertEqual(other.execution, "执行电脑 · 笔记本 · studio\n工作区 · sample")
+                XCTAssertTrue(main.reviewable && other.reviewable)
+                XCTAssertNotEqual(main.id, other.id)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("Missing two approval requests from different computers")
+    }
+
+    private func checkProjectSelection(on hub: Hub) async throws {
+        typealias Object = [String: Any]
+        var client = try HubClient(hub)
+        defer { client.close() }
+        func post(_ path: String, _ payload: Object, status: Int = 200, requestID: String = UUID().uuidString) async throws -> Object {
             let body = try JSONSerialization.data(withJSONObject: payload)
+            var headers = ["x-lifeagent-admin": "1", "content-type": "application/json"]
+            if path == "tasks" || path.hasSuffix("/input") { headers["idempotency-key"] = requestID }
             let envelope: Object = ["id": 1, "path": "/api/" + path, "method": "POST",
-                "headers": ["x-lifeagent-admin": "1", "content-type": "application/json"],
+                "headers": headers,
                 "body": String(decoding: body, as: UTF8.self)]
             let message = try JSONSerialization.data(withJSONObject: envelope)
             let request = try BridgeRequest.parse(String(decoding: message, as: UTF8.self))
@@ -86,6 +182,12 @@ final class HubBookTests: XCTestCase {
         let list = try XCTUnwrap(JSONSerialization.jsonObject(with: nodes.data) as? [Object])
         let computer = try XCTUnwrap(list.first { $0["name"] as? String == "studio" })
         XCTAssertEqual(computer["project_access"] as? String, "ready")
+        XCTAssertEqual(computer["display_name"] as? String, "笔记本")
+        XCTAssertNil(computer["this_computer"])
+        let main = try XCTUnwrap(list.first { $0["name"] as? String == "simulator" })
+        XCTAssertEqual(main["workspace_host"] as? Bool, true)
+        XCTAssertEqual(main["display_name"] as? String, "书房电脑")
+        XCTAssertNil(main["this_computer"])
         let roots = try await post("nodes/projects", ["node":"studio", "action":"browse"])
         let folders = try XCTUnwrap(roots["folders"] as? [Object])
         let root = try XCTUnwrap(folders.first { $0["name"] as? String == "Shared" }?["path"] as? String)
@@ -93,32 +195,62 @@ final class HubBookTests: XCTestCase {
         let existing = try XCTUnwrap((page["folders"] as? [Object])?.first?["path"] as? String)
         _ = try await post("nodes/projects", ["node":"studio", "action":"create", "path":root, "name":"existing"], status:409)
         _ = try await post("nodes/projects", ["node":"studio", "action":"bind", "path":existing, "name":"existing"])
-        let result = try await post("nodes/projects", ["node":"studio", "action":"create", "path":root, "name":"ios"])
+        let result = try await post("nodes/projects", ["node":"studio", "action":"create", "path":root, "name":"sample"])
         let info = try XCTUnwrap(result["info"] as? Object)
         let tools = try XCTUnwrap(info["tools"] as? [Object])
         let keys = try XCTUnwrap(tools.first { $0["name"] as? String == "t3" }?["keys"] as? [String:String])
-        let key = try XCTUnwrap(keys["ios"])
-        _ = try await post("nodes/tools", ["node":"studio", "action":"enable", "workspace":"ios", "runtime":"t3", "key":key])
-        let task = try await post("tasks", ["node":"studio", "workspace":"ios", "runtime":"t3", "instruction":"hello",
-            "workspace_target":["path":root + "/ios", "worktree":false] as Object], status:201)
+        let key = try XCTUnwrap(keys["sample"])
+        _ = try await post("nodes/tools", ["node":"studio", "action":"enable", "workspace":"sample", "runtime":"t3", "key":key])
+        let catalog = try await client.send("/api/session/models?node=studio&workspace=sample&runtime=t3")
+        XCTAssertEqual(catalog.status, 200)
+        let model = try XCTUnwrap(JSONSerialization.jsonObject(with: catalog.data) as? Object)
+        XCTAssertEqual(model["runtime"] as? String, "t3")
+        XCTAssertEqual(model["can_effort"] as? Bool, false)
+        let task = try await post("tasks", ["node":"studio", "workspace":"sample", "runtime":"t3", "instruction":"hello182",
+            "workspace_target":["path":root + "/sample", "worktree":false] as Object], status:201)
         let id = try XCTUnwrap(task["id"] as? String)
-        for turn in 1...2 {
-            if turn == 2 { _ = try await post("tasks/" + id + "/input", ["text":"again"], status:204) }
-            for _ in 0..<30 {
+        func waitForReply(_ expected: String) async throws {
+            for _ in 0..<60 {
                 let reply = try await client.send("/api/tasks/" + id)
                 let row = try XCTUnwrap(JSONSerialization.jsonObject(with: reply.data) as? Object)
-                if row["status"] as? String == "idle", row["result"] as? String == (turn == 1 ? "ok" : "continued") {
-                    XCTAssertEqual(row["workspace"] as? String, "ios")
+                if row["status"] as? String == "idle", row["result"] as? String == expected {
+                    XCTAssertEqual(row["workspace"] as? String, "sample")
                     XCTAssertEqual(row["node"] as? String, "studio")
-                    break
+                    XCTAssertEqual(row["workdir"] as? String, root + "/sample")
+                    XCTAssertEqual(row["session_id"] as? String, "original")
+                    return
                 }
                 try await Task.sleep(for: .milliseconds(100))
             }
-            let final = try await client.send("/api/tasks/" + id)
-            let row = try XCTUnwrap(JSONSerialization.jsonObject(with: final.data) as? Object)
-            XCTAssertEqual(row["status"] as? String, "idle")
-            XCTAssertEqual(row["result"] as? String, turn == 1 ? "ok" : "continued")
+            XCTFail("Did not receive \(expected) on the original task")
         }
+        try await waitForReply("ok")
+        let requestID = UUID().uuidString
+        let uncertain = try await post("tasks/" + id + "/input", ["text":"again182"], status:502, requestID:requestID)
+        XCTAssertEqual(uncertain["unconfirmed"] as? Bool, true)
+        try await waitForReply("desktop-replied")
+        // Cold launch using the legacy single-pair record. A failed document
+        // request must not invalidate its draft or replay the previous input.
+        client.close()
+        let legacy = try HubBook(data: JSONEncoder().encode(hub), legacyRevision: 5)
+        XCTAssertEqual(legacy.draftGeneration, 5)
+        client = try HubClient(XCTUnwrap(legacy.current))
+        let interrupted = try await client.send("/")
+        XCTAssertEqual(interrupted.status, 503)
+        let retry = try await client.send("/")
+        XCTAssertEqual(retry.status, 200)
+        try await waitForReply("desktop-replied")
+        _ = try await post("tasks/" + id + "/input", ["text":"again182"], status:204, requestID:requestID)
+        _ = try await post("tasks/" + id + "/input", ["text":"back186"], status:204)
+        try await waitForReply("phone-replied")
+        let response = try await client.send("/api/tasks/" + id + "/events")
+        let events = try XCTUnwrap(JSONSerialization.jsonObject(with: response.data) as? [Object])
+        let prompts = events.compactMap { event -> String? in
+            guard event["type"] as? String == "user" else { return nil }
+            return (event["payload"] as? Object)?["text"] as? String
+        }
+        XCTAssertEqual(prompts, ["hello182", "again182", "desktop186", "back186"])
+        try await checkApprovalSources(client, task: id)
     }
 
     func testPairedSwitchAndRecovery() async throws {
@@ -135,17 +267,25 @@ final class HubBookTests: XCTestCase {
             }
             throw PhoneError.expired
         }
-        let a = try await pair("ZZZZZ0000000"), b = try await pair("ZZZZZ1000000")
+        let a = try await pair("ZZZZZ0000000")
+        try await checkSecondaryPhone(on: a)
+        let b = try await pair("ZZZZZ1000000")
         XCTAssertNotEqual(a.pin, b.pin)
         XCTAssertEqual(b.name, "书房电脑")
-        var book = try HubBook(data: JSONEncoder().encode(a), legacyRevision: 4)
+        let stale = Hub(origin: a.origin, pin: a.pin, name: "配对时的旧名称", token: a.token, routes: a.routes)
+        var book = try HubBook(data: JSONEncoder().encode(stale), legacyRevision: 4)
         try book.select(b, fromSaved: false)
         let marker = URL(fileURLWithPath: directory).appendingPathComponent("offline.node")
         try await checkComputerChanges(on: XCTUnwrap(book.current), marker: marker)
         try await checkProjectSelection(on: XCTUnwrap(book.current))
+        let all = URL(fileURLWithPath: directory).appendingPathComponent("offline.all")
+        try await checkComputerChanges(on: XCTUnwrap(book.current), marker: all, all: true)
         let back = try await book.verifiedTarget(a)
+        XCTAssertEqual(back.name, "笔记本")
+        XCTAssertTrue(back.sameAuthorization(as: a))
         try book.select(back, fromSaved: true)
         XCTAssertEqual(book.draftGeneration, 4)
+        try await checkSecondaryPhone(on: back, archive: true)
 
         let offline = URL(fileURLWithPath: directory).appendingPathComponent("offline")
         try Data().write(to: offline, options: .withoutOverwriting)
@@ -156,6 +296,8 @@ final class HubBookTests: XCTestCase {
         XCTAssertEqual(book.current?.pin, a.pin)
         try FileManager.default.removeItem(at: offline)
         let retry = try await book.verifiedTarget(b)
+        XCTAssertEqual(retry.name, "书房工作台")
+        XCTAssertTrue(retry.sameAuthorization(as: b))
         try book.select(retry, fromSaved: true)
         XCTAssertEqual(book.current?.pin, b.pin)
         XCTAssertEqual(book.draftGeneration, 5)

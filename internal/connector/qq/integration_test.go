@@ -117,7 +117,9 @@ func TestOneBotHub(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	h := api.NewServer(db, map[string]connector.Connector{"qq": c}, map[string]*connector.Status{"qq": st}, nil).Handler()
+	app := api.NewServer(db, map[string]connector.Connector{"qq": c}, map[string]*connector.Status{"qq": st}, nil)
+	defer app.Close()
+	h := app.Handler()
 	call := func(method, path, body string, status int) string {
 		t.Helper()
 		r := httptest.NewRequest(method, "/api/conversations/qq:"+path, strings.NewReader(body))

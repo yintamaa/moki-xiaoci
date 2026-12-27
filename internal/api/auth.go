@@ -7,10 +7,11 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/localproc"
 )
 
 // AuthConfig controls who may reach the hub besides local processes.
@@ -79,7 +80,7 @@ func NewAuthenticator(cfg AuthConfig) *Authenticator {
 func (a *Authenticator) execWhois(ctx context.Context, ip string) (whoisResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, a.cfg.Tailscale.CLIPath, "whois", "--json", ip).Output()
+	out, err := localproc.Probe(ctx, a.cfg.Tailscale.CLIPath, "whois", "--json", ip).Output()
 	if err != nil {
 		return whoisResult{}, fmt.Errorf("tailscale whois %s: %w", ip, err)
 	}

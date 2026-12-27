@@ -1,9 +1,12 @@
 import { Workspace, WorkspaceSwitch } from "./packages/workspaces";
+import { ComputerNames, computerNames } from "./packages/workspace-picker/computer";
+import { localComputer, type DesktopWorkspace } from "./packages/workspaces/desktop";
+import { desk } from "./lib/desktop";
 import { ConnectionNotice, DeskActions, PairingURL } from "./packages/desk";
 import { LanguageNotice, useLanguage, tr } from "@life-agent/language";
 import { isAndroidApp, isIOSApp } from "./lib/push";
 import { workMessages } from "./lib/workMessages";
-import { pairedPhone, phoneWorkspaces, phoneSettings, syncPhoneAppearance, syncPhoneConnection } from "./packages/phone";
+import { nativeEvents, pairedPhone, phoneWorkspaces, phoneSettings, syncPhoneAppearance, syncPhoneConnection } from "./packages/phone";
 import { fitKeyboard } from "./packages/phone/keyboard";
 import { PhoneActions } from "./components/PhoneActions";
 import { useDraftWarning } from "./lib/useSessionDraft";
@@ -17,7 +20,7 @@ import { SettingsPage, useWorkspaceSettings } from "./components/SettingsPage";
 import { ActionDialog } from "./packages/controls";
 import { ChartColumn, MessagesSquare, Grid2X2, Plus, X, Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, req, subscribe } from "./api";
+import { api, ApiError, agentsDisabled, req, subscribe, watchNodes } from "./api";
 import { MemoryPage } from "./components/Knowledge";
 import { DeveloperPage } from "./components/DeveloperPage";
 import { AgentsPage } from "./components/AgentsPage";
@@ -67,34 +70,85 @@ const parseHash = () => {
   return { route: path || fallback, params };
 };
 
-function useLocalPairing() {
-  const blocked = isAndroidApp() || isIOSApp() || pairedPhone() || window.top !== window;
+type DeviceInfo = {
+  pairing?: boolean; workspace?: string; workspaceScope?: string;
+  receivesElsewhere?: boolean; sharedWorkspaceName?: string;
+};
+
+// Keep the original pairing. A computer joining or leaving a workspace
+// changes the phone's guidance, never the destination of a pending draft.
+export function watchWorkspaceIdentity(phoneRefreshSeconds: number | undefined, update: (info: DeviceInfo) => void) {
+  const phone = phoneRefreshSeconds !== undefined;
+  const ios = phone && nativeEvents();
+  let active = true, pending = false;
+  let current: AbortController | undefined;
+  let next: ReturnType<typeof setTimeout>;
+  const check = async () => {
+    if (!active || (phone && document.hidden)) return;
+    if (current) { pending = true; return; }
+    clearTimeout(next);
+    const controller = current = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    try {
+      const info = await req<DeviceInfo>("/api/device/info", { signal:controller.signal });
+      if (!active) return;
+      update(info);
+      // watchNodes already checks visible Android pages. A renamed host
+      // need not emit a local event, so recheck iOS after an idle interval.
+      if (ios) next = setTimeout(check, phoneRefreshSeconds * 1000);
+    } catch {
+      if (active) next = setTimeout(check, 10000);
+    } finally {
+      clearTimeout(timeout);
+      current = undefined;
+      // The initial read can still be running when the first event arrives.
+      if (pending) { pending = false; void check(); }
+    }
+  };
+  const stop = phone ? watchNodes(check) : undefined;
+  if (ios) window.addEventListener("online", check);
+  if (phone) window.addEventListener("lifeagent:tools", check);
+  void check();
+  return () => {
+    active = false;
+    stop?.();
+    current?.abort();
+    clearTimeout(next);
+    if (ios) window.removeEventListener("online", check);
+    if (phone) window.removeEventListener("lifeagent:tools", check);
+  };
+}
+
+function useLocalPairing(desktop: DesktopWorkspace | undefined, phoneVisible: boolean, refreshSeconds: number) {
+  const blocked = isAndroidApp() || isIOSApp() || pairedPhone() || window.top !== window || !!desk.scope;
   const native = phoneWorkspaces();
-  const [identity, setIdentity] = useState<{ name: string; scope?: string }>();
+  const watch = !native || phoneVisible;
+  const phoneRefreshSeconds = native ? refreshSeconds : undefined;
+  const [identity, setIdentity] = useState<{ name: string; scope?: string; receivesElsewhere?: boolean; sharedWorkspaceName?: string }>();
   const [available, setAvailable] = useState<boolean | undefined>(blocked ? false : undefined);
   useEffect(() => {
-    if (window.top !== window || (blocked && !native)) return;
-    let active = true;
-    let retry: ReturnType<typeof setTimeout>;
-    const check = () => req<{ pairing?: boolean; workspace?: string; workspaceScope?: string }>("/api/device/info").then(info => {
-      if (!active) return;
+    if (!watch || window.top !== window || (blocked && !native && !desk.scope)) return;
+    return watchWorkspaceIdentity(phoneRefreshSeconds, info => {
       setAvailable(!blocked && info.pairing === true);
-      setIdentity({
+      const next = {
         name: typeof info.workspace === "string" ? info.workspace.trim() : "",
         scope: !blocked && info.pairing === true ? info.workspaceScope : undefined,
-      });
-    }).catch(() => { if (active) retry = setTimeout(check, 10000); });
-    void check();
-    return () => { active = false; clearTimeout(retry); };
-  }, [blocked, native]);
-  const workspace = window.top !== window || (blocked && !native) ? undefined : {
-    native, name: identity?.name || (!native && identity && !available ? location.host : tr("工作台")), scope: identity?.scope,
+        receivesElsewhere: info.receivesElsewhere === true,
+        sharedWorkspaceName: typeof info.sharedWorkspaceName === "string" ? info.sharedWorkspaceName.trim() : undefined,
+      };
+      setIdentity(prev => prev?.name === next.name && prev.scope === next.scope
+        && prev.receivesElsewhere === next.receivesElsewhere && prev.sharedWorkspaceName === next.sharedWorkspaceName ? prev : next);
+    });
+  }, [blocked, native, watch, phoneRefreshSeconds]);
+  const workspace = window.top !== window || (blocked && !native && !desk.scope) ? undefined : {
+    native, desktop, shared: !!desk.scope, scope: desk.scope || identity?.scope,
+    receivesElsewhere: identity?.receivesElsewhere, sharedWorkspaceName: identity?.sharedWorkspaceName,
+    name: identity?.name || (desk.scope && desktop?.name) || (!native && identity && !available ? location.host : tr("工作台")),
   };
   return { workspace, href: !blocked && available ? "#/settings?section=pairing" : undefined, checking: !blocked && available === undefined };
 }
 
-export default function App() {
-  const { workspace, href: pairing, checking: checkingPairing } = useLocalPairing();
+export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
   const { language } = useLanguage();
   useLayoutEffect(() => {
     document.documentElement.lang = language;
@@ -169,7 +223,11 @@ export default function App() {
   }, []);
   const [hubError, setHubError] = useState<number | "offline">();
   const [nativeRecovery, setNativeRecovery] = useState(false);
-  const unreachable = hubError === "offline" || hubError === 503;
+  const desktopOffline = !!desk.scope && desktop?.state === "offline";
+  const unreachable = desktopOffline || hubError === "offline" || hubError === 503;
+  useEffect(() => {
+    if (desk.scope && hubError) window.dispatchEvent(new Event("lifeagent:desktop-check"));
+  }, [hubError]);
   useEffect(() => { setNativeRecovery(syncPhoneConnection(unreachable)); }, [unreachable]);
   const [checkingHub, setCheckingHub] = useState(false);
   const retryHub = useRef<() => void>();
@@ -179,6 +237,7 @@ export default function App() {
   const [handoff, setHandoff] = useState<{ personalID?: string; conv?: Conversation; template?: Template; instruction?: string } | null>(null);
   const [emptyNodes, setEmptyNodes] = useState(false);
   const [nodes, setNodes] = useState<NodeStatus[]>([]);
+  const computerName = useMemo(() => computerNames(nodes), [nodes, language]);
   const agentReady = inspectAgent(nodes).state === "ready";
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
   const session = hash.route === "session" ? hash.params.get("id") : null;
@@ -225,7 +284,7 @@ export default function App() {
       // A timed-out task feed must release the initial loading gate for
       // outside sessions. Discard unmount cancellations as before.
       if (!signal.aborted || signal.reason?.name === "TimeoutError") {
-        setTaskFeed(f => ({ tasks: f.tasks, state: e instanceof ApiError && e.status === 503 ? "off" : "error" }));
+        setTaskFeed(f => ({ tasks: f.tasks, state: agentsDisabled(e) ? "off" : "error" }));
       }
     }
     await outside;
@@ -417,6 +476,8 @@ export default function App() {
 
   const tabs = navigationTabs(counts, homeBadge, notesNeeds);
   const route = !hash.route ? preferences.start : session ? "session" : hash.route === "new" ? "new" : tabs.some((tab) => tab.key === hash.route) ? hash.route : "today";
+  const phoneVisible = more || route === "today" || route === "new" || route === "settings";
+  const { workspace, href: pairing, checking: checkingPairing } = useLocalPairing(desktop, phoneVisible, preferences.refreshSeconds);
 
   const pairingDetail = route === "settings" && hash.params.get("section") === "pairing";
   const held = pairingDetail && !peek ? pairingOrigin.current : undefined;
@@ -454,10 +515,16 @@ export default function App() {
   const fixedTitle = route === "personal" ? currentExtra?.label : undefined;
   return (
     <Workspace.Provider value={workspace}>
+    <ComputerNames.Provider value={computerName}>
     <PairingURL.Provider value={pairing}>
-    {hubError && !(unreachable && nativeRecovery) && <ConnectionNotice message={unreachable ? tr("暂时连不上工作台") :
+    {(hubError || desktopOffline) && !(unreachable && nativeRecovery) && <ConnectionNotice message={unreachable ? desk.scope && workspace?.name
+      ? tr("暂时连不上「{0}」", workspace.name) : tr("暂时连不上工作台") :
       tr("工作台数据读取失败（HTTP {0}）", hubError)}
-      settings={phoneSettings()} checking={checkingHub} retry={() => retryHub.current?.()}/>}
+      settings={phoneSettings()} computer={desk.scope ? localComputer : undefined}
+      checking={checkingHub} retry={() => {
+        if (desk.scope) window.dispatchEvent(new Event("lifeagent:desktop-check"));
+        retryHub.current?.();
+      }}/>}
     <div data-tab-page={tabPage || undefined} className={peek ? "app has-panel" : "app"}
       onClick={event => {
         // Keep the source tab for inline replies and setup links. A pasted
@@ -476,7 +543,9 @@ export default function App() {
         openSettings(link.hash);
       }}>
       <LanguageNotice/>
-      {draftWarning && <div className="draft-warning" role="status">{tr("本机存储不可用，刷新前请复制草稿。")}</div>}
+      {draftWarning && <div className="draft-warning" role="status">{draftWarning === "receipt"
+        ? tr("这台手机可能无法保存发送回执，重启后请先核对原会话再发送。")
+        : tr("本机存储不可用，刷新前请复制草稿。")}</div>}
       <Sidebar active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
         devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
@@ -498,7 +567,7 @@ export default function App() {
             setHash(parseHash());
           }} />
         ) : route === "today" ? (
-          <HomePage params={hash.params} emptyNodes={emptyNodes} peek={peek} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
+          <HomePage params={hash.params} nodes={nodes} emptyNodes={emptyNodes} peek={peek} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
             onPeek={openRow} onNavigate={navigate} />
         ) : contentRoute === "personal" ? (
@@ -613,6 +682,7 @@ export default function App() {
       )}
     </div>
     </PairingURL.Provider>
+    </ComputerNames.Provider>
     </Workspace.Provider>
   );
 }

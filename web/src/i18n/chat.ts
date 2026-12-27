@@ -56,7 +56,8 @@ export const chat = {
   "独立副本": "Worktree",
   "原目录": "Original folder",
   "搜索项目、电脑或路径": "Search projects, computers or paths",
-  "没有可选的工作区": "No workspaces available",
+  "「{0}」已连接，还没有可用项目": "“{0}” is connected, but has no available projects yet",
+  "已连接的电脑还没有可用项目": "No projects available on the connected computers yet",
   "已离线 · {0}": "Offline · {0}",
   "当前只接入了这一个工作区。": "This is the only workspace connected.",
   "执行器版本较旧。请在任务结束后更新并完整重启电脑工作台。": "The executor needs an update. Once tasks finish, update and restart the desktop app.",
@@ -102,6 +103,8 @@ export const chat = {
   "请填写工作区名称，不能含斜杠、控制字符或首尾空格": "Enter a name without slashes, control characters or leading or trailing spaces.",
   "文件夹位置已变化，请重新选择工作区": "The folder location changed. Select the workspace again.",
   "工作区位置或执行方式已变化，请刷新列表并重新选择工作区": "Workspace location or mode changed. Refresh the list and select the workspace again.",
+  "原项目的目录或执行方式已变化。请恢复原工作区后继续，或在新项目中另开会话。": "The project folder or execution mode changed. Restore the original workspace to continue, or start a new session in the new project.",
+  "原会话目录已变化，请检查工作区": "The original session folder changed. Check the workspace.",
   "进度更新中断，正在自动重试。": "Progress updates interrupted. Retrying automatically.",
   // AssistantPage
   "还没开始，跟小刺说说今天要办什么": "Tell Moki what you’d like to do today",

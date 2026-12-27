@@ -14,7 +14,43 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/agent"
+	"github.com/yintamaa/life-agent/pkg/workspace"
 )
+
+func TestExecutorRejectsMovedOrMissingDirectoryBeforeLaunch(t *testing.T) {
+	root, old := t.TempDir(), t.TempDir()
+	for _, tree := range []bool{false, true} {
+		n, err := New(Config{Name: "desktop", DataDir: t.TempDir(),
+			Workspaces: []Workspace{{Name: "repo", Path: root, Worktree: tree}}}, nil, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		n.RegisterRuntime(&fakeRuntime{})
+		req := TurnReq{TaskID: "test-resume", Workspace: "repo", Runtime: "fake", SessionID: "original",
+			ResumeDir: old, WorkspaceTarget: &workspace.Location{Path: old, Worktree: tree}}
+		if err := n.RunTurn(t.Context(), req); err != workspace.ErrMoved {
+			t.Fatalf("new root accepted: %v", err)
+		}
+		req.WorkspaceTarget = nil // pre-upgrade task with a recorded workdir
+		if err := n.RunTurn(t.Context(), req); err == nil {
+			t.Fatal("unrelated directory accepted")
+		}
+		if tree {
+			ws, _ := n.workspace("repo")
+			dir, err := n.taskDir(ws, req.TaskID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.ResumeDir = dir
+			if err := n.RunTurn(t.Context(), req); err == nil || !strings.Contains(err.Error(), "原会话目录") {
+				t.Fatalf("created a replacement checkout: %v", err)
+			}
+			if _, err := os.Stat(filepath.Dir(dir)); !os.IsNotExist(err) {
+				t.Fatal("a failed resume created a new working directory")
+			}
+		}
+	}
+}
 
 func TestSlowChatLogsElapsedValuesOnly(t *testing.T) {
 	var buf bytes.Buffer
