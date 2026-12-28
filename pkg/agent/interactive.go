@@ -182,9 +182,7 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 	cmd := toolcmd.CommandContext(ctx, c.path(), "app-server")
 	cmd.Dir = s.Workdir
 	cmd.Env = append(os.Environ(), s.Env...)
-	if s.Chat != nil {
-		inheritChatProxy(ctx, cmd)
-	}
+	inheritChatProxy(ctx, cmd)
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return err

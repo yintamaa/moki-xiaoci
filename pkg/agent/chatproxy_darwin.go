@@ -14,7 +14,7 @@ import (
 // Some macOS launchers omit the shell's proxy variables. Codex can then
 // report several retries before the first reply, despite system proxy
 // fallback being enabled. Mirror only a simple existing loopback proxy into
-// this tool-free child. Never change the parent or the native fallback.
+// the Codex child. Keep explicit environment choices and the parent intact.
 func inheritChatProxy(ctx context.Context, cmd *exec.Cmd) {
 	if cmd.Err != nil || filepath.Base(cmd.Path) != "codex" || hasProxyChoice(cmd.Env) {
 		return

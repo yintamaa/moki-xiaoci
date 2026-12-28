@@ -59,14 +59,23 @@ func (c *Codex) args(spec Spec) []string {
 	return append(a, "--", spec.Prompt)
 }
 
+func workspacePrompt(s Spec) string {
+	if s.TaskID == "" || s.Effort != "persistent" || s.Chat != nil || s.ReadOnly {
+		return s.Prompt
+	}
+	return "小刺工作区执行建议（用户明确要求优先）：合并独立检查，复用同一版本仍有效的验证结果。等待长任务优先用完成通知或阻塞等待。只能轮询时，连续两次无变化后逐步延长至 30–60 秒，只读新增日志。失败先定位原因，避免原样重复执行。按要求完成必要验证和持续监控，达标后及时交付。\n\n" + s.Prompt
+}
+
 // Run implements Runtime.
 func (c *Codex) Run(ctx context.Context, spec Spec, emit func(Event)) error {
+	spec.Prompt = workspacePrompt(spec)
 	if spec.PublishInput != nil && !spec.ReadOnly {
 		return c.runInteractive(ctx, spec, emit)
 	}
 	cmd := toolcmd.CommandContext(ctx, c.path(), c.args(spec)...)
 	cmd.Dir = spec.Workdir
 	cmd.Env = append(os.Environ(), spec.Env...)
+	inheritChatProxy(ctx, cmd)
 	cmd.Stdin = nil
 	var last string
 	var usage json.RawMessage
