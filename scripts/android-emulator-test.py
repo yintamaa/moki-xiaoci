@@ -874,6 +874,7 @@ def open_unconfirmed_activity():
     # control unique to Activity before reading the row's tap coordinates.
     find("刷新会话动态")
     find("结果待核对", match="contains")
+    find("请先核对结果，再决定是否重试。", match="contains")
     find("模拟器会话", tap=True, match="contains")
     check_unconfirmed_turn()
 

@@ -114,8 +114,9 @@ export function ActivityInbox({ items, state, onOpen, onRefresh, onCreate, stora
       {rows.slice(0, limit).map(row => {
         const date = new Date(row.time);
         const isNew = !seen.has(marker(row));
+        const showFullNotice = !!row.progressLabel || row.kind === "unconfirmed";
         return <div role="listitem" key={row.id}>
-          <button className={row.progressLabel ? "activity-item with-delay" : "activity-item"} type="button" onClick={() => { mark([row]); onOpen(row.id); }}>
+          <button className={showFullNotice ? "activity-item with-delay" : "activity-item"} type="button" onClick={() => { mark([row]); onOpen(row.id); }}>
             <ActivityContent
               status={<span className="activity-kind" data-kind={row.kind}>{isNew && <i aria-label={tr("本机未读")}/>}{activityLabel(row)}</span>}
               title={row.title} trailing={<ArrowUpRight size={16}/>} summary={row.summary ? row.preview ?? row.summary : undefined}

@@ -392,7 +392,9 @@ test("会话动态按原电脑区分同名会话，掉线和核对时不把旧�
   assert.deepEqual(filterActivity(uncertain,"action","",seen).map(row => row.id), ["unknown","failure"]);
   const prior = new Set([JSON.stringify(["unknown","failed",at])]);
   assert.deepEqual(filterActivity(uncertain,"new","",prior).map(row => row.id), ["failure"]);
-  assert.match(render(uncertain.slice(0,1)), /请先核对结果/);
+  assert.match(render(uncertain.slice(0,1)), /请先核对结果，再决定是否重试。/);
+  assert.match(render(uncertain.slice(0,1)), /activity-item with-delay/);
+  assert.doesNotMatch(render(uncertain.slice(1)), /activity-item with-delay/);
   assert.doesNotMatch(render(uncertain.slice(0,1)), /执行失败|节点重连后未找到/);
 });
 

@@ -493,6 +493,7 @@ final class PairingTests: XCTestCase {
         // Recent has a row with the same title in a different position.
         XCTAssertTrue(refreshActivity.waitForExistence(timeout: 10), web.debugDescription)
         XCTAssertTrue(control("结果待核对").waitForExistence(timeout: 10), web.debugDescription)
+        XCTAssertTrue(control("请先核对结果，再决定是否重试。").waitForExistence(timeout: 10), web.debugDescription)
         XCTAssertTrue(row.waitForExistence(timeout: 20), web.debugDescription)
         XCTAssertFalse(notice.exists)
         row.tap()
