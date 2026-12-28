@@ -13,6 +13,12 @@ const other = "b".repeat(32);
 const path = "/desk/" + scope;
 const ready = { state:"ready", scope, name:"Studio", localName:"Home", computerName:"Laptop" };
 
+test("shared health reads wait for the desktop route while direct access keeps its deadline", () => {
+  assert.equal(workspaceRoute(path + "/").healthTimeout, 9000);
+  assert.equal(workspaceRoute("/").healthTimeout, 6000);
+  assert.equal(workspaceRoute("/desk/invalid/").healthTimeout, 6000);
+});
+
 test("a page has one destination, even when two workspaces use the same session ID", () => {
   const local = workspaceRoute("/");
   const shared = workspaceRoute(path + "/");

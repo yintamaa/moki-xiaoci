@@ -302,11 +302,13 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
   // A detach can arrive in the middle of the previous read. Finish with
   // one fresh snapshot and never let a late response undo a reconnect.
   const retryNodes = useRef(false);
+  const nodeReads = useRef(0);
   const loadNodes = useStatusRead(async signal => {
     retryNodes.current = false;
     try {
       const list = await api.nodes(signal);
       if (signal.aborted) return;
+      nodeReads.current++;
       setNodes(list); setEmptyNodes(inspectAgent(list).state !== "ready");
     } catch (error) {
       if (!signal.aborted || signal.reason?.name === "TimeoutError") {
@@ -331,7 +333,8 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
       clearTimeout(retry);
       active?.abort();
       const controller = active = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 6000);
+      const previousReads = nodeReads.current;
+      const timeout = setTimeout(() => controller.abort(), desk.healthTimeout);
       if (force) setCheckingHub(true);
       try {
         const next = await api.counts(controller.signal);
@@ -345,7 +348,11 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
       } catch (error) {
         if (active !== controller) return;
         reportHubRead(false);
-        setHubError(error instanceof ApiError ? error.status : "offline");
+        // A slow badge read alone cannot prove disconnection if the same
+        // workbench returned its computer list during this exact request.
+        // Still retry counts and preserve explicit HTTP errors.
+        if (error instanceof ApiError) setHubError(error.status);
+        else if (!controller.signal.aborted || nodeReads.current === previousReads) setHubError("offline");
         retry = setTimeout(() => void load(), 5000);
       } finally {
         clearTimeout(timeout);
