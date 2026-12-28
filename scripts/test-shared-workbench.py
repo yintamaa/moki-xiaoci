@@ -30,7 +30,7 @@ WINDOWS = os.name == "nt"
 # Keep a separate history *in the selected directory* so the wrong executor,
 # a second thread and a replayed request are all independently observable.
 T3 = r'''
-import json, re, sys
+import json, re, sys, time
 from pathlib import Path
 
 args = sys.argv[1:]
@@ -57,6 +57,11 @@ else:
             assert any(t[0] == thread for t in turns)
         with log.open("a") as output:
             print(json.dumps([thread, args[1], prompt]), file=output)
+        if prompt == "probe-hold":
+            deadline = time.monotonic() + 90
+            while not Path("release").exists():
+                assert time.monotonic() < deadline, "fixture was not released"
+                time.sleep(.1)
         print(json.dumps(dict(threadId=thread, runId=prompt, status="completed", reply=label + ":" + prompt)))
 '''
 
@@ -460,6 +465,51 @@ def installations(binary, *, default_names=False, third=False):
         yield tuple(desktops)
 
 
+def withdraw_during_restart(primary, shared, executor, task):
+    """Keep the second worker running while the primary recovers the queue."""
+    path = "tasks/" + task
+    action = path + "/action"
+    key = "probe-withdraw"
+    lookup = dict(mode="withdraw-receipt")
+    saved = dict(mode="withdraw-saved")
+    before = executor.turns()
+    shared.api(path + "/input", dict(text="probe-hold"), key="probe-hold")
+    try:
+        wait("remote worker running", lambda: executor.turns()[-1] == "probe-hold")
+        turn = primary.api(path)["turn_at"]
+        primary.api(action, dict(mode="queue", text="probe-withdrawn", turn_at=turn), key="probe-queue")
+        controls = shared.api(path)["controls"]
+        assert controls["withdraw_receipt"] and controls["pending"]["text"] == "probe-withdrawn"
+        ticket = controls["pending"]["id"]
+
+        # Ignore the response. Recovery must work using just the original operation ID.
+        request = dict(mode="withdraw", ticket=ticket, recover=True)
+        shared.open("/api/" + action, request, key=key).close()
+        assert not primary.api(path)["controls"].get("pending")
+        primary.api(action, dict(mode="queue", text="probe-later", turn_at=turn), key="probe-replacement")
+        replacement = primary.api(path)["controls"]["pending"]
+        assert replacement["id"] != ticket and replacement["text"] == "probe-later"
+        primary.stop()
+        assert executor.shared("offline").prefix == shared.prefix
+        primary.start()
+        wait("connected after withdrawal", lambda: primary.projects() == executor.joined_projects)
+        assert executor.shared().prefix == shared.prefix
+        assert shared.api(path)["controls"]["pending"] == replacement
+        for _ in range(2):
+            assert shared.api(action, lookup, key=key) == {"text": "probe-withdrawn"}
+        shared.api(action, saved, key=key)
+        with shared.open("/api/" + action, lookup, key=key) as response:
+            assert response.code == 404
+        assert primary.api(path)["controls"]["pending"] == replacement
+    finally:
+        (executor.repo / "release").touch()
+    for page in (primary, shared):
+        result(page, task, executor, "probe-ab", "probe-later")
+        assert not page.api(path)["controls"].get("pending")
+    assert executor.turns() == before + ["probe-hold", "probe-later"]
+    print("PASS: lost withdrawal reply, primary restart, same receipt, original worker delivered replacement once")
+
+
 def check(binary):
     with installations(binary) as (a, b):
         private = submit(b, b, "probe-private")
@@ -530,6 +580,7 @@ def check(binary):
             assert next(line for line in events if line.startswith(b"event: ")) == b"event: changed\n"
         print("PASS: primary offline, same entry recovers, no duplicate first turn, original session continues")
 
+        withdraw_during_restart(a, other, b, ab)
         one = submit(a, a, "probe-deny", "claude-code")
         decision = pending(other, one)
         with other.disconnect():
@@ -595,7 +646,7 @@ def check(binary):
         shared.deny(403, "tasks/" + ab + "/input", dict(text="probe-revoked"))
         assert b.tasks() == {private} and a.tasks() == all_shared
         assert a.turns() == ["probe-original", "probe-ba", "probe-banext", "probe-topic", "probe-more", "probe-fresh"]
-        assert b.turns() == ["probe-private", "probe-ab", "probe-abnext", "probe-return"]
+        assert b.turns() == ["probe-private", "probe-ab", "probe-abnext", "probe-return", "probe-hold", "probe-later"]
         print("PASS: explicit execution-only mode, old pairing, opt-in, revocation and exact process call counts")
 
 
