@@ -21,7 +21,7 @@ import { SettingsPage, useWorkspaceSettings } from "./components/SettingsPage";
 import { ActionDialog } from "./packages/controls";
 import { ChartColumn, MessagesSquare, Grid2X2, Plus, X, Settings, BookOpen, GitPullRequest, Bot, ListTodo, MessageSquareText, Search, Sparkles, Sun } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, agentsDisabled, req, subscribe, watchNodes } from "./api";
+import { api, ApiError, agentsDisabled, req, retryNodeRead, subscribe, watchNodes } from "./api";
 import { MemoryPage } from "./components/Knowledge";
 import { DeveloperPage } from "./components/DeveloperPage";
 import { AgentsPage } from "./components/AgentsPage";
@@ -301,13 +301,16 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
 
   // A detach can arrive in the middle of the previous read. Finish with
   // one fresh snapshot and never let a late response undo a reconnect.
+  const retryNodes = useRef(false);
   const loadNodes = useStatusRead(async signal => {
+    retryNodes.current = false;
     try {
       const list = await api.nodes(signal);
       if (signal.aborted) return;
       setNodes(list); setEmptyNodes(inspectAgent(list).state !== "ready");
-    } catch {
+    } catch (error) {
       if (!signal.aborted || signal.reason?.name === "TimeoutError") {
+        retryNodes.current = retryNodeRead(error) || signal.reason?.name === "TimeoutError";
         setNodes(null); setEmptyNodes(false);
       }
     }
@@ -364,7 +367,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
     window.addEventListener("lifeagent:tools", loadNodes);
     api.agents().then((as) => setAgentTitles(Object.fromEntries(as.map((a) => [a.name, a.title || a.name])))).catch(() => {});
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const stopNodes = watchNodes(loadNodes, () => hasActiveTasks.current);
+    const stopNodes = watchNodes(loadNodes, () => hasActiveTasks.current, () => retryNodes.current);
     const unsub = subscribe(() => {
       if (!timer) timer = setTimeout(() => { timer = undefined; load(); loadWork(); }, 600);
     });

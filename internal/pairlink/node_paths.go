@@ -112,10 +112,11 @@ func (n *Node) probeRouteSet(parent context.Context, p Peer) (Peer, []pairing.Ch
 	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
 	defer cancel()
 	type result struct {
-		err       error
-		routes    *pairing.Routes
-		computer  string
-		joinError error
+		err           error
+		routes        *pairing.Routes
+		computer      string
+		joinError     error
+		desktopStatus bool
 	}
 	results := map[pairing.Path]result{}
 	var mu sync.Mutex
@@ -135,7 +136,7 @@ func (n *Node) probeRouteSet(parent context.Context, p Peer) (Peer, []pairing.Ch
 			joinError = errNoDesktopAccess
 		}
 		mu.Lock()
-		results[kind] = result{err, reply.Routes, reply.Computer, joinError}
+		results[kind] = result{err, reply.Routes, reply.Computer, joinError, reply.WorkbenchStatus && joinError == nil}
 		mu.Unlock()
 		return err
 	})
@@ -161,6 +162,7 @@ func (n *Node) probeRouteSet(parent context.Context, p Peer) (Peer, []pairing.Ch
 	}
 	n.rememberDesktopName(p.ID, results[best].computer)
 	p.joinError = results[best].joinError
+	p.desktopStatus = results[best].desktopStatus
 	if next := results[best].routes; next != nil && next.Valid() && *next != (pairing.Routes{}) {
 		p.Routes = *next
 	}

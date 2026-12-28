@@ -21,7 +21,7 @@ import {
   WorkspacePicker, workspaceChoices, defaultWorkspace, onlyWorkspace, unavailableWorkspaceHint,
   matchesSelection, workspaceKey, type Project,
 } from "../packages/workspace-picker";
-import { api, ApiError, agentsDisabled, missingReceipt, newOpKey, folderActions, watchNodes } from "../api";
+import { api, ApiError, agentsDisabled, missingReceipt, newOpKey, folderActions, retryNodeRead, watchNodes } from "../api";
 import { StepSummary } from "./WorkflowStep";
 import { templateLabel } from "./TemplateEditor";
 import { RUNTIME_LABEL } from "../lib/task";
@@ -63,6 +63,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const [loadErr, setLoadErr] = useState("");
   const [loading, setLoading] = useState(true);
   const reads = useRef(0);
+  const retryNodes = useRef(false);
   const initialChoice = useRef(true);
   const draftKey = template?.kind === "team" && !personalID && !conv && !initialInstruction
     ? JSON.stringify([template.id, template.agent, template.members]) : "";
@@ -119,6 +120,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
 
   async function loadNodes(background = false) {
     const read = ++reads.current;
+    retryNodes.current = false;
     if (!background) {
       setLoadErr("");
       setLoading(true);
@@ -131,14 +133,15 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
       setLoading(false);
     } catch (e) {
       if (read !== reads.current) return;
+      retryNodes.current = retryNodeRead(e);
       setNodes(current => current ?? []);
       setLoading(false);
       setLoadErr(agentsDisabled(e) ? tr("工作台尚未启用 Agent。请在主电脑上检查小刺的配置。")
-        : e instanceof TypeError || e instanceof ApiError && e.status === 503
+        : retryNodes.current
         ? tr("暂时无法读取电脑和工作区。请检查工作台连接，再重试。") : (e as Error).message);
     }
   }
-  useEffect(() => watchNodes(() => loadNodes(true)), []);
+  useEffect(() => watchNodes(() => loadNodes(true), undefined, () => retryNodes.current), []);
   useRetryOnReconnect(!!loadErr, loadNodes);
   useEffect(() => {
     loadNodes();
@@ -153,6 +156,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
       const detail = (event as CustomEvent<NodeInfo | NodeStatus>).detail;
       if (!nodes?.some(item => item.name === detail.name)) { loadNodes(); return; }
       ++reads.current;
+      retryNodes.current = false;
       setLoading(false);
       setLoadErr("");
       setNodes(current => current?.map(item => item.name !== detail.name ? item :

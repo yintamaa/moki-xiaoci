@@ -21,7 +21,7 @@ cleanup() {
   # The raw readiness lines are only for the local invitation handoff below.
   if [ -f "$tmp/second.log" ]; then tail -24 "$tmp/second.log" | sed -E 's/(Simulator (receiver|secondary) ready).*/\1 [redacted]/'; fi
   if [ -f "$tmp/hub.log" ]; then tail -40 "$tmp/hub.log" | sed -E 's/(Simulator (receiver|secondary) ready).*/\1 [redacted]/'; fi
-  rm -f "$tmp/mobile.test" "$tmp/hub.log" "$tmp/second.log" "$tmp/offline" "$tmp/offline.node" "$tmp/offline.all" "$tmp/offline.background" "$tmp/offline.launch"
+  rm -f "$tmp/mobile.test" "$tmp/hub.log" "$tmp/second.log" "$tmp/offline" "$tmp/offline.node" "$tmp/offline.list" "$tmp/offline.all" "$tmp/offline.background" "$tmp/offline.launch"
   rmdir "$tmp"
 }
 trap cleanup EXIT

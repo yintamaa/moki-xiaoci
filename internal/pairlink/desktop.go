@@ -157,6 +157,19 @@ func (h *Hub) closeDesktopLocked(id string) {
 	}
 }
 
+// Private to the paired workbench transport. It is not a browser API.
+const desktopStatusPath = "/desktop-status"
+
+func (h *Hub) describeDesktopLocked(id string, reply *hello) {
+	reply.WorkbenchCapable = true
+	reply.Workbench = h.data.Peers[id].Workbench
+	reply.WorkbenchStatus = reply.Workbench
+	reply.Name = h.workspaceNameLocked()
+	if !h.data.Hidden {
+		reply.Computer = h.data.Display
+	}
+}
+
 // Isolate net/http's short read deadlines from the underlying WebSocket.
 // The stream lives only as long as the original grant. Recheck on every
 // request, including reused connections; revoke also closes long-lived SSE.
@@ -167,9 +180,19 @@ func (h *Hub) serveDesktop(c *stream, ch *pairing.Channel) {
 		peer := h.data.Peers[ch.Peer]
 		handler := h.desktop
 		allowed := h.sessions[c].Workbench && peer.Workbench && !peer.Mobile && handler != nil
+		var status hello
+		if allowed && r.Method == http.MethodGet && r.RequestURI == desktopStatusPath && r.Header.Get("Upgrade") == "" {
+			h.describeDesktopLocked(ch.Peer, &status)
+		}
 		h.Unlock()
 		if !allowed {
 			workbench.WriteError(w, http.StatusForbidden, errWorkbenchAccess.Error())
+			return
+		}
+		if status.WorkbenchStatus {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			_ = json.NewEncoder(w).Encode(status)
 			return
 		}
 		if !workbench.AllowedAPI(r.URL) || r.Header.Get("Upgrade") != "" || r.URL.IsAbs() {
@@ -189,9 +212,10 @@ func (h *Hub) serveDesktop(c *stream, ch *pairing.Channel) {
 // Stopping it cancels in-flight reads and streams, even if a different
 // workspace is selected from a second tab in the same browser.
 type desktopClient struct {
-	ctx   context.Context
-	paths *nodePaths
-	proxy http.Handler
+	ctx       context.Context
+	paths     *nodePaths
+	proxy     http.Handler
+	transport http.RoundTripper
 }
 
 func newDesktopClient(ctx context.Context, paths *nodePaths) *desktopClient {
@@ -208,6 +232,7 @@ func newDesktopClient(ctx context.Context, paths *nodePaths) *desktopClient {
 		ResponseHeaderTimeout: 130 * time.Second, // remote video downloads may take up to two minutes
 	}
 	context.AfterFunc(ctx, tr.CloseIdleConnections)
+	d.transport = tr
 	d.proxy = workbench.Proxy(tr, desktopError)
 	return d
 }
@@ -215,10 +240,6 @@ func newDesktopClient(ctx context.Context, paths *nodePaths) *desktopClient {
 // Select an already checked path first. Try another route only before
 // sending the request. Never replay a send after an ambiguous response.
 func (d *desktopClient) open(parent context.Context, op string) (*pairing.Channel, hello, error) {
-	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
-	defer cancel()
-	stop := context.AfterFunc(d.ctx, cancel)
-	defer stop()
 	m := d.paths
 	m.mu.Lock()
 	p := m.target
@@ -228,6 +249,20 @@ func (d *desktopClient) open(parent context.Context, op string) (*pairing.Channe
 	if err != nil {
 		return nil, hello{}, err
 	}
+	// A slow private route may be the only one the node could verify.
+	// Match its six-second probe window, plus one second for fallback,
+	// inside the local panel's eight-second status timeout.
+	total := 5 * time.Second
+	if len(order) > 0 && order[0].State == "online" && (len(order) == 1 || order[1].State != "online") {
+		observed := time.Duration(order[0].LatencyMS) * time.Millisecond
+		if observed+observed/2 > total-time.Second {
+			total = 7 * time.Second
+		}
+	}
+	ctx, cancel := context.WithTimeout(parent, total)
+	defer cancel()
+	stop := context.AfterFunc(d.ctx, cancel)
+	defer stop()
 	var last error
 	for i, path := range order {
 		if err := d.ctx.Err(); err != nil {
@@ -249,7 +284,7 @@ func (d *desktopClient) open(parent context.Context, op string) (*pairing.Channe
 					observed := time.Duration(path.LatencyMS) * time.Millisecond
 					budget = min(4*time.Second, max(budget, observed+observed/2))
 				} else {
-					budget = 4 * time.Second
+					budget = total - time.Second
 				}
 			}
 			dial, finish = context.WithTimeout(ctx, budget)
@@ -337,20 +372,77 @@ func (n *Node) desktopSelection() (workbench.Destination, *desktopClient) {
 	return v, n.running.desktop
 }
 
-func (d *desktopClient) check(ctx context.Context, v *workbench.Destination) {
+// Check the same live transport the workspace will use, not a cached
+// connection flag. A successful check also leaves a connection ready for
+// the next project read. Older peers and task-only links keep their probe.
+func (d *desktopClient) status(ctx context.Context, shared bool) (hello, error) {
+	if shared {
+		reply, err := d.readStatus(ctx)
+		if !errors.Is(err, errNoDesktopSupport) {
+			return reply, err
+		}
+	}
 	ch, reply, err := d.open(ctx, "probe")
+	if ch != nil {
+		ch.Close()
+	}
+	return reply, err
+}
+
+func (d *desktopClient) readStatus(parent context.Context) (hello, error) {
+	ctx, cancel := context.WithTimeout(parent, 7500*time.Millisecond)
+	defer cancel()
+	stop := context.AfterFunc(d.ctx, cancel)
+	defer stop()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://desktop"+desktopStatusPath, nil)
+	if err != nil {
+		return hello{}, err
+	}
+	res, err := d.transport.RoundTrip(req)
+	if err != nil {
+		return hello{}, err
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusNotFound:
+		return hello{}, errNoDesktopSupport // Hub rolled back since the last route check
+	case http.StatusForbidden:
+		return hello{}, errWorkbenchAccess
+	case http.StatusOK:
+		var reply hello
+		data, err := io.ReadAll(io.LimitReader(res.Body, 2049))
+		if err == nil && len(data) <= 2048 && json.Unmarshal(data, &reply) == nil &&
+			reply.WorkbenchStatus && reply.WorkbenchCapable && reply.Workbench && reply.Error == "" {
+			return reply, nil
+		}
+	}
+	return hello{}, errHostUnknown
+}
+
+func (d *desktopClient) check(ctx context.Context, v *workbench.Destination) {
 	d.paths.mu.Lock()
 	peer := d.paths.target
 	d.paths.mu.Unlock()
+	if v.State != workbench.Revoked {
+		v.State = workbench.Offline
+	}
+	if d.ctx.Err() != nil || ctx.Err() != nil {
+		return
+	}
+	reply, err := d.status(ctx, peer.desktopStatus && !v.TasksOnly && v.State != workbench.Revoked)
+	if d.ctx.Err() != nil || ctx.Err() != nil {
+		return
+	}
 	if err != nil {
 		if errors.Is(err, pairing.ErrRevoked) {
 			d.paths.n.desktopNames.Store(peer.ID, desktopIdentity{revoked: true})
 			v.SharedName, v.Name = "", pairing.WorkspaceLabel(peer.Name)
 			v.State = workbench.Revoked
+		} else if errors.Is(err, errWorkbenchAccess) {
+			v.State = workbench.NeedsAccess
 		}
 		return
 	}
-	ch.Close()
 	v.SharedName = d.paths.n.rememberDesktopName(peer.ID, reply.Computer)
 	v.Name = pairing.WorkspaceLabel(peer.Name)
 	switch {

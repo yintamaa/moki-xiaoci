@@ -119,6 +119,21 @@ final class HubBookTests: XCTestCase {
             XCTAssertEqual(page.status, 200)
         }
         await fulfillment(of: [returned], timeout: 8)
+        if marker == nil {
+            let interruptedPage = try await client.send("/?simulator_case=list-recovery")
+            XCTAssertEqual(interruptedPage.status, 200)
+            let unavailable = try await client.send("/api/nodes")
+            XCTAssertEqual(unavailable.status, 503)
+            let healthy = try await client.send("/api/tasks?limit=1")
+            XCTAssertEqual(healthy.status, 200)
+            let restoredPage = try await client.send("/")
+            XCTAssertEqual(restoredPage.status, 200)
+            let list = try await client.send("/api/nodes").decode([Computer].self)
+            let studio = try XCTUnwrap(list.first { $0.name == "studio" && $0.online })
+            let home = try XCTUnwrap(list.first { $0.name == "simulator" && $0.online })
+            XCTAssertNotNil(studio.sample)
+            XCTAssertNotEqual(studio.sample, home.sample)
+        }
     }
 
     private func checkSecondaryPhone(on hub: Hub, archive: Bool = false) async throws {

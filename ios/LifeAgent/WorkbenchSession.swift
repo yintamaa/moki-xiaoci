@@ -335,7 +335,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
         #if MOBILE_INTEGRATION && targetEnvironment(simulator)
         if requestPath == "/", ProcessInfo.processInfo.environment["LIFEAGENT_SIMULATOR_TEST"] == "1",
            let scenario = ProcessInfo.processInfo.environment["LIFEAGENT_DOCUMENT_CASE"],
-           ["slow", "failure", "laptop-offline"].contains(scenario) {
+           ["slow", "failure", "laptop-offline", "list-recovery"].contains(scenario) {
             requestPath += "?simulator_case=" + scenario
         }
         #endif

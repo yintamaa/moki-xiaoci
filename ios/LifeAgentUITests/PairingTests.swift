@@ -832,11 +832,16 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(waitingSend.exists)
         XCTAssertFalse(waitingSend.isEnabled)
         app.terminate()
-        app.launchEnvironment.removeValue(forKey: "LIFEAGENT_DOCUMENT_CASE")
+        app.launchEnvironment["LIFEAGENT_DOCUMENT_CASE"] = "list-recovery"
         app.launch()
+        app.launchEnvironment.removeValue(forKey: "LIFEAGENT_DOCUMENT_CASE")
         XCTAssertTrue(resume.waitForExistence(timeout: 15))
         resume.tap()
-        XCTAssertTrue(control("执行电脑 / 工作区，笔记本 / sample").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("暂时无法读取电脑和工作区").waitForExistence(timeout: 10))
+        XCTAssertEqual(firstMessage.value as? String, "wait186")
+        XCTAssertFalse(waitingSend.isEnabled)
+        // No manual retry and no selection of the primary's same-named project.
+        XCTAssertTrue(control("执行电脑 / 工作区，笔记本 / sample").waitForExistence(timeout: 20))
         XCTAssertEqual(firstMessage.value as? String, "wait186")
         XCTAssertTrue(waitingSend.isEnabled)
         web.buttons["清空草稿"].firstMatch.tap()

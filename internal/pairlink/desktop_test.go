@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,6 +20,57 @@ import (
 	"github.com/yintamaa/life-agent/pkg/pairing"
 	"github.com/yintamaa/life-agent/pkg/workbench"
 )
+
+type desktopStatusTransport func(*http.Request) (*http.Response, error)
+
+func (fn desktopStatusTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	return fn(r)
+}
+
+func TestDesktopStatusCompatibility(t *testing.T) {
+	f, paths := desktopPaths(t)
+	_, _, err := paths.probe(t.Context())
+	must(t, err)
+	client := newDesktopClient(t.Context(), paths)
+	if workbench.AllowedAPI(&url.URL{Path: desktopStatusPath}) {
+		t.Fatal("private status path exposed to the browser")
+	}
+	var reads int
+	code, body := 404, ""
+	client.transport = desktopStatusTransport(func(r *http.Request) (*http.Response, error) {
+		reads++
+		if r.Host != "desktop" || r.URL.Path != desktopStatusPath || r.Method != http.MethodGet ||
+			r.Body != nil || r.URL.RawQuery != "" {
+			t.Fatal("status check was not an internal GET")
+		}
+		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	v := workbench.Remote(f.h.id.ID, "saved", false)
+	check := func(state string, wantReads int) {
+		t.Helper()
+		client.check(t.Context(), &v)
+		if v.State != state || reads != wantReads {
+			t.Fatalf("status %q after %d reads, want %q after %d", v.State, reads, state, wantReads)
+		}
+	}
+	// Only a genuine older Hub response falls back to the existing probe.
+	check(workbench.Ready, 1)
+	code = 403
+	check(workbench.NeedsAccess, 2)
+	code = 503
+	check(workbench.Offline, 3)
+	code, body = 200, `{"Workbench":true}`
+	check(workbench.Offline, 4)
+	body = `{"Workbench":true,"WorkbenchStatus":true,"WorkbenchCapable":true}` + strings.Repeat(" ", 2048)
+	check(workbench.Offline, 5)
+	v.TasksOnly = true
+	check(workbench.Ready, 5)
+	v.TasksOnly = false
+	paths.target.desktopStatus = false
+	check(workbench.Ready, 5)
+	must(t, f.h.act(Action{Op: "workbench", ID: f.n.id.ID, Workbench: false}))
+	check(workbench.NeedsAccess, 5)
+}
 
 func TestDesktopSendsCompleteLastResponseOnce(t *testing.T) {
 	f, paths := desktopPaths(t)
@@ -370,7 +422,7 @@ func TestDesktopUsesPinnedPublicNameThroughSleepAndRename(t *testing.T) {
 	n.data.Active = h.id.ID
 	peer := n.selected(h.id.ID)
 	n.Unlock()
-	client := &desktopClient{ctx: t.Context(), paths: newNodePaths(n, peer)}
+	client := newDesktopClient(t.Context(), newNodePaths(n, peer))
 	check := func(want string) {
 		t.Helper()
 		v, _ := n.desktopSelection()

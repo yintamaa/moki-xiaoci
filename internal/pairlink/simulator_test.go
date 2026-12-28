@@ -287,6 +287,7 @@ func TestPhoneSimulator(t *testing.T) {
 	quotaAt := time.Now().Add(-5 * time.Minute).UnixMilli()
 	const freshQuota = `{"runtime":"codex","status":"ok","windows":[{"minutes":300,"remaining_percent":0},{"minutes":10080,"remaining_percent":73}]}`
 	var refreshedAt atomic.Int64
+	var listFaultUntil atomic.Int64
 	var progressed, imageFailed, interruptedStream, laptopOffline, childReadFailed atomic.Bool
 	// The running task and its draft stay on screen while the reported
 	// executor disconnects, compares its inventory and resumes reporting.
@@ -300,6 +301,18 @@ func TestPhoneSimulator(t *testing.T) {
 	signedAndroid := platform == "android" && os.Getenv("UPGRADE_TO") != ""
 	launch := os.Getenv("MOKI_TEST_ANDROID_LAUNCH")
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
+		// Keep counts, events and both same-named projects available. Fail
+		// only the list read, without a reconnect or a change event.
+		if offline != "" && r.Method == http.MethodGet && r.URL.Path == "/api/nodes" {
+			_, err := os.Stat(offline + ".list")
+			if err == nil || time.Now().UnixMilli() < listFaultUntil.Load() {
+				t.Log("Only the computer list returned 503")
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				fmt.Fprint(w, `{"error":"暂时连不上工作台，请检查电脑和网络后重试。"}`)
+				return
+			}
+		}
 		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/approvals/") {
 			// A preview and a cancelled prompt must still produce zero writes.
 			// Enable the separate rejection test only after both have closed.
@@ -514,6 +527,11 @@ func TestPhoneSimulator(t *testing.T) {
 			// marker. Select the same offline fixture on a cold launch.
 			if platform == "ios" && offline != "" {
 				laptopOffline.Store(r.URL.Query().Get("simulator_case") == "laptop-offline")
+				if r.URL.Query().Get("simulator_case") == "list-recovery" {
+					listFaultUntil.Store(time.Now().Add(10 * time.Second).UnixMilli())
+				} else {
+					listFaultUntil.Store(0)
+				}
 			}
 			// The first reload after the lost receipt fails. Retrying may
 			// reload the document, never replay a turn.

@@ -142,6 +142,7 @@ func TestDesktopOnlyHealthyPathGetsTimeToConnect(t *testing.T) {
 	m.target.Routes.Relay = "https://relay.example.org"
 	m.active = pairing.Tailscale
 	m.checks = []pairing.Check{{Kind: pairing.Tailscale, State: "online"}, {Kind: pairing.Relay, State: "offline"}}
+	minimum := 2 * time.Second
 	dial := f.n.dial
 	f.n.dial = func(ctx context.Context, addr, path, key, secret string, lan bool) (*websocket.Conn, error) {
 		if addr != f.row.Address {
@@ -149,17 +150,89 @@ func TestDesktopOnlyHealthyPathGetsTimeToConnect(t *testing.T) {
 		}
 		// A two-second connection is fine for the task link but an old
 		// desktop always cut it off at 1.7 seconds when a backup existed.
-		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) < 2*time.Second {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) < minimum {
 			return nil, context.DeadlineExceeded
 		}
 		return dial(ctx, addr, path, key, secret, lan)
 	}
 	readDesktop(t, m)
+	// A recent slower probe must leave room for normal variation, even
+	// when a configured but offline backup would previously cap it at 4s.
+	m.checks[0].LatencyMS = 3641
+	minimum = 5300 * time.Millisecond
+	readDesktop(t, m)
+	minimum = 2 * time.Second
 	// A second healthy but even slower path is not a reason to give the
 	// first one less time than its last successful handshake required.
 	m.checks[0].LatencyMS = 2170
 	m.checks[1] = pairing.Check{Kind: pairing.Relay, State: "online", LatencyMS: 3500}
 	readDesktop(t, m)
+}
+
+func TestDesktopStatusAndProjectListShareLiveConnection(t *testing.T) {
+	f, m := desktopPaths(t)
+	_, _, err := m.probe(t.Context())
+	must(t, err)
+	// After the normal route check, one new connection succeeds. Further
+	// handshakes stall, but the first workbench connection stays healthy.
+	var dials atomic.Int32
+	var interrupted atomic.Bool
+	dial := f.n.dial
+	f.n.dial = func(ctx context.Context, addr, path, key, secret string, lan bool) (*websocket.Conn, error) {
+		dials.Add(1)
+		if interrupted.Load() {
+			return nil, context.DeadlineExceeded
+		}
+		return dial(ctx, addr, path, key, secret, lan)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	client := newDesktopClient(ctx, m)
+	check := func(want, shared string) {
+		t.Helper()
+		v := workbench.Remote(m.target.ID, "saved", false)
+		client.check(t.Context(), &v)
+		if v.State != want || v.SharedName != shared {
+			t.Fatalf("status %q, label %q, want %q / %q", v.State, v.SharedName, want, shared)
+		}
+	}
+	list := func(want int) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		client.proxy.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/nodes", nil))
+		if rec.Code != want {
+			t.Fatalf("GET nodes returned %d, want %d (dials %d)", rec.Code, want, dials.Load())
+		}
+	}
+	display := func(name string, hidden bool) {
+		f.h.Lock()
+		f.h.data.Display, f.h.data.Hidden = name, hidden
+		f.h.Unlock()
+	}
+	display("书房电脑", false)
+	check(workbench.Ready, "书房电脑")
+	interrupted.Store(true)
+	list(204)
+	display("书房主机", false)
+	check(workbench.Ready, "书房主机")
+	display("书房主机", true)
+	check(workbench.Ready, "")
+	list(204)
+	if dials.Load() != 1 {
+		t.Fatalf("status and project reads opened %d connections", dials.Load())
+	}
+	// Withdrawal closes the live connection. A prior successful status
+	// must never be reused as authorization or as a new reachability check.
+	must(t, f.h.act(Action{Op: "workbench", ID: f.n.id.ID, Workbench: false}))
+	check(workbench.Offline, "")
+	interrupted.Store(false)
+	check(workbench.NeedsAccess, "")
+	list(403)
+	must(t, f.h.act(Action{Op: "workbench", ID: f.n.id.ID, Workbench: true}))
+	check(workbench.Ready, "")
+	list(204)
+	stop()
+	check(workbench.Offline, "")
 }
 
 func TestDesktopStopsOnRevocationDuringRefresh(t *testing.T) {
