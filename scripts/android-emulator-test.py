@@ -135,8 +135,10 @@ def new_session_in_notes(first=False):
 
 def check_new_session_row(project):
     toolbar = [f"执行电脑 / 工作区，simulator / {project}", "运行工具，Codex", "模型，跟随默认", "思考等级，工作台默认（高）", "发送"]
-    # The IME moves the whole toolbar. Compare controls from one frame only.
+    # WebView can report some controls at their pre-IME position during one
+    # accessibility traversal. Require the same complete row in two reads.
     deadline = time.monotonic() + 45
+    previous = None
     while True:
         nodes = snapshot(reader)
         row = {}
@@ -145,11 +147,14 @@ def check_new_session_row(project):
             for label in toolbar:
                 if any(label == v if label == "发送" else label in v for v in values):
                     row.setdefault(label, node["bounds"])
-        if len(row) == len(toolbar):
+        if len(row) == len(toolbar) and row == previous:
             break
         if time.monotonic() >= deadline:
+            if len(row) == len(toolbar):
+                raise RuntimeError(f"New session controls did not settle: {row}")
             raise RuntimeError(f"Missing new session controls: {set(toolbar) - row.keys()}")
-        time.sleep(0.12)
+        previous = row if len(row) == len(toolbar) else None
+        time.sleep(0.25 if previous else 0.12)
     centers = []
     end = 0
     for label in toolbar:
@@ -542,6 +547,16 @@ def verify_workspaces(draft):
     print("Three paired workspaces: isolated draft, switch back, HTTP 503 kept original host and retry succeeded", flush=True)
 
 
+def check_unconfirmed_turn():
+    find("已收到第二页进度", match="contains")
+    find("结果待核对", match="contains")
+    find("请先核对结果，再决定是否重试。", match="contains")
+    page = json.dumps(snapshot(reader), ensure_ascii=False)
+    assert "无法确认这轮任务是否完成" in page and "sample" in page and "Codex" in page
+    assert "执行电脑的项目目录" in page and "对应平台" in page
+    assert "节点重连后未找到运行中的任务" not in page
+
+
 def verify_paired_release():
     # Never grant installation privileges. The signed file was independently
     # verified on the host. Replace only the app on this disposable device.
@@ -565,6 +580,11 @@ def verify_paired_release():
     print("Signed APK kept the draft and pairing through delayed launch, HTTP 503 and retry")
     find("会话", tap=True, clickable=True)
     find("后台同步样例", match="contains")
+    find("会话动态", tap=True)
+    find("模拟器会话", tap=True, match="contains")
+    check_unconfirmed_turn()
+    shell("input", "keyevent", "KEYCODE_BACK")
+    find("会话动态")
     verify_public_entries()
     verify_workspaces("upgrade162")
     find("更多页面", tap=True)
@@ -647,7 +667,7 @@ print("Today receipt and current assistant topic", flush=True)
 verify_public_entries()
 find("会话", tap=True, clickable=True)
 find("会话动态")
-find("示例任务已停止", match="contains")
+find("结果待核对", match="contains")
 find("图标对比 [图片] 小刺头像", match="contains")
 find("空闲 未配对终端样例", tap=True, match="contains", clickable=True)
 find("这个 agy 终端未配对", match="contains")
@@ -857,7 +877,7 @@ find("关闭", tap=True)
 find("会话", tap=True, clickable=True)
 find("会话动态", tap=True)
 find("模拟器会话", tap=True, match="contains")
-find("已收到第二页进度", match="contains")
+check_unconfirmed_turn()
 find("思考等级，高", tap=True, match="contains")
 find("低 / low", tap=True, match="contains")
 find("思考等级，低", match="contains")
@@ -870,7 +890,7 @@ find("思考等级，低", match="contains")
 shell("input", "keyevent", "KEYCODE_BACK")
 find("会话动态")
 find("模拟器会话", tap=True, match="contains")
-find("已收到第二页进度", match="contains")
+check_unconfirmed_turn()
 find("reply137")
 find("思考等级，低", match="contains")
 reopen_and_keep_hub()

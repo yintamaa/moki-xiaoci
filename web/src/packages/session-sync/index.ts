@@ -7,6 +7,20 @@ export function unconfirmedTurn(status?: string, detail?: string) {
   );
 }
 
+// A status read can arrive before the last page of history. A warning in an
+// older turn does not cover a newer request, even if both messages are equal.
+export function needsTurnNotice(task: { status: string; error?: string }, events: readonly {
+  type: string; payload: { text?: string; input?: string };
+}[]) {
+  if (!unconfirmedTurn(task.status, task.error)) return false;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const { type, payload } = events[i];
+    if (type === "user") break;
+    if (type === "state" && unconfirmedTurn(payload.text, payload.input)) return false;
+  }
+  return true;
+}
+
 // The task snapshot may still carry the previous turn's answer. A reply
 // suggestion must belong to the last request in the loaded transcript.
 export function confirmedResult(task: {status: string; result: string}, events: readonly {
@@ -112,12 +126,18 @@ export function createReadRecovery() {
   };
 }
 
-type Snapshot<E> = { events: E[]; loaded: boolean; error?: unknown; unavailable?: string };
+type Snapshot<E> = {
+  events: E[]; loaded: boolean; error?: unknown;
+  unavailable?: string; historyDenied?: string; statusNeeded?: string;
+};
 type Source<E> = {
   read: (key: string, after: number, signal: AbortSignal) => Promise<E[]>;
   pageSize: (key: string) => number;
   append: (previous: E[], incoming: E[]) => E[];
-  revoked: (error: unknown) => boolean;
+  // A displayable reason also hides the task until a full history read succeeds.
+  revoked: (error: unknown, key: string) => boolean | string;
+  // Hosts with separate status and events APIs confirm a fresh status after recovery.
+  recheckStatus?: boolean;
   // Remove server-derived labels and actions that can expire independently.
   mask?: (events: E[]) => E[];
 };
@@ -130,8 +150,14 @@ export function createSessionCache<E extends { seq: number }>(source: Source<E>,
   // A list row, a successful events query or reopening the same panel
   // cannot overrule an explicit denial from this workbench's detail API.
   const unavailable = new Map<string, Snapshot<E>>();
+  // A successful detail read cannot override a history denial, or vice versa.
+  // Keep only a safe message across panel changes, never a server response.
+  const recovery = new Map<string, Snapshot<E>>();
 
   function create(key: string) {
+    // On eviction only the reason survives. Re-read history from the start.
+    const reason = recovery.get(key)?.statusNeeded;
+    if (reason) recovery.set(key, { events: [], loaded: false, historyDenied: reason });
     const listeners = new Set<() => void>();
     const entry = {
       data: empty, listeners, live: false, stopped: false, recheck: false, access: 0, controller: new AbortController(),
@@ -171,12 +197,20 @@ export function createSessionCache<E extends { seq: number }>(source: Source<E>,
         } catch (reason) { error = reason; }
 
         if (sessions.get(key) !== entry || entry.access !== access) return;
-        if (error && source.revoked(error)) {
+        const denied = error ? source.revoked(error, key) : false;
+        const pending = recovery.get(key);
+        if (denied || (error && pending)) {
+          const reason = typeof denied === "string" ? denied : pending?.statusNeeded;
+          if (reason) recovery.set(key, { events: [], loaded: false, historyDenied: reason });
           entry.live = false;
           entry.recheck = false;
           entry.data = { events: [], loaded: true, error };
         } else {
           if (entry.data !== original) return; // invalidated while in flight
+          if (pending?.historyDenied) {
+            if (source.recheckStatus) recovery.set(key, { events: [], loaded: false, statusNeeded: pending.historyDenied });
+            else recovery.delete(key);
+          }
           if (!recheck && !incoming.length && entry.data.loaded && !error && !entry.data.error) return;
           // Publish once per catch-up, including completed pages on a later failure.
           const events = recheck && error ? original.events : incoming.length ? source.append(previous, incoming) : previous;
@@ -202,18 +236,33 @@ export function createSessionCache<E extends { seq: number }>(source: Source<E>,
     }
   }
 
+  function invalidateHistory(key: string, message: string) {
+    if (!recovery.get(key)?.historyDenied) recovery.set(key, { events: [], loaded: false, historyDenied: message });
+    const entry = sessions.get(key);
+    if (!entry) return;
+    entry.access++;
+    entry.controller.abort();
+    entry.live = entry.recheck = false;
+    entry.data = { events: [], loaded: false };
+    entry.listeners.forEach(notify => notify());
+  }
+
   return {
-    snapshot: (key: string) => unavailable.get(key) ?? sessions.get(key)?.data ?? empty,
+    snapshot: (key: string) => unavailable.get(key) ?? recovery.get(key) ?? sessions.get(key)?.data ?? empty,
+    // Only the read started for this recovery may release the original draft.
+    // Keep the hold across notification opens, page changes and late responses.
+    confirmStatus(key: string, observed: Snapshot<E>) {
+      if (!observed.statusNeeded || unavailable.has(key) || recovery.get(key) !== observed) return;
+      const entry = sessions.get(key);
+      if (!entry?.data.loaded || entry.data.error) return;
+      recovery.delete(key);
+      entry.listeners.forEach(notify => notify());
+    },
+    invalidateHistory,
     detailDenied(key: string, message: string) {
       if (unavailable.get(key)?.unavailable === message) return;
       unavailable.set(key, { events: [], loaded: false, unavailable: message });
-      const entry = sessions.get(key);
-      if (!entry) return;
-      entry.access++;
-      entry.controller.abort();
-      entry.live = entry.recheck = false;
-      entry.data = { events: [], loaded: false };
-      entry.listeners.forEach(notify => notify());
+      invalidateHistory(key, message);
     },
     detailConfirmed(key: string) {
       if (!unavailable.delete(key)) return;
@@ -254,7 +303,7 @@ export function createSessionCache<E extends { seq: number }>(source: Source<E>,
     refreshAll(matches?: (key: string) => boolean) {
       for (const [key, entry] of sessions) {
         if (matches && !matches(key)) continue;
-        const retry = entry.data.error && !source.revoked(entry.data.error);
+        const retry = entry.data.error && !source.revoked(entry.data.error, key);
         if ((!entry.stopped && (entry.listeners.size || entry.live)) || retry) void entry.refresh();
       }
     },

@@ -4,7 +4,7 @@ import { createServer } from "vite";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { phoneTransport } from "../src/packages/phone/index.ts";
-import { confirmedResult, unconfirmedTurn } from "../src/packages/session-sync/index.ts";
+import { confirmedResult, needsTurnNotice, unconfirmedTurn } from "../src/packages/session-sync/index.ts";
 
 async function server(t) {
   const v = await createServer({configFile:false,envFile:false,server:{middlewareMode:true,hmr:false,watch:null},
@@ -77,11 +77,24 @@ test("执行电脑重连未确认完成时，新旧记录都给出完整的核�
     assert.equal(unconfirmedTurn("failed", detail), true);
     const body = render("failed", detail);
     assert.match(body, /role="status".*结果待核对.*书房 · 同名项目 · Codex.*先核对结果，再决定是否重试/s);
+    assert.match(body, /执行电脑的项目目录.*对应平台/);
     assert.doesNotMatch(body, /tl-state-label|节点|<button|<a /);
     assert.doesNotMatch(render("running", detail), /结果待核对/);
   }
   assert.match(render("failed", "磁盘空间不足"), /运行失败.*磁盘空间不足/);
   assert.doesNotMatch(render("failed", "磁盘空间不足"), /结果待核对/);
+});
+
+test("本轮记录暂时未到时保留核对提示，补齐后只留原记录，不被前一次中断掩盖", () => {
+  const task = {status:"failed",error:"执行电脑已重连，无法确认这轮任务是否完成。请先核对结果，再决定是否重试。"};
+  const interrupted = {type:"state",payload:{text:"failed",input:"节点重连后未找到运行中的任务，也没有收到结束回执，请检查已有产物后决定是否重试"}};
+  const request = {type:"user",payload:{text:"继续"}};
+  assert.equal(needsTurnNotice(task, []), true);
+  assert.equal(needsTurnNotice(task, [request, interrupted]), false);
+  assert.equal(needsTurnNotice(task, [request, interrupted, request]), true);
+  assert.equal(needsTurnNotice(task, [request, interrupted, request, interrupted]), false);
+  assert.equal(needsTurnNotice({...task, status:"idle"}, []), false);
+  assert.equal(needsTurnNotice({...task, error:"磁盘空间不足"}, []), false);
 });
 
 test("本轮断线时不把上轮答复当作当前可发送的回复", () => {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { api, ApiError, subscribe } from "../api";
+import { api, ApiError, subscribe, taskReadIssue } from "../api";
 import { appendMemoryEvents, maskMemoryEvents } from "../packages/memory";
 import { coalesce, createReadRecovery, createSessionCache, observeTail } from "../packages/session-sync";
 import type { OutsideSession, Task, TaskEvent } from "../types";
@@ -16,7 +16,13 @@ const cache = createSessionCache<TaskEvent>({
   pageSize: key => parseOutsideKey(key) ? 400 : 500,
   append: appendMemoryEvents,
   mask: maskMemoryEvents,
-  revoked: e => e instanceof ApiError && (e.status === 401 || e.status === 403),
+  recheckStatus: true,
+  revoked(error, key) {
+    // A closed external terminal legitimately returns 404 on its last read.
+    if (parseOutsideKey(key)) return error instanceof ApiError && (error.status === 401 || error.status === 403);
+    const issue = taskReadIssue(error);
+    return issue.hide && issue.message;
+  },
 });
 
 export function useSessionSync(tasks: Task[], outside: OutsideSession[] | null) {
@@ -44,6 +50,7 @@ export function useSessionSync(tasks: Task[], outside: OutsideSession[] | null) 
 }
 
 export const refreshTranscript = cache.refresh;
+export const invalidateTranscript = cache.invalidateHistory;
 export const taskDetailDenied = cache.detailDenied;
 export const taskDetailConfirmed = cache.detailConfirmed;
 export function useTranscript(key: string, live?: boolean, stopped = false) {
@@ -52,7 +59,7 @@ export function useTranscript(key: string, live?: boolean, stopped = false) {
   useEffect(() => {
     if (key && live !== undefined) cache.activity(key, live, stopped);
   }, [key, live, stopped]);
-  return snapshot;
+  return { ...snapshot, confirmStatus: () => cache.confirmStatus(key, snapshot) };
 }
 
 const recovery = createReadRecovery();

@@ -83,17 +83,22 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(openNotice.wait(for: \.isEnabled, toEqual: true, timeout: 10), app.debugDescription)
         openNotice.tap()
         XCTAssertTrue(notice.waitForNonExistence(timeout: 10), app.debugDescription)
-        let progress = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "已收到第二页进度")).firstMatch
-        XCTAssertTrue(progress.waitForExistence(timeout: 15), web.debugDescription)
+        func control(_ name: String) -> XCUIElement {
+            web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        }
+        func checkUnconfirmedTurn() {
+            XCTAssertTrue(control("已收到第二页进度").waitForExistence(timeout: 15), web.debugDescription)
+            for label in ["结果待核对", "无法确认这轮任务是否完成", "请先核对结果，再决定是否重试。", "执行电脑的项目目录", "对应平台", "sample", "Codex"] {
+                XCTAssertTrue(control(label).waitForExistence(timeout: 10), web.debugDescription)
+            }
+        }
+        checkUnconfirmedTurn()
         web.buttons["返回"].firstMatch.tap()
         XCTAssertTrue(overview.waitForExistence(timeout: 10), app.debugDescription)
         overview.tap()
         let closeOverview = web.buttons["关闭概览"].firstMatch
         XCTAssertTrue(closeOverview.waitForExistence(timeout: 10), web.debugDescription)
         closeOverview.tap()
-        func control(_ name: String) -> XCUIElement {
-            web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
-        }
         let usage = control("用量统计")
         XCTAssertTrue(usage.waitForExistence(timeout: 20))
         let receipt = control("查看小刺答复")
@@ -116,7 +121,7 @@ final class PairingTests: XCTestCase {
         // WebKit can expose aria-pressed buttons as switches.
         let activity = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "会话动态")).firstMatch
         XCTAssertTrue(activity.waitForExistence(timeout: 10), web.debugDescription)
-        XCTAssertTrue(control("示例任务已停止").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("结果待核对").waitForExistence(timeout: 10))
         XCTAssertTrue(control("图标对比 [图片] 小刺头像").waitForExistence(timeout: 10), web.debugDescription)
         func exact(_ label: String) -> XCUIElement {
             web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
@@ -428,7 +433,7 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 20), web.debugDescription)
         XCTAssertFalse(notice.exists)
         row.tap()
-        XCTAssertTrue(control("已收到第二页进度").waitForExistence(timeout: 15), web.debugDescription)
+        checkUnconfirmedTurn()
         let picker = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "思考等级，高")).firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 20), web.debugDescription)
         XCTAssertTrue(web.textViews["继续会话"].waitForExistence(timeout: 8), web.debugDescription)
@@ -445,7 +450,7 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(activity.waitForExistence(timeout: 10))
         XCTAssertTrue(row.waitForExistence(timeout: 10), web.debugDescription)
         row.tap()
-        XCTAssertTrue(control("已收到第二页进度").waitForExistence(timeout: 15), web.debugDescription)
+        checkUnconfirmedTurn()
         XCTAssertTrue(selected.waitForExistence(timeout: 10))
         XCTAssertEqual(followUp.value as? String, "reply137")
         web.buttons["关闭"].firstMatch.tap()

@@ -230,6 +230,84 @@ test("a failure on page two keeps page one and resumes there, revocation discard
   assert.deepEqual(calls,[0,500,500,510,0]);
 });
 
+test("history and detail denials each require a fresh read from the endpoint that failed", async () => {
+  for (const status of [401, 403, 404]) {
+    const cursors = [];
+    let step = "initial";
+    const feed = createSessionCache({
+      async read(key, after) {
+        if (key !== "a") return [];
+        cursors.push(after);
+        if (step === "denied") throw {status, body:"sensitive"};
+        if (step === "partial" && after) throw {status:503};
+        return step === "partial" ? events(2) : [{seq:1, text:step}];
+      },
+      pageSize: () => 2, append: (a, b) => a.concat(b),
+      revoked: (e, key) => key === "a" && e.status === status && "No access",
+    }, 1);
+    const stop = feed.watch("a", () => {});
+    await tick();
+    assert.equal(feed.snapshot("a").events[0].text, "initial");
+    step = "denied";
+    await feed.refresh("a");
+    const hidden = {events:[], loaded:false, historyDenied:"No access"};
+    assert.deepEqual(feed.snapshot("a"), hidden);
+    stop();
+    const other = feed.watch("b", () => {});
+    await tick();
+    other();
+    step = "partial";
+    feed.watch("a", () => {});
+    await tick();
+    assert.deepEqual(feed.snapshot("a"), hidden);
+    feed.detailDenied("a", "Check the workbench");
+    assert.equal(feed.snapshot("a").unavailable, "Check the workbench");
+    feed.detailConfirmed("a");
+    await tick();
+    assert.deepEqual(feed.snapshot("a"), hidden);
+    step = "restored";
+    await feed.refresh("a");
+    assert.equal(feed.snapshot("a").historyDenied, undefined);
+    assert.deepEqual(feed.snapshot("a").events, [{seq:1, text:"restored"}]);
+    assert.deepEqual(cursors, [0,1,0,2,0,2,0]);
+  }
+});
+
+test("reopening from a notification still waits for the current status after history recovers", async () => {
+  const feed = createSessionCache({
+    read: async (_, after) => after ? [] : [{seq:1, text:"restored"}],
+    pageSize: () => 2, append: (a, b) => a.concat(b),
+    revoked: () => false, recheckStatus: true,
+  }, 1);
+  const stop = feed.watch("a", () => {});
+  await tick();
+  const before = feed.snapshot("a");
+  feed.invalidateHistory("a", "Read again");
+  await feed.refresh("a");
+  const first = feed.snapshot("a");
+  assert.equal(first.statusNeeded, "Read again");
+  assert.deepEqual(first.events, []);
+  stop();
+  const close = feed.watch("a", () => {});
+  await tick();
+  feed.confirmStatus("a", before);
+  assert.equal(feed.snapshot("a"), first);
+  close();
+  const other = feed.watch("b", () => {});
+  await tick();
+  other();
+  feed.confirmStatus("a", first);
+  assert.deepEqual(feed.snapshot("a").events, []);
+  feed.watch("a", () => {});
+  await tick();
+  const current = feed.snapshot("a");
+  assert.equal(current.statusNeeded, "Read again");
+  feed.confirmStatus("a", first);
+  assert.deepEqual(feed.snapshot("a").events, []);
+  feed.confirmStatus("a", current);
+  assert.deepEqual(feed.snapshot("a").events, [{seq:1, text:"restored"}]);
+});
+
 test("node transcripts use sparse cursors, handle exact page boundaries and stop on repeated pages", async () => {
   const calls = [];
   const feed = cache(async (_, after) => {

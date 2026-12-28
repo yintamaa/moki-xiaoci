@@ -31,7 +31,7 @@ import { canContinue, countdown, extractReply, isLead, isLive, RUNTIME_LABEL, sp
 import { PLATFORM } from "../platform";
 import type { Approval, Conversation, Task, TaskEvent } from "../types";
 import { useStatusRead, useTranscript, refreshTranscript, useFollowTail, taskDetailDenied, taskDetailConfirmed } from "../lib/sessionSync";
-import { confirmedControls, confirmedResult, unconfirmedTurn } from "../packages/session-sync";
+import { confirmedControls, confirmedResult, needsTurnNotice, unconfirmedTurn } from "../packages/session-sync";
 
 /** Preserve literal user text and fences unless it contains a table, image or schedule. */
 export function RichText({ text, session, seq }: { text: string; session?: string; seq?: number }) {
@@ -229,6 +229,7 @@ export function UnconfirmedTurn({ task }: { task?: Pick<Task, "node" | "workspac
     <strong>{tr("结果待核对")}</strong>
     {task && <span>{[computer(task.node), task.workspace, RUNTIME_LABEL[task.runtime] ?? task.runtime].filter(Boolean).join(" · ")}</span>}
     <p>{tr("执行电脑已重连，无法确认这轮任务是否完成。请先核对结果，再决定是否重试。")}</p>
+    <p>{tr("文件改动请在执行电脑的项目目录核对。发送和提交记录请到对应平台查看。")}</p>
   </div>;
 }
 
@@ -364,8 +365,10 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const [err, setErr] = useState("");
   // A list row can paint cached history immediately, but it has no controls.
   const cached = detail ?? summary;
-  const { events, loaded, error: syncError, unavailable } = useTranscript(taskId, cached && isLive(cached.status));
-  const task = unavailable ? undefined : cached;
+  const { events, loaded, error: syncError, unavailable, historyDenied, statusNeeded, confirmStatus } =
+    useTranscript(taskId, cached && isLive(cached.status));
+  const hidden = unavailable || historyDenied || statusNeeded;
+  const task = hidden ? undefined : cached;
   const computerName = useComputerName();
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const { reads, finish, notices, verified } = useDecisions();
@@ -399,6 +402,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
         setTask(t);
         setErr("");
         taskDetailConfirmed(taskId);
+        confirmStatus();
       }).catch(e => {
         if (signal.aborted) return;
         const issue = taskReadIssue(e);
@@ -426,7 +430,12 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
     void load();
     onChanged();
   };
-  useEffect(() => { void load(); }, [load, version, revision]);
+  useEffect(() => {
+    if (historyDenied) {
+      defer(undefined);
+      setApprovals([]);
+    } else void load();
+  }, [load, version, revision, historyDenied, statusNeeded]);
 
   const { scroller, follow: stick } = useFollowTail([events, !!task]);
 
@@ -496,9 +505,12 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
     }
   }, [deferred, taskId, task?.status, busy, input]);
 
-  if ((unavailable || err) && !task) return <div className="thread-empty task-unavailable">
-    <p role="status">{unavailable || err}</p>
-    <button type="button" className="btn btn-ghost" onClick={() => void load()}>{tr("重试")}</button>
+  if ((hidden || err) && !task) return <div className="thread-empty task-unavailable">
+    <p role="status">{hidden || err}</p>
+    <button type="button" className="btn btn-ghost" onClick={() => {
+      if (historyDenied) void refreshTranscript(taskId);
+      else void load();
+    }}>{tr("重试")}</button>
   </div>;
   if (!task || task.id !== taskId) return <div className="thread-empty">{tr("加载中…")}</div>;
   const checkResult = unconfirmedTurn(task.status, task.error);
@@ -578,9 +590,9 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
               : <EventView ev={r.it.ev} task={task} session={task.id} learned={handled.has(r.it.ev.seq)} latest={latest === r.it.ev} />}
           </Fragment>
         ))}
-        {task.error && task.status === "failed" && !events.some((e) => e.type === "state" && e.payload.text === "failed" && e.payload.input === task.error) && (
-          checkResult ? <UnconfirmedTurn task={task}/> : <div className="tl-error"><CircleAlert size={13} /> {task.error}</div>
-        )}
+        {checkResult ? needsTurnNotice(task, events) && <UnconfirmedTurn task={task}/> :
+          task.error && task.status === "failed" && !events.some((e) => e.type === "state" && e.payload.text === "failed" && e.payload.input === task.error) &&
+          <div className="tl-error"><CircleAlert size={13} /> {task.error}</div>}
         {detail && reply && !isLive(task.status) && <ReplyCard key={task.id + ":" + task.conversation_id} task={task} reply={reply} />}
       </div>
 

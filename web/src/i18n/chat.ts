@@ -363,6 +363,7 @@ export const chat = {
   "运行失败": "Run failed",
   "结果待核对": "Check the outcome",
   "执行电脑已重连，无法确认这轮任务是否完成。请先核对结果，再决定是否重试。": "The computer reconnected. We couldn’t confirm whether this turn finished. Check the outcome before retrying.",
+  "文件改动请在执行电脑的项目目录核对。发送和提交记录请到对应平台查看。": "For file changes, check the project directory on the computer that ran the task. For messages or submissions, check the history on the relevant platform.",
   "已追加到本轮": "Added to this turn",
   "思考": "Thinking",
   "结果": "Result",

@@ -12,7 +12,7 @@ import { useAssistantStop } from "./useAssistantStop";
 import { TurnButton, TurnOptions } from "../packages/composer/TurnStop";
 import { drafts, useHasDraft, useSessionDraft } from "../lib/useSessionDraft";
 import { ApprovalCard, UnconfirmedTurn } from "./TaskDetail";
-import { unconfirmedTurn } from "../packages/session-sync";
+import { needsTurnNotice, unconfirmedTurn } from "../packages/session-sync";
 import { useDecisions, type Decision } from "./useDecisions";
 import { RUNTIME_LABEL, sessionHref } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
@@ -20,7 +20,7 @@ import { Contribute, TurnMemory } from "./Knowledge";
 import { MemoryContext, PreferenceLink, ReviewAnswers, memoryReplies, waitingReview, type Frequency, type WatchTopics } from "../packages/memory";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, ClipboardList, RefreshCw, Plus, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { api, req, subscribe } from "../api";
+import { api, req, subscribe, taskReadIssue } from "../api";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
 import { activityLine, elapsed, isLiveAgent, noteAgentState, AGENT_STATE } from "../lib/agents";
 import { Md } from "../lib/md";
@@ -33,7 +33,7 @@ import { AssistantProgress } from "./AssistantProgress";
 import { AssistantTeam } from "./AssistantTeam";
 import { AgentRow, inTurn, type AgentItem } from "./AgentRow";
 import { StatusMark } from "./StatusMark";
-import { useStatusRead, useTranscript, refreshTranscript, useFollowTail } from "../lib/sessionSync";
+import { useStatusRead, useTranscript, refreshTranscript, invalidateTranscript, taskDetailConfirmed, useFollowTail } from "../lib/sessionSync";
 
 /** Which column of the wall a note belongs in. */
 function column(n: Note): "needs" | "review" | "running" | "closed" {
@@ -410,11 +410,13 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
   const [state, setState] = useState<AssistantState | null>(null);
   const { reads, finish, notices, verified } = useDecisions();
   const [disabled, setDisabled] = useState("");
+  const [denied, setDenied] = useState("");
   const [view, setView] = useState<"current" | "new" | null>(resume ? "current" : null);
   const fresh = !!state?.can_start_topic && view !== "current";
   const blank = !state?.main || fresh;
   const topic = blank ? "" : state.main?.id ?? "";
-  const { events, error: syncError, loaded } = useTranscript(topic, state?.busy);
+  const { events, error: syncError, loaded, unavailable, historyDenied, statusNeeded, confirmStatus } = useTranscript(topic, state?.busy);
+  const hidden = denied || unavailable || historyDenied || statusNeeded;
   const draftKey = blank ? "assistant-new" : "assistant-" + state.main?.id;
   const previousDraft = useHasDraft("assistant-" + state?.main?.id);
   const nextDraft = useHasDraft("assistant-new");
@@ -440,7 +442,15 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
     const accept = reads.begin();
     try {
       const s = await api.assistant(signal);
+      // If the task panel was refused, only that same detail endpoint can
+      // restore access. A successful assistant status alone is insufficient.
+      if (unavailable && topic && s.main?.id === topic && !signal.aborted) {
+        const task = await api.task(topic, signal);
+        if (!signal.aborted && task.id === topic) taskDetailConfirmed(topic);
+      }
       if (signal.aborted || !accept()) return;
+      setDenied("");
+      if (topic && s.main?.id === topic) confirmStatus();
       verified();
       if (!mainRef.current && initialTopic && s.main?.id !== initialTopic) {
         setErr(tr("原话题已归档，当前显示的是最新对话。"));
@@ -453,13 +463,21 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
       mainRef.current = s.main?.id ?? "";
     } catch (e) {
       if ((signal.aborted && signal.reason?.name !== "TimeoutError") || !accept()) return;
+      const issue = taskReadIssue(e);
+      if (issue.hide) {
+        if (topic && !denied) invalidateTranscript(topic, issue.message);
+        setDenied(issue.message);
+      }
       setState(prev => prev && { ...prev, approvals: [] });
       setDisabled(signal.aborted ? tr("审批状态未确认") : (e as Error).message);
     }
   });
 
   useEffect(() => {
-    load();
+    if (!historyDenied) void load();
+  }, [load, historyDenied, statusNeeded]);
+
+  useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => {
       if (!timer) timer = setTimeout(() => { timer = undefined; load(); }, 150);
@@ -496,7 +514,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
   const goalIssue = openCount ? tr("请先处理未完成的任务") : "";
   const reviewIssue = state?.review_issue || "";
   const blocked = newGoal && (goalIssue || (newGoal !== "focus" && reviewIssue));
-  const live = !blank && state?.busy && !models.switching && !replyTo && !newGoal && goal?.state !== "paused";
+  const live = !hidden && !blank && state?.busy && !models.switching && !replyTo && !newGoal && goal?.state !== "paused";
   const steer = live && !!state?.ticket;
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
   const keys = steer ? liveKeys : live ? queueKeys : idleKeys;
@@ -508,7 +526,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
   };
   const { stopAction, stopping } = useAssistantStop(live && peek !== state?.main?.id ? state?.main : null, sending, changed, setErr);
   const ready = !!models.available;
-  const canSend = ready && text.trim() && !message.retryKey && !blocked && !staleReply && !models.incomplete && goal?.state !== "paused" && !stopping;
+  const canSend = !hidden && ready && text.trim() && !message.retryKey && !blocked && !staleReply && !models.incomplete && goal?.state !== "paused" && !stopping;
   const send = (mode?: "steer" | "background") => {
     if (!canSend || sending) return;
     setErr("");
@@ -522,6 +540,17 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
     if (!confirm(tr("交接当前对话？小刺会归档原对话，带着最后的回复和未完成任务开启新会话，并立即汇报进度。"))) return;
     api.handoff().then(() => load()).catch((e) => setErr((e as Error).message));
   };
+
+  if (hidden) return <div className="page assistant">
+    <header className="page-head assistant-head"><h1>{tr("小刺")}</h1></header>
+    <div className="thread-empty task-unavailable">
+      <p role="status">{hidden}</p>
+      <button type="button" className="btn btn-ghost" onClick={() => {
+        if (historyDenied) void refreshTranscript(topic);
+        void load();
+      }}>{tr("重试")}</button>
+    </div>
+  </div>;
 
   const m = mood(state);
   const notes = state?.notes ?? [];
@@ -589,6 +618,8 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
                 {fresh && <button className="btn btn-quiet" disabled={sending} onClick={showCurrent}>{tr("继续上次对话")}{previousDraft && " " + tr("· 有草稿")} <ChevronRight size={14}/></button>}
               </div>
             )}
+            {loaded && !disabled && !blank && state?.main && needsTurnNotice(state.main, events) &&
+              <UnconfirmedTurn task={state.main}/>}
           </div>
           <RunningTray notes={notes} onPeek={onPeek} peek={peek} />
           {notices(load, onPeek)}

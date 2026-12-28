@@ -62,9 +62,10 @@ func TestPhoneSimulator(t *testing.T) {
 	db, err := store.Open(filepath.Join(dir, "mobile.db"), filter)
 	must(t, err)
 	defer db.Close()
+	const missingTurn = "执行电脑已重连，无法确认这轮任务是否完成。请先核对结果，再决定是否重试。"
 	must(t, db.CreateTask(t.Context(), store.Task{
 		ID: "simulator", Title: "模拟器会话", Node: "simulator", Workspace: "sample", Runtime: "codex",
-		Status: store.TaskFailed, Error: "示例任务已停止", Effort: "high",
+		Status: store.TaskFailed, Error: missingTurn, Effort: "high",
 	}))
 	// Fill one page with non-rendered session events. The text on the next
 	// page must survive a dropped response and reopening the same preview.
@@ -80,6 +81,8 @@ func TestPhoneSimulator(t *testing.T) {
 	}
 	mention("simulator", "界面可以再简洁一点吗？", 3*time.Hour)
 	_, err = db.AppendTaskEvent(ctx, "simulator", "text", map[string]string{"text": "已收到第二页进度"}, time.Now())
+	must(t, err)
+	_, err = db.AppendTaskEvent(ctx, "simulator", "state", map[string]string{"text": "failed", "input": missingTurn}, time.Now())
 	must(t, err)
 	must(t, db.CreateTask(ctx, store.Task{
 		ID: "live", Title: "后台同步样例", Node: "simulator", Workspace: "sample", Runtime: "codex",
