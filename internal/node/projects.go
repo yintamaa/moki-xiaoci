@@ -216,3 +216,13 @@ func (c *Client) handleProject(ctx context.Context, f Frame) (any, error) {
 	}
 	return c.node.RegisterProject(ctx, q, f.Method == "project_create")
 }
+
+// BrowsePairedProjects uses the current executor (including a hot replacement)
+// and its per-Hub directory policy without a round trip through the Hub.
+func (c *Client) BrowsePairedProjects(ctx context.Context, path, after string) (any, error) {
+	params, err := json.Marshal(ProjectRequest{Path: path, After: after})
+	if err != nil {
+		return nil, err
+	}
+	return c.handle(ctx, Frame{Method: "project_browse", Params: params})
+}

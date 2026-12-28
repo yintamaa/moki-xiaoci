@@ -1,4 +1,5 @@
 export const chat = {
+  "远程": "Remote",
   "插话结果未确认，请核对原会话，避免重复发送。": "Delivery to this turn is unconfirmed. Check the original session before sending again.",
   "已追加，但记录保存失败，请勿重发": "The running turn received your message, but the history couldn’t be saved. Don’t resend it.",
   "没查到这次插话的回执，请先核对原会话。": "No receipt found for this message. Check the original session first.",

@@ -490,5 +490,39 @@ func (n *Node) Desktop(w http.ResponseWriter, r *http.Request) {
 	defer stop()
 	next := r.WithContext(ctx)
 	next.URL = upstream
+	if upstream.Path == "/api/nodes/projects" && upstream.Query().Get("local_browse") == "1" {
+		n.browseHere(w, next, client, v)
+		return
+	}
 	client.proxy.ServeHTTP(w, next)
+}
+
+// Only a read on this desktop can stay local. Registration still goes
+// through the Hub so all clients see the same confirmed inventory.
+func (n *Node) browseHere(w http.ResponseWriter, r *http.Request, client *desktopClient, v workbench.Destination) {
+	if r.Method != http.MethodPost || r.Header.Get("X-Lifeagent-Admin") != "1" || v.State == workbench.Revoked || v.TasksOnly {
+		workbench.WriteError(w, 403, "请从本机工作台操作。")
+		return
+	}
+	var q struct{ Node, Action, Path, After string }
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+	d.DisallowUnknownFields()
+	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF || q.Node != n.name || q.Action != "browse" {
+		workbench.WriteError(w, 400, "工作区请求无效")
+		return
+	}
+	n.Lock()
+	rt := n.running
+	n.Unlock()
+	if rt == nil || rt.desktop != client || rt.Client == nil || client.ctx.Err() != nil {
+		workbench.WriteError(w, 409, "本机已切换工作台，请重新打开。原页面的操作未提交。")
+		return
+	}
+	page, err := rt.Client.BrowsePairedProjects(r.Context(), q.Path, q.After)
+	if err != nil {
+		workbench.WriteError(w, 409, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(page)
 }

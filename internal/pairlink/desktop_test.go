@@ -481,3 +481,32 @@ func TestDesktopUsesPinnedPublicNameThroughSleepAndRename(t *testing.T) {
 		t.Fatal("forgotten name retained")
 	}
 }
+
+func TestDesktopBrowseHere(t *testing.T) {
+	f, _ := desktopPaths(t)
+	must(t, f.n.act(Action{Op: "switch", ID: f.h.id.ID, Workbench: true}))
+	v, _ := f.n.desktopSelection()
+	f.h.ConfigureDesktop(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("local browse reached Hub"); w.WriteHeader(503) }), nil)
+	for _, tc := range []struct {
+		node, action, path string
+		code               int
+	}{
+		{f.n.name, "browse", "", 200},
+		{"other", "browse", "", 400},
+		{f.n.name, "create", "", 400},
+		{f.n.name, "browse", t.TempDir(), 409},
+	} {
+		body, _ := json.Marshal(map[string]string{"node": tc.node, "action": tc.action, "path": tc.path})
+		r := httptest.NewRequest("POST", LocalHub+v.Href+"api/nodes/projects?local_browse=1", bytes.NewReader(body))
+		r.RemoteAddr = "127.0.0.1:10001"
+		r.Header.Set("Origin", LocalHub)
+		r.Header.Set("Referer", LocalHub+v.Href)
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		r.Header.Set("X-Lifeagent-Admin", "1")
+		w := httptest.NewRecorder()
+		f.n.Desktop(w, r)
+		if w.Code != tc.code || tc.code == 200 && !strings.Contains(w.Body.String(), `"folders"`) {
+			t.Errorf("%d want %d: %s", w.Code, tc.code, w.Body.String())
+		}
+	}
+}

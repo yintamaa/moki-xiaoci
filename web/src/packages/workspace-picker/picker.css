@@ -44,7 +44,7 @@ dialog.workspace-add { padding: 20px; box-sizing: border-box; overflow-wrap: any
 }
 
 /* A single computer filter works on keyboards and uses native phone choices. */
-.workspace-picker .workspace-computer, .workspace-browser .workspace-computer, .workspace-browser .workspace-machine {
+.workspace-picker .workspace-computer, .workspace-browser .workspace-computer, .workspace-browser .workspace-machine, .workspace-picker .workspace-machine {
   display: flex; gap: 8px; align-items: center; min-height: 44px; flex: none;
   color: var(--text-2); font-size: 14px; margin: 0 0 8px;
 }
@@ -123,3 +123,6 @@ dialog.workspace-add { padding: 20px; box-sizing: border-box; overflow-wrap: any
 @media (max-width: 600px), (pointer: coarse) {
   .workspace-computers button { min-height: 44px; }
 }
+
+.workspace-locations { background: var(--surface); border-radius: 11px; }
+.workspace-locations button { flex: 1; }

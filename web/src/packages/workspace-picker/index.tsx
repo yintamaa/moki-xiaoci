@@ -1,7 +1,7 @@
 import { isEnglish, tr } from "@life-agent/language/locale";
 import { useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
 import { FolderOpen, Plus, RefreshCw, X } from "lucide-react";
-import { compactPath, projectName, type Computer, type Project, type WorkspaceChoice, type FolderPage, type ProjectChange } from "./choices";
+import { compactPath, projectName, thisComputer, type Computer, type Project, type WorkspaceChoice, type FolderPage, type ProjectChange } from "./choices";
 import { ComputerSelect, FolderBrowser, projectHint } from "./FolderBrowser";
 import { computerNames } from "./computer";
 import "./picker.css";
@@ -23,7 +23,7 @@ type MenuComponent = ComponentType<{
 }>;
 
 export type FolderActions<T = unknown> = {
-  browse: (node: string, path: string, after: string, signal: AbortSignal) => Promise<FolderPage>;
+  browse: (node: string, path: string, after: string, signal: AbortSignal, here: boolean) => Promise<FolderPage>;
   register: (node: string, change: ProjectChange) => Promise<{ project: Project; status: T }>;
   pick: (node: string) => Promise<{path: string}>;
   inspect: (node: string, path: string, worktree: boolean) => Promise<Project>;
@@ -58,7 +58,8 @@ export function WorkspacePicker({ Menu, Dialog, nodes, options, selected, missin
   const online = nodes.filter(n => n.online);
   // Keep a disconnected computer selected while it is still listed. A
   // revoked registration must not hide other choices or retarget a draft.
-  const computer = nodes.find(n => n.name === filtered)?.name ?? "";
+  const here = thisComputer(online);
+  const computer = nodes.find(n => n.name === filtered)?.name ?? (online.length > 1 ? here?.name : undefined) ?? "";
   const active = computer ? online.find(n => n.name === computer) : online.length === 1 ? online[0] : undefined;
   const visible = computer ? options.filter(item => item.node.name === computer) : options;
   const name = computerNames(nodes);
@@ -138,7 +139,7 @@ export function WorkspacePicker({ Menu, Dialog, nodes, options, selected, missin
         </div>
       </footer>}/>
     {adding !== undefined && <WorkspaceSetup Dialog={Dialog} nodes={nodes} initial={adding} actions={actions} onClose={close}
-      onAdded={(node, p) => { close(); filter(""); choose(node, p); }}/>}
+      onAdded={(node, p) => { close(); filter(here ? node : ""); choose(node, p); }}/>}
     {changing && <Dialog className="workspace-add" title={tr("更换工作区")} busy={false} onDismiss={close}>
       <h3>{tr("上次发送还未确认")}</h3>
       <p>{tr("请先核对会话列表。更换工作区后再发送，可能会重复执行。")}</p>
@@ -157,7 +158,7 @@ export function WorkspaceSetup({ Dialog, nodes, initial = "", actions, onClose, 
   Dialog: DialogComponent; nodes: readonly Computer[]; initial?: string; actions: FolderActions; onClose: () => void;
   onAdded: (node: string, project: Project) => void;
 }) {
-  const [selected, setName] = useState(() => initial || (nodes.filter(n => n.online).length === 1 ? nodes.find(n => n.online)!.name : ""));
+  const [selected, setName] = useState(() => initial || thisComputer(nodes)?.name || (nodes.filter(n => n.online).length === 1 ? nodes.find(n => n.online)!.name : ""));
   const name = nodes.find(n => n.name === selected)?.name ?? "";
   const [native, useNative] = useState(false);
   const computer = nodes.find(n => n.online && n.name === name);

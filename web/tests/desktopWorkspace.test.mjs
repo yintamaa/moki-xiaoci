@@ -114,6 +114,11 @@ test("scoped requests, SSE, drafts and image downloads keep the document identit
   assert.deepEqual(calls, [path + "/api/counts", path + "/api/assistant/messages", path + "/api/events", "/api/desktop-workspace"]);
   assert.equal(transport.mock.calls[1].arguments[1].method, "POST");
   assert.equal(transport.mock.calls[2].arguments[1].redirect, "error");
+  const { folderActions } = await load("api.ts");
+  const signal = new AbortController().signal;
+  await folderActions.browse("laptop", "", "", signal, true);
+  await folderActions.browse("local", "", "", signal, false);
+  assert.deepEqual(calls.splice(4), [path + "/api/nodes/projects?local_browse=1", path + "/api/nodes/projects"]);
   drafts.replace("new", drafts.read("new"), { text:"draft", fields:{} });
   lastWorkspace.save("node", { name:"app", path:"/app" });
   assert.ok(storage.has(path + "/life-agent.drafts.v1"));
@@ -536,7 +541,7 @@ test("a paired computer survives a host restart as a named status, never a proje
   const remote = { ...repo, path:"/laptop/repo" };
   const back = {...laptop,online:true,display_name:"笔记本",info:{workspaces:[remote]}};
   assert.doesNotMatch(menu([host,back]), /已配对，未连接|再刷新列表/);
-  assert.deepEqual(props.choices.map(c=>[c.detail,c.value]), [["书房（本机）","local\0repo"],["笔记本",key]]);
+  assert.deepEqual(props.choices.map(c=>[c.detail,c.value]), [["书房（本机）","local\0repo"]]);
   props.onChange(key);
   assert.deepEqual(choice,[laptop.name,remote]);
   assert.ok(matchesSelection(workspaceChoices([back])[0],remote.path,"false"));
@@ -641,6 +646,10 @@ test("machine labels follow the viewer and keep original targets for selection a
   assert.equal(twins("node-a"), "Studio · node-a");
   assert.equal(twins("node-b"), "Studio · node-b");
   const controls = render(h(ComputerSelect, {nodes, value:"node-b", onChange(){}}));
+  assert.match(controls, />本机<.*>远程</);
+  const setup = initial => render(h(WorkspaceSetup,{nodes, initial, actions:{}, Dialog:({children})=>h("div",null,children)}));
+  assert.match(setup(""), /aria-pressed="true"[^>]*>本机<.*aria-pressed="false"[^>]*>远程</);
+  assert.match(setup("local"), /aria-pressed="false"[^>]*>本机<.*aria-pressed="true"[^>]*>远程</);
   assert.match(controls, /执行电脑 · 书房（主电脑）/);
   assert.match(controls, /aria-pressed="true" aria-label="执行电脑 · 书房（本机）"/);
   let props, submitted;
@@ -650,10 +659,10 @@ test("machine labels follow the viewer and keep original targets for selection a
   assert.equal(props.summary, "书房（本机） / repo");
   assert.equal(props.label, "执行电脑 / 工作区");
   assert.equal(props.accessibleName, "执行电脑 / 工作区，书房（本机） / repo · 原目录");
-  assert.deepEqual(props.choices.map(c=>c.detail),["书房（主电脑）","书房（本机）"]);
-  assert.deepEqual(props.choices.map(c=>c.value),["local\0repo","node-b\0repo"]);
+  assert.deepEqual(props.choices.map(c=>c.detail),["书房（本机）"]);
+  assert.deepEqual(props.choices.map(c=>c.value),["node-b\0repo"]);
   props.onChange(props.choices[0].value);
-  assert.deepEqual(submitted,["local",projects.workspaces[0]]);
+  assert.deepEqual(submitted,["node-b",projects.workspaces[0]]);
   const dialog = ({children})=>h("div",null,children);
   for (const target of [{...host,workspace_access:"picker"},{...host,project_access:"ready"}]) {
     const html=render(h(WorkspaceSetup,{nodes:[target],Dialog:dialog,actions:{}}));
