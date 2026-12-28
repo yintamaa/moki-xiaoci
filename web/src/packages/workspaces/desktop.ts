@@ -2,6 +2,9 @@
 // exactly one identity at load time. A change on another tab must never move
 // the open tab's reads, drafts or writes to another computer.
 const identity = /^[0-9a-f]{32}$/;
+// The local desktop API allows eight seconds for route selection. A shared
+// read must not mark the host offline while it is still opening that route.
+export const desktopCheckTimeout = 9000;
 export const localDesk = "/?local=1";
 export const localComputer = localDesk + "#/settings?section=pairing&node=1";
 
@@ -16,6 +19,7 @@ export function workspaceRoute(pathname: string) {
   const prefix = scope ? "/desk/" + scope : "";
   return {
     scope, invalid,
+    healthTimeout: scope ? desktopCheckTimeout : 6000,
     storageKey: (key: string) => prefix ? prefix + "/" + key : key,
     api(path: string) {
       if (invalid) throw Error("Unknown workspace");

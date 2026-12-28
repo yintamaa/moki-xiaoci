@@ -37,6 +37,13 @@ export function agentsDisabled(error: unknown) {
   return error instanceof ApiError && error.status === 503 && error.message.includes("未启用 Agent");
 }
 
+// An individual computer list can fail even while counts and the event
+// stream stay healthy. Do not retry authorization or configuration errors.
+export function retryNodeRead(error: unknown) {
+  return error instanceof TypeError ||
+    (error instanceof ApiError && error.status === 503 && !agentsDisabled(error));
+}
+
 // A task link is meaningful only on its original workbench. If this
 // workbench rejects it, don't let a cached list row keep the thread open.
 export function taskReadIssue(error: unknown) {
@@ -395,7 +402,7 @@ function restorePage(event: PageTransitionEvent) {
 
 // The native iOS bridge and reconnects send an unscoped change. Coalesce
 // bursts there, and allow one trailing read if a node changes during a fetch.
-export function watchNodes(read: () => Promise<void>, needsPolling = () => true) {
+export function watchNodes(read: () => Promise<void>, needsPolling = () => true, needsRetry?: () => boolean) {
   let pending: ReturnType<typeof setTimeout> | undefined;
   let running = false, again = false, closed = false;
   async function refresh() {
@@ -415,8 +422,12 @@ export function watchNodes(read: () => Promise<void>, needsPolling = () => true)
   });
   // Android WebView can keep an intercepted stream open without delivering
   // a small change to the page. Poll only when a foreground view needs it.
-  const poll = pairedPhone() && !nativeEvents() ? setInterval(() => {
-    if (!document.hidden && !running && pending === undefined && needsPolling()) void refresh();
+  // Other clients only need a follow-up after a transient failure. Reuse
+  // the same timer and read guard so an event and a retry cannot race.
+  const android = pairedPhone() && !nativeEvents();
+  const poll = android || needsRetry ? setInterval(() => {
+    if (!document.hidden && !running && pending === undefined &&
+        ((android && needsPolling()) || needsRetry?.())) void refresh();
   }, 5000) : undefined;
   return () => { closed = true; clearInterval(poll); clearTimeout(pending); stop(); };
 }

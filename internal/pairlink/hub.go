@@ -544,6 +544,7 @@ type hello struct {
 	Computer              string `json:",omitempty"`
 	Op, Code, Name, Error string
 	WorkbenchCapable      bool            `json:",omitempty"`
+	WorkbenchStatus       bool            `json:",omitempty"` // live status over an authorized workbench connection
 	Workbench             bool            `json:",omitempty"`
 	Automatic             bool            `json:",omitempty"` // personal response only, ignored by older nodes
 	Routes                *pairing.Routes `json:",omitempty"`
@@ -685,12 +686,7 @@ func (h *Hub) accept(ws *websocket.Conn, addr string) {
 		h.Lock()
 		routes := h.routes()
 		if v.WorkbenchCapable && h.desktop != nil {
-			reply.WorkbenchCapable = true
-			reply.Workbench = h.data.Peers[ch.Peer].Workbench
-			reply.Name = h.workspaceNameLocked()
-			if !h.data.Hidden {
-				reply.Computer = h.data.Display
-			}
+			h.describeDesktopLocked(ch.Peer, &reply)
 		}
 		h.Unlock()
 		reply.Routes = &routes

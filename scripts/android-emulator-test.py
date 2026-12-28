@@ -730,6 +730,24 @@ def verify_remote_project():
     find("执行电脑 / 工作区，笔记本 / sample", match="contains")
     find("wait186")
     find("发送", clickable=True)
+    find("返回", tap=True, clickable=True)
+    # No node event or workbench restart. A single failed list must
+    # recover the exact laptop draft without a tap on Retry.
+    marker = sys.argv[3] + ".list"
+    try:
+        with open(marker, "x", encoding="utf-8"):
+            find("继续草稿", tap=True, clickable=True)
+            find("暂时无法读取电脑和工作区", match="contains")
+            find("wait186")
+            send = [n for n in snapshot(reader) if "发送" in (n.get("text"), n.get("content-desc"))]
+            if len(send) != 1 or send[0].get("enabled") != "false":
+                raise RuntimeError("Draft could send while its original computer was unknown")
+    finally:
+        os.unlink(marker)
+    find("执行电脑 / 工作区，笔记本 / sample", match="contains", timeout=16)
+    find("wait186")
+    find("发送", clickable=True)
+    print("Computer list recovered the original laptop draft after HTTP 503 without manual retry", flush=True)
     find("清空草稿", tap=True)
     find("清空", tap=True, clickable=True)
     print("Same-name project stayed unselected until the laptop returned with the draft", flush=True)

@@ -17,6 +17,7 @@ import (
 
 type Peer struct {
 	joinError           error          // from this authenticated probe only
+	desktopStatus       bool           // transient capability, never an access grant
 	Computer            string         `json:",omitempty"`
 	Verified            []pairing.Path `json:",omitempty"`
 	Routes              pairing.Routes `json:",omitzero"`

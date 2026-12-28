@@ -6,14 +6,14 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-186 | 同一工作台跨电脑和手机续聊、选机执行与外置盘访问 | in_progress | P0 | agent | 2026-12-29 | [context](context/TASK-186.md) | 双机 Hub 和执行器 f7fa9937。笔记本在原入口接手主机派出的 Codex 会话，四条输入、三轮回执一致。长来源和等待说明已补，常驻及实体手机待验 |
+| TASK-186 | 同一工作台跨电脑和手机续聊、选机执行与外置盘访问 | in_progress | P0 | agent | 2026-12-29 | [context](context/TASK-186.md) | 两端 Hub 与执行器、笔记本常驻已到 4b0c8d0b。笔记本原入口恢复同一会话。慢网下首页误报离线和选机列表恢复正在复验，主机保留四个原窗口，实体手机待验 |
 | TASK-185 | 小刺个性化与八小时自迭代实测 | in_progress | P0 | agent | 2026-12-27 | [context](context/TASK-185.md) | 个人偏好、短名、今日重点已上线，Android 0.6.9 已发。四种工具验证学习、回顾与交付汇报，旧候选已改为先复现，回顾先显示依据。Mac 正式回顾约 13 秒收到完整回复。问偏好是否生效能核对原答复，查询不再增加使用次数 |
 | TASK-184 | 晚间 RSI 选题、运行条件与验证方案 | completed | P1 | agent | 2026-12-27 | [context](context/TASK-184.md) | PA 24 例对照定位 4 处差异，已核对工作台命名、跨端路径和巡检前提。交付评估方案，未启动调度 |
 | TASK-183 | 新建会话默认上次工作区，原窗口连接成功后收起提示 | in_progress | P0 | agent | 2026-12-29 | [context](context/TASK-183.md) | Chrome 旧标签复现未预选，原地刷新后三页均自动选中同一工作区。Android 正式包已验，iOS 缺模拟器运行时，界面待验 |
 | TASK-182 | 同一工作台选电脑、浏览和创建工作区并免逐次审批启动 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-182.md) | 副机常驻节点已更新，实机两台电脑同名项目可区分。实机双向派发已通，iOS 界面和工具限制见 TASK-186 |
 | TASK-181 | 排查手机端样式错位 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-181.md) | Android 360dp 和 411dp 已验。两个正式版的 72 张首页截图未复现文字重影，其中一张尚在加载。待实体手机与 iOS 界面复验 |
 | TASK-180 | 简化工作台切换和电脑接单来源 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-180.md) | 主机首次常驻升级已完成，Hub 和新任务执行器 c6427bb9 已上线。Android 0.6.12 切换与恢复通过，Windows、iOS 整机待验 |
-| TASK-179 | 部署最新小刺并核对 Tailscale 跨机连接 | in_progress | P0 | agent | 2026-12-29 | [context](context/TASK-179.md) | 两台 Mac 均热更至 f7fa9937，笔记本原工作台恢复并可续聊。保留活动连接，待核实常驻换版及跨外网手机 |
+| TASK-179 | 部署最新小刺并核对 Tailscale 跨机连接 | in_progress | P0 | agent | 2026-12-29 | [context](context/TASK-179.md) | 两台 Mac 均热更至 4b0c8d0b，笔记本常驻进程交接成功。原首页可恢复，弱网下仍有误报离线，继续跟进，保留跨网手机缺口 |
 | TASK-178 | 小刺独立启动与协同平台定位 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-178.md) | 原程序外置盘预检和两次独立服务交接演练通过。原工作台仍有任务和直连，待空闲切换 |
 | TASK-177 | 外置盘本地测试 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-177.md) | 本机 Go、Web、Android 与 Swift 通过，配对及重试演练已补。待 iOS 运行时及本地 Windows |
 | TASK-176 | 开发缓存回迁与跨平台选盘 | completed | P1 | agent | 2026-12-24 | [context](context/TASK-176.md) | 回迁通用缓存，验证 Go 选盘，明确 Windows 测试盘规则 |

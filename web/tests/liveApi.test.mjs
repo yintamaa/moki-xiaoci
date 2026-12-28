@@ -120,3 +120,57 @@ test("computer changes coalesce and only paired Android pickers recheck in the f
     await server.close();
   }
 });
+
+test("only a failed computer read opts into foreground recovery when counts and SSE remain healthy", async t => {
+  const server = await createServer({configFile:false, envFile:false,
+    server:{middlewareMode:true, hmr:false, watch:null}, optimizeDeps:{noDiscovery:true}});
+  t.after(() => server.close());
+  const { watchNodes, retryNodeRead, ApiError } = await server.ssrLoadModule("/src/api.ts");
+  assert.ok(retryNodeRead(new TypeError("offline")));
+  assert.ok(retryNodeRead(new ApiError(503, "unreachable")));
+  for (const reason of [new ApiError(503, "未启用 Agent"), new ApiError(403, "denied"),
+    new ApiError(401, "revoked"), new ApiError(404, "gone")]) assert.equal(retryNodeRead(reason), false);
+  globalThis.window = new EventTarget();
+  globalThis.document = new EventTarget();
+  let stream;
+  globalThis.EventSource = class extends EventTarget {
+    constructor() { super(); stream = this; }
+    close() {}
+  };
+  t.after(() => { delete globalThis.window; delete globalThis.document; delete globalThis.EventSource; });
+  t.mock.timers.enable({apis:["setTimeout","setInterval"]});
+  let retry = false, calls = 0, finish;
+  const stop = watchNodes(async () => {
+    calls++;
+    await new Promise(resolve => { finish = resolve; });
+    retry = false;
+  }, undefined, () => retry);
+  t.mock.timers.tick(10000);
+  assert.equal(calls, 0);
+  retry = true;
+  document.hidden = true;
+  t.mock.timers.tick(5000);
+  assert.equal(calls, 0);
+  document.hidden = false;
+  t.mock.timers.tick(5000);
+  assert.equal(calls, 1);
+  t.mock.timers.tick(10000);
+  assert.equal(calls, 1); // no overlapping reads
+  finish();
+  await Promise.resolve();
+  await Promise.resolve();
+  t.mock.timers.tick(10000);
+  assert.equal(calls, 1);
+  retry = true;
+  stream.dispatchEvent(new MessageEvent("changed", { data: JSON.stringify({source:"nodes"}) }));
+  assert.equal(calls, 2);
+  finish();
+  await Promise.resolve();
+  await Promise.resolve();
+  t.mock.timers.tick(5000);
+  assert.equal(calls, 2); // the event already recovered the failed read
+  retry = true;
+  stop();
+  t.mock.timers.tick(10000);
+  assert.equal(calls, 2);
+});

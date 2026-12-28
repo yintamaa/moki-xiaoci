@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Laptop, Monitor, RefreshCw } from "lucide-react";
 import { LanguageButton, tr, useLanguage } from "@life-agent/language";
-import { localComputer, localDesk, type DesktopWorkspace } from "./desktop";
+import { desktopCheckTimeout, localComputer, localDesk, type DesktopWorkspace } from "./desktop";
 import "./switch.css";
 
 type Read = (signal: AbortSignal) => Promise<DesktopWorkspace | undefined>;
@@ -22,8 +22,7 @@ export function DesktopAccess({ read, scope, start, children }: {
     active.current?.abort();
     const controller = active.current = new AbortController();
     if (manual) setChecking(true);
-    // The computer can spend up to eight seconds checking all routes.
-    const timer = setTimeout(() => controller.abort(), 9000);
+    const timer = setTimeout(() => controller.abort(), desktopCheckTimeout);
     try {
       const next = await read(controller.signal);
       if (active.current !== controller) return;
