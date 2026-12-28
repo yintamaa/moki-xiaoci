@@ -356,7 +356,12 @@ def verify_remote_project():
     find("添加工作区", tap=True)
     find("Shared", tap=True, match="contains")
     find("existing", tap=True, match="contains")
-    find("使用此文件夹", tap=True)
+    find("读取子文件夹失败，请重试。")
+    if any(n.get("text") in ("使用「Shared」", "使用「existing」") for n in snapshot(reader)):
+        raise RuntimeError("A directory can still be registered after a failed read")
+    find("重试", tap=True, clickable=True)
+    # Wait for the actual child, not the parent's same-position action.
+    find("使用「existing」", tap=True, clickable=True)
     find("执行电脑 / 工作区，笔记本 / existing", tap=True, match="contains")
     find("添加工作区", tap=True)
     find("新建项目", tap=True)

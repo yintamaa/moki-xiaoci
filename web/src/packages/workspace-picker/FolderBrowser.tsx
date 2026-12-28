@@ -58,6 +58,7 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
   actions: FolderActions; onClose: () => void; onNative: () => void; onAdded: (project: Project) => void;
 }) {
   const [page, setPage] = useState<FolderPage>();
+  const [retry, setRetry] = useState<{path: string; after: string}>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -74,6 +75,9 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
   const parent = page?.path ? page : page?.folders.find(folder => folder.container);
   const existing = page && projects.find(project => project.path === page.path && project.worktree === worktree);
   const mayBind = page?.path && !page.container;
+  // If a child folder could not be opened, the last visible page can
+  // still be its parent. Never register that directory as a fallback.
+  const readingOrFailed = loading || !!retry;
 
   function suggested(folder: FolderPage, copy = false) {
     return projectName({ name: folder.name, path: folder.path, worktree: copy }, projects);
@@ -82,6 +86,7 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
     read.current?.abort();
     const request = read.current = new AbortController();
     setError("");
+    setRetry(undefined);
     setLoading(true);
     try {
       const result = await actions.browse(value, path, after, request.signal);
@@ -96,16 +101,23 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
         if (list.current) list.current.scrollTop = 0;
       }
     } catch (e) {
-      if (!request.signal.aborted) setError(message(e));
+      if (!request.signal.aborted) {
+        setRetry({path, after});
+        setError(message(e));
+      }
     } finally {
       if (!request.signal.aborted) setLoading(false);
     }
   }
   useEffect(() => {
     if (ready) void browse("");
-    else { setPage(undefined); setCreating(false); setError(""); }
+    else { setPage(undefined); setCreating(false); setError(""); setRetry(undefined); setLoading(false); }
     return () => read.current?.abort();
   }, [ready, value]);
+
+  function refresh() {
+    void browse(retry?.path ?? page?.path ?? "", retry?.after);
+  }
 
   function newProject(start: boolean) {
     setCreating(start);
@@ -115,7 +127,7 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
     if (start) requestAnimationFrame(() => field.current?.focus());
   }
   async function submit() {
-    if (!parent || !ready || loading || lock.current || !name.trim() || (!creating && !mayBind)) return;
+    if (!parent || !ready || readingOrFailed || lock.current || !name.trim() || (!creating && !mayBind)) return;
     lock.current = true;
     setSaving(true);
     setError("");
@@ -152,8 +164,8 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
           aria-label={tr("上一级")}><ArrowLeft size={17}/></button> : <span>{tr("项目位置")}</span>}
         {page?.path && <b title={page.path}>{page.container ? tr("工作台项目") : page.name}</b>}
         <button type="button" className="btn btn-quiet" title={tr("刷新目录")} aria-label={tr("刷新目录")}
-          disabled={loading || saving} onClick={() => void browse(page?.path ?? "")}><RefreshCw size={16}/></button>
-        {parent && <button type="button" className="btn btn-ghost" disabled={loading || saving}
+          disabled={loading || saving} onClick={refresh}><RefreshCw size={16}/></button>
+        {parent && <button type="button" className="btn btn-ghost" disabled={readingOrFailed || saving}
           onClick={() => newProject(true)}><FolderPlus size={16}/>{tr("新建项目")}</button>}
       </div>
       {page?.path && <Location key={page.path} path={page.path}/>}
@@ -178,11 +190,11 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
     </div>}
     {ready && (creating || mayBind) && <>
       <label>{creating ? tr("项目名称") : tr("工作区名称")}
-        <input ref={field} value={name} readOnly={saving || loading || !!existing && !creating} maxLength={255}
+        <input ref={field} value={name} readOnly={saving || readingOrFailed || !!existing && !creating} maxLength={255}
           autoComplete="off" spellCheck={false} onChange={event => { setName(event.target.value); setError(""); }}
           onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); } }}/>
       </label>
-      {!creating && <label className="workspace-copy"><input type="checkbox" checked={worktree} disabled={saving || loading} onChange={event => {
+      {!creating && <label className="workspace-copy"><input type="checkbox" checked={worktree} disabled={saving || readingOrFailed} onChange={event => {
         isolate(event.target.checked); setError(""); setName(suggested(page!, event.target.checked));
       }}/>{tr("使用独立副本（需 Git 项目）")}</label>}
       <small>{creating ? tr("创建一个空文件夹，并将它用作工作区。") : worktree ?
@@ -192,8 +204,10 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
     <footer>
       <button type="button" className="btn btn-quiet" disabled={saving} onClick={() => creating ? newProject(false) : onClose()}>
         {creating ? tr("上一步") : tr("取消")}</button>
-      {ready && (creating || mayBind) && <button type="button" className="btn btn-primary" disabled={loading || saving || !name.trim()} onClick={() => void submit()}>
-        {saving ? tr("正在处理…") : creating ? tr("创建并选用") : existing ? tr("选用工作区") : tr("使用此文件夹")}</button>}
+      {ready && retry ? <button type="button" className="btn btn-primary" onClick={refresh}>{tr("重试")}</button>
+        : ready && (creating || mayBind) && <button type="button" className="btn btn-primary" disabled={loading || saving || !name.trim()} onClick={() => void submit()}>
+          {saving ? tr("正在处理…") : creating ? tr("创建并选用") :
+            <span className="workspace-bind" title={page?.path}>{tr("使用「{0}」", page?.name ?? "")}</span>}</button>}
     </footer>
   </Dialog>;
 }

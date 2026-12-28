@@ -3,6 +3,7 @@
 package pairlink
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -12,6 +13,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -270,7 +272,7 @@ func TestPhoneSimulator(t *testing.T) {
 	quotaAt := time.Now().Add(-5 * time.Minute).UnixMilli()
 	const freshQuota = `{"runtime":"codex","status":"ok","windows":[{"minutes":300,"remaining_percent":0},{"minutes":10080,"remaining_percent":73}]}`
 	var refreshedAt atomic.Int64
-	var progressed, imageFailed, interruptedStream, laptopOffline atomic.Bool
+	var progressed, imageFailed, interruptedStream, laptopOffline, childReadFailed atomic.Bool
 	var restarts, slowLoads atomic.Uint32
 	signedAndroid := platform == "android" && os.Getenv("UPGRADE_TO") != ""
 	var opened atomic.Bool
@@ -283,6 +285,31 @@ func TestPhoneSimulator(t *testing.T) {
 		// Only the second isolated Hub has a manager phone and a paired
 		// temporary project node. Never grant the general management API.
 		if manager && offline != "" {
+			// Leave the parent on screen while the first attempt to open
+			// the child fails. This test may only register the child.
+			if r.Method == http.MethodPost && r.URL.Path == "/api/nodes/projects" {
+				body, err := io.ReadAll(r.Body)
+				r.Body.Close()
+				r.Body = io.NopCloser(bytes.NewReader(body))
+				var op struct{ Node, Action, Path string }
+				if err != nil || json.Unmarshal(body, &op) != nil {
+					t.Error("invalid project selection")
+					http.Error(w, "invalid selection", http.StatusBadRequest)
+					return
+				}
+				child := op.Node == "studio" && op.Path == filepath.Join(studioConfig.ProjectFolders.Roots[0], "existing")
+				if child && op.Action == "browse" && childReadFailed.CompareAndSwap(false, true) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusServiceUnavailable)
+					fmt.Fprint(w, `{"error":"读取子文件夹失败，请重试。"}`)
+					return
+				}
+				if op.Action == "bind" && !child {
+					t.Error("phone registered the wrong directory")
+					http.Error(w, "unexpected selection", http.StatusBadRequest)
+					return
+				}
+			}
 			if r.Method == http.MethodGet && r.URL.Path == "/api/nodes" ||
 				r.Method == http.MethodPost && (r.URL.Path == "/api/nodes/projects" || r.URL.Path == "/api/nodes/tools" ||
 					r.URL.Path == "/api/tasks" || strings.HasPrefix(r.URL.Path, "/api/tasks/") && strings.HasSuffix(r.URL.Path, "/input")) {

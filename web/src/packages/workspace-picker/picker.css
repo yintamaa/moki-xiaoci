@@ -88,6 +88,8 @@ dialog.workspace-add { padding: 20px; box-sizing: border-box; overflow-wrap: any
 .workspace-browser .workspace-copy { display: flex; gap: 8px; align-items: center; min-height: 40px; }
 .workspace-copy input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 .workspace-browser .workspace-native { margin-bottom: 4px; }
+.workspace-browser footer .btn-primary { min-width: 0; max-width: 70%; }
+.workspace-browser .workspace-bind { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-browser p[role=alert] { margin: 12px 0 0; }
 @media (max-width: 600px), (pointer: coarse) {
   .workspace-computer select { min-height: 44px; font-size: 16px; }

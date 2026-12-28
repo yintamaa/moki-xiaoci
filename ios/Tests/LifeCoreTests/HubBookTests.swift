@@ -239,6 +239,10 @@ final class HubBookTests: XCTestCase {
         let page = try await post("nodes/projects", ["node":"studio", "action":"browse", "path":root])
         let existing = try XCTUnwrap((page["folders"] as? [Object])?.first?["path"] as? String)
         _ = try await post("nodes/projects", ["node":"studio", "action":"create", "path":root, "name":"existing"], status:409)
+        let child: Object = ["node":"studio", "action":"browse", "path":existing]
+        _ = try await post("nodes/projects", child, status:503)
+        let opened = try await post("nodes/projects", child)
+        XCTAssertEqual(opened["path"] as? String, existing)
         _ = try await post("nodes/projects", ["node":"studio", "action":"bind", "path":existing, "name":"existing"])
         let result = try await post("nodes/projects", ["node":"studio", "action":"create", "path":root, "name":"sample"])
         let info = try XCTUnwrap(result["info"] as? Object)
