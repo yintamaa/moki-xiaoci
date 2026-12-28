@@ -6,7 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-186 | 同一工作台跨电脑和手机续聊、选机执行与外置盘访问 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-186.md) | 主机 Hub 和 Node 新执行器 c6427bb9 已上线，SSH 和 SFTP 读写恢复，Android 0.6.12 已验正式升级。副机原首页已通，待其上线复验反向派发、SSH 和更新。iOS 界面待验 |
+| TASK-186 | 同一工作台跨电脑和手机续聊、选机执行与外置盘访问 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-186.md) | 主机 Hub 和 Node 新执行器 dd793920 已上线，SSH 和 SFTP 读写恢复，Android 0.6.12 已验正式升级。副机原首页已通，待其上线复验反向派发、SSH 和更新。iOS 界面待验 |
 | TASK-185 | 小刺个性化与八小时自迭代实测 | in_progress | P0 | agent | 2026-12-27 | [context](context/TASK-185.md) | 个人偏好、短名、今日重点已上线，Android 0.6.9 已发。四种工具验证学习、回顾与交付汇报，旧候选已改为先复现，回顾先显示依据。Mac 正式回顾约 13 秒收到完整回复。问偏好是否生效能核对原答复，查询不再增加使用次数 |
 | TASK-184 | 晚间 RSI 选题、运行条件与验证方案 | completed | P1 | agent | 2026-12-27 | [context](context/TASK-184.md) | PA 24 例对照定位 4 处差异，已核对工作台命名、跨端路径和巡检前提。交付评估方案，未启动调度 |
 | TASK-183 | 新建会话默认上次工作区，原窗口连接成功后收起提示 | in_progress | P0 | agent | 2026-12-27 | [context](context/TASK-183.md) | 本机已热更新。正式页面、Android 正式包重开、断开重连与升级保留配对通过。iOS 缺模拟器运行时，界面待验 |
@@ -24,7 +24,7 @@
 | TASK-171 | Claude Code 项目工作流与小刺现状对照 | completed | P1 | agent | 2026-12-24 | [context](context/TASK-171.md) | [12 条做法和使用示例](../docs/knowledge/project-workflow.md)。核对在用 Hub、两版源码和隔离复验，区分可用、未配置及未实现的部分 |
 | TASK-170 | GitHub 置顶简介、README 演示和项目主页 | completed | P1 | agent | 2026-12-24 | [context](context/TASK-170.md) | [主页与演示](https://yintamaa.github.io/moki-xiaoci/#demo)已上线。匿名核对置顶、中英 README、正式包和历史版，浏览器及两端模拟器检查通过 |
 | TASK-169 | 同路径工具升级自动保留授权 | in_progress | P1 | agent | 2026-12-24 | [context](context/TASK-169.md) | 根据本机旧历史补录，保留隔离候选。公开主线未合入，需另行核对授权边界和迁移 |
-| TASK-168 | Node 配置热加载与代码平滑更新 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-168.md) | 节点更新及 AGENTS.md 默认推送条款已在远端 main 回读。旧节点待空闲首次重启，手机整机与两工具待验 |
+| TASK-168 | Node 配置热加载与代码平滑更新 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-168.md) | 主机已完成首次迁移及后续热更新，保留旧任务与原窗口。四种工具分别通过跨端执行中换版与回退。手机整机与受限工具待验 |
 | TASK-167 | 移除内部仓库同步与工具依赖 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-167.md) | 已核对公开构建、正式 Hub 和手机模拟器，待本人授权工作项正例 |
 | TASK-166 | 新建会话选择工作区，在当前工作台添加项目 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-166.md) | 新建会话工具栏已恢复单行，本机 Web 和两端模拟器已验，待真机与正式执行器添加项目 |
 | TASK-165 | 仓库改名 moki-xiaoci，保留旧版手机升级和已有配对 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-165.md) | 仓库、官网和工作台已切换，0.6.4 正式覆盖验证通过。旧下载二维码跳转待独立站点授权 |
