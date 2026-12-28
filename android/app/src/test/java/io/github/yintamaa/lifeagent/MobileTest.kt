@@ -7,6 +7,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MobileTest {
+    @Test fun launcherAndServiceNotificationKeepTheLiveEditor() {
+        assertEquals("", Mobile.launchRoute(null, -1, 6, initial = true))
+        assertEquals("", Mobile.launchRoute("", 6, 6, initial = true))
+        assertNull(Mobile.launchRoute(null, -1, 6, initial = false))
+        assertNull(Mobile.launchRoute("", 6, 6, initial = false))
+        assertNull(Mobile.launchRoute("https://example.org/#/todo", 6, 6, initial = false))
+    }
+
+    @Test fun explicitTargetRequiresCurrentPairingOnLaunchAndResume() {
+        for (initial in listOf(true, false)) {
+            assertEquals("#/todo?t=original", Mobile.launchRoute("/#/todo?t=original", 6, 6, initial))
+            assertEquals("#/today", Mobile.launchRoute("#/today", 6, 6, initial))
+            assertNull(Mobile.launchRoute("#/todo?t=other", 5, 6, initial))
+            assertNull(Mobile.launchRoute("#/todo?t=other", -1, 6, initial))
+        }
+    }
+
     @Test fun revokedCredentialsCannotBeRetried() {
         val revoked = ConnectionIssue.fromResponse(401)
         assertTrue(revoked.pair)

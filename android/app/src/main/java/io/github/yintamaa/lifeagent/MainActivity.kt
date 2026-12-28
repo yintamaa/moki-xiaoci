@@ -28,6 +28,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import io.github.yintamaa.lifeagent.approvals.approvalTaskRoute
 import io.github.yintamaa.lifeagent.mobile.ConnectionIssue
+import io.github.yintamaa.lifeagent.mobile.Mobile
 import io.github.yintamaa.lifeagent.mobile.NearbyHub
 import org.json.JSONObject
 
@@ -242,7 +243,7 @@ class MainActivity : Activity() {
         applyAppearance(isNight())
 
         if (savedInstanceState != null && prefs.hub.pin.isEmpty()) web.restoreState(savedInstanceState)
-        handleIntent(intent, savedInstanceState == null)
+        handleIntent(intent, initial = savedInstanceState == null)
     }
 
     override fun onResume() {
@@ -273,13 +274,13 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIntent(intent, true)
+        handleIntent(intent, initial = false)
     }
 
-    private fun handleIntent(intent: Intent?, load: Boolean) {
-        val route = intent?.getStringExtra(EXTRA_ROUTE)?.trimStart('/')
-        if (route != null && intent.getIntExtra(EXTRA_GENERATION, -1) != prefs.hub.gen) return
-        if (prefs.configured && (load || route != null)) load(route?.takeIf { it.startsWith("#/") }.orEmpty())
+    private fun handleIntent(intent: Intent?, initial: Boolean) {
+        if (!prefs.configured) return
+        Mobile.launchRoute(intent?.getStringExtra(EXTRA_ROUTE), intent?.getIntExtra(EXTRA_GENERATION, -1) ?: -1,
+            prefs.hub.gen, initial)?.let(::load)
     }
 
     private fun load(route: String) {

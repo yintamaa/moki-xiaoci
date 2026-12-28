@@ -2,8 +2,16 @@ package io.github.yintamaa.lifeagent.mobile
 
 import java.net.URI
 
-/** QR carries a routable origin only. Authorization stays with the Hub. */
 object Mobile {
+    // null keeps the current document. An empty path loads the default page
+    // only on a fresh start. A launcher tap or service notice has no target.
+    fun launchRoute(route: String?, generation: Int, current: Int, initial: Boolean): String? {
+        if (route != null && generation != current) return null
+        val path = route?.trimStart('/')?.takeIf { it.startsWith("#/") }
+        return path ?: if (initial) "" else null
+    }
+
+    /** QR carries a routable origin only. Authorization stays with the Hub. */
     private const val PREFIX = "life-agent:connect:"
     fun origin(qr: String): String? {
         if (!qr.startsWith(PREFIX)) return null

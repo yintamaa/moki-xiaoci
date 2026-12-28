@@ -482,6 +482,19 @@ def verify_remote_project():
     find("continued")
     find("desktop186")
     find("desktop-replied")
+    # The next request for a new document will return a 503. Returning
+    # through the app icon must keep the live WebView and the lost receipt.
+    running = shell("pidof", package).strip()
+    shell("input", "keyevent", "KEYCODE_HOME")
+    find("com.android.launcher", match="contains")
+    # FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+    shell("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
+          "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", component)
+    if not running or shell("pidof", package).strip() != running:
+        raise RuntimeError("Phone process changed while checking the live editor")
+    find("未收到工作台回执", match="contains")
+    find("desktop-replied")
+    print("Launcher resume retained the same conversation and unconfirmed turn", flush=True)
     # Terminate the phone app. Its first new page request returns 503.
     # No pairing code, launch URL or task ID is supplied on recovery.
     print(f"Force-stopping {time.monotonic() - lost_at:.2f}s after the missing receipt", flush=True)
