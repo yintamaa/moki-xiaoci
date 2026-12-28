@@ -130,14 +130,21 @@ func canManageTools(r *http.Request) bool {
 	return pairedManager(r) || (!isPaired(r) && UserFrom(r.Context()) == "local" && directLocalRequest(r))
 }
 
+// Keep lists consistent after a Hub restart, even when a paired computer
+// is asleep. Only display code may use these additional registrations.
+func (s *Server) displayNodes(ctx context.Context) []work.NodeStatus {
+	out := s.Work.Nodes(ctx)
+	if s.PairedComputers != nil {
+		out = withPairedComputers(out, s.PairedComputers())
+	}
+	return out
+}
+
 func (s *Server) nodes(w http.ResponseWriter, r *http.Request) {
 	if !s.workOK(w) {
 		return
 	}
-	out := s.Work.Nodes(r.Context())
-	if s.PairedComputers != nil {
-		out = withPairedComputers(out, s.PairedComputers())
-	}
+	out := s.displayNodes(r.Context())
 	for index := range out {
 		out[index] = s.browserNode(r, out[index])
 	}

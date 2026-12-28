@@ -474,6 +474,9 @@ final class PairingTests: XCTestCase {
         web.buttons["会话"].firstMatch.tap()
         XCTAssertTrue(activity.waitForExistence(timeout: 10))
         activity.tap()
+        // Recent has a row with the same title in a different position.
+        let refreshActivity = control("刷新会话动态")
+        XCTAssertTrue(refreshActivity.waitForExistence(timeout: 10), web.debugDescription)
         XCTAssertTrue(row.waitForExistence(timeout: 20), web.debugDescription)
         XCTAssertFalse(notice.exists)
         row.tap()
@@ -492,6 +495,7 @@ final class PairingTests: XCTestCase {
         followUp.typeText("reply137")
         web.buttons["关闭"].firstMatch.tap()
         XCTAssertTrue(activity.waitForExistence(timeout: 10))
+        XCTAssertTrue(refreshActivity.waitForExistence(timeout: 10), web.debugDescription)
         XCTAssertTrue(row.waitForExistence(timeout: 10), web.debugDescription)
         row.tap()
         checkUnconfirmedTurn()

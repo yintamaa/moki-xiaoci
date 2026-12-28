@@ -19,8 +19,12 @@ type QuotaTarget struct {
 // QuotaTargets performs no account queries. Read enabled tools independently
 // so an offline node or slow CLI doesn't hold up the other results.
 func (m *Manager) QuotaTargets(ctx context.Context) []QuotaTarget {
+	return quotaTargets(m.Nodes(ctx))
+}
+
+func quotaTargets(nodes []NodeStatus) []QuotaTarget {
 	out := []QuotaTarget{}
-	for _, n := range m.Nodes(ctx) {
+	for _, n := range nodes {
 		if !n.Online || n.Info == nil {
 			out = append(out, QuotaTarget{Node: n.Name, Status: "offline"})
 			continue
@@ -124,8 +128,10 @@ type quotaSnapshot struct {
 	checked time.Time
 }
 
-func (m *Manager) QuotaSnapshots(ctx context.Context) []quotaSnapshot {
-	targets := m.QuotaTargets(ctx)
+// QuotaSnapshots includes sleeping computers supplied by the display
+// registry. It never attaches a node, runs a tool or creates a new reading.
+func (m *Manager) QuotaSnapshots(nodes []NodeStatus) []quotaSnapshot {
+	targets := quotaTargets(nodes)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	rows := []quotaSnapshot{}

@@ -11,7 +11,39 @@ import (
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/work"
 	"github.com/yintamaa/life-agent/pkg/agent"
+	"github.com/yintamaa/life-agent/pkg/workbench"
 )
+
+func TestQuotaBeforeSleepingComputerReconnects(t *testing.T) {
+	s, db, _ := setup(t)
+	s.Work = work.New(db)
+	s.Auth = NewAuthenticator(AuthConfig{})
+	s.PairedComputers = func() []string { return []string{"laptop", "laptop", ""} }
+	for _, client := range []string{"web", "desktop", "android", "ios"} {
+		r := httptest.NewRequest("GET", "http://localhost/api/usage/quota", nil)
+		r.RemoteAddr = "127.0.0.1:1234"
+		w := httptest.NewRecorder()
+		switch client {
+		case "android", "ios":
+			s.PhoneHandler()(client == "ios", w, r)
+		case "desktop":
+			s.DesktopHandler().ServeHTTP(w, r.WithContext(workbench.WithComputer(r.Context(), "laptop")))
+		default:
+			s.Handler().ServeHTTP(w, r)
+		}
+		if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `[{"node":"laptop","status":"offline"}]` {
+			t.Errorf("%s: missing offline computer or invented a reading: %d %s", client, w.Code, w.Body)
+		}
+	}
+	s.PairedComputers = func() []string { return nil }
+	r := httptest.NewRequest("GET", "http://localhost/api/usage/quota", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != "[]" || len(s.Work.Nodes(t.Context())) != 0 {
+		t.Fatal("a saved computer outlived revocation or became a dispatch target")
+	}
+}
 
 func TestQuotaAcrossClients(t *testing.T) {
 	server, db, connector := setup(t)

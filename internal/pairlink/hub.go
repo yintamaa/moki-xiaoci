@@ -622,13 +622,18 @@ func (h *Hub) authorize(c *stream, ch *pairing.Channel, v hello, addr string) er
 	// task connection or network probe refreshes it, including a newly hidden
 	// computer. Browser requests cannot supply or replace the label.
 	if v.Op == "link" || v.Op == "probe" {
-		if label := pairing.DisplayName(v.Computer); label != "" {
+		label := pairing.DisplayName(v.Computer)
+		previous := h.computers[ch.Peer]
+		if label != "" {
 			if h.computers == nil {
 				h.computers = make(map[string]string)
 			}
 			h.computers[ch.Peer] = label
 		} else {
 			delete(h.computers, ch.Peer)
+		}
+		if previous != label && h.computersChanged != nil {
+			h.computersChanged()
 		}
 	}
 	if v.Op == "link" || v.Op == "workbench" {

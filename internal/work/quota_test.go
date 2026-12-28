@@ -30,7 +30,7 @@ func TestQuotaCarryOnlyOnLocalLink(t *testing.T) {
 	disabled.Runtime = "agy"
 	future.At = time.Now().Add(time.Minute).UnixMilli()
 	m.replace(local, ok, fail, disabled, future)
-	got := m.QuotaSnapshots(t.Context())
+	got := m.QuotaSnapshots(m.Nodes(t.Context()))
 	if len(m.quotas) != 1 || len(got) != 1 || got[0].Status != "timeout" || got[0].At != ok.At ||
 		got[0].checked.UnixMilli() != fail.At || got[0].Result == nil || got[0].Result.Plan != "" || len(got[0].Result.Windows) != 1 {
 		t.Fatal("incorrect carried readings", got)
@@ -95,7 +95,7 @@ esac
 	}
 	m.updateQuotas(ctx)
 	m.updateQuotas(ctx)
-	rows := m.QuotaSnapshots(ctx)
+	rows := m.QuotaSnapshots(m.Nodes(ctx))
 	if len(rows) == 0 || rows[0].At == 0 || rows[0].Result == nil {
 		t.Fatal(rows)
 	}
@@ -111,7 +111,7 @@ esac
 	if got := m.QuotaTargets(t.Context()); !slices.Equal(got, []QuotaTarget{{Node: "remote", Status: "offline"}}) {
 		t.Fatal(got)
 	}
-	if offline := m.QuotaSnapshots(t.Context()); len(offline) != 1 || offline[0].Status != "offline" || offline[0].At != rows[0].At {
+	if offline := m.QuotaSnapshots(m.Nodes(t.Context())); len(offline) != 1 || offline[0].Status != "offline" || offline[0].At != rows[0].At {
 		t.Fatal(offline)
 	}
 	if q := m.Quota(t.Context(), "remote", "codex"); q.Status != "offline" || len(q.Windows) != 0 {
@@ -120,7 +120,7 @@ esac
 	// An old node with the same name must not be asked for unsupported RPCs.
 	old := &remoteLink{name: "remote", info: node.Info{Runtimes: []node.RuntimeInfo{{Name: "codex"}}}}
 	m.Attach(old)
-	if m.QuotaSnapshots(t.Context())[0].Result != nil {
+	if m.QuotaSnapshots(m.Nodes(t.Context()))[0].Result != nil {
 		t.Fatal("reused stale quota")
 	}
 	if got := m.Quota(t.Context(), "remote", "codex"); got.Status != "upgrade" || old.seq.Load() != 0 {

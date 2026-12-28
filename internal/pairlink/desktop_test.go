@@ -257,6 +257,8 @@ func TestComputerNameSurvivesSleepOnlyWhilePaired(t *testing.T) {
 	state, err := open(t.TempDir(), "hub")
 	must(t, err)
 	h := &Hub{state: state, ctx: t.Context(), sessions: map[*stream]Peer{}}
+	changes := 0
+	h.WatchComputers(func() { changes++ })
 	peer := Peer{ID: "paired", Name: "node-laptop"}
 	h.data.Peers[peer.ID] = peer
 	ch := &pairing.Channel{Peer: peer.ID}
@@ -264,8 +266,11 @@ func TestComputerNameSurvivesSleepOnlyWhilePaired(t *testing.T) {
 	link := &stream{}
 	must(t, h.authorize(link, ch, msg, lanTransport))
 	delete(h.sessions, link) // lost task link while laptop sleeps
-	check := func(want string) {
+	check := func(want string, count int) {
 		t.Helper()
+		if changes != count {
+			t.Fatalf("name %q: got %d notifications, want %d", want, changes, count)
+		}
 		name, host := h.ComputerLabel(peer.Name)
 		if rows := h.view().Peers; len(rows) != 1 || rows[0].Computer != want {
 			t.Fatal("authorization panel lost the display name")
@@ -274,26 +279,30 @@ func TestComputerNameSurvivesSleepOnlyWhilePaired(t *testing.T) {
 			t.Fatalf("computer = %q, host = %t, want %q", name, host, want)
 		}
 	}
-	check("笔记本")
+	check("笔记本", 1)
 	msg.Op = "probe"
+	must(t, h.authorize(nil, ch, msg, lanTransport))
+	check("笔记本", 1)
 	msg.Computer = "书房"
 	must(t, h.authorize(nil, ch, msg, lanTransport))
-	check("书房")
+	check("书房", 2)
 	bad := msg
 	bad.Name = "other"
 	bad.Computer = "other"
 	if h.authorize(nil, ch, bad, lanTransport) == nil {
 		t.Fatal("unrecognized executor accepted")
 	}
-	check("书房")
+	check("书房", 2)
 	msg.Computer = ""
 	must(t, h.authorize(nil, ch, msg, lanTransport))
-	check("")
+	must(t, h.authorize(nil, ch, msg, lanTransport))
+	check("", 3)
 	msg.Computer = "书房"
 	must(t, h.authorize(nil, ch, msg, lanTransport))
+	check("书房", 4)
 	must(t, h.act(Action{Op: "revoke", ID: peer.ID}))
 	h.data.Peers[peer.ID] = peer
-	check("")
+	check("", 5)
 }
 
 func TestPersonalJoinRejectsASecondaryWithoutCreatingGrant(t *testing.T) {
@@ -329,6 +338,7 @@ func TestPersonalJoinRejectsASecondaryWithoutCreatingGrant(t *testing.T) {
 func TestDesktopUsesPinnedPublicNameThroughSleepAndRename(t *testing.T) {
 	home, err := NewHub(t.Context(), t.TempDir(), "laptop", nil)
 	must(t, err)
+	must(t, home.act(Action{Op: "display", Display: "笔记本"}))
 	f := personalClientFixture(t, home)
 	h, n := f.h, f.n
 	var changes atomic.Int32
@@ -346,8 +356,13 @@ func TestDesktopUsesPinnedPublicNameThroughSleepAndRename(t *testing.T) {
 	a := f.action()
 	a.Workbench = true
 	must(t, n.act(a))
-	if got := names(); len(got) != 1 || got[0] != n.name || changes.Load() != 1 {
+	// The grant registers the executor. Its first pinned probe then
+	// supplies the display name, before any task stream is attached.
+	if got := names(); len(got) != 1 || got[0] != n.name || changes.Load() != 2 {
 		t.Fatalf("computer not registered: %v, %d", got, changes.Load())
+	}
+	if label, _ := h.ComputerLabel(n.name); label != "笔记本" {
+		t.Fatalf("unexpected computer label %q", label)
 	}
 	// Read the same authenticated selection with and without a live probe.
 	// No additional executor or phone permission is needed for this check.
@@ -392,7 +407,7 @@ func TestDesktopUsesPinnedPublicNameThroughSleepAndRename(t *testing.T) {
 	h.data.Peers["phone"] = Peer{ID: "phone", Mobile: true, LAN: true}
 	h.Unlock()
 	must(t, h.act(Action{Op: "revoke", ID: n.id.ID}))
-	if len(names()) != 0 || changes.Load() != 2 {
+	if len(names()) != 0 || changes.Load() != 3 {
 		t.Fatal("revoked computer or phone still listed")
 	}
 	client.check(t.Context(), &v)

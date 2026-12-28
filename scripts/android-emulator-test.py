@@ -869,6 +869,14 @@ def check_unconfirmed_turn():
     assert "节点重连后未找到运行中的任务" not in page
 
 
+def open_unconfirmed_activity():
+    # The same title is in Recent, at a different position. Wait for a
+    # control unique to Activity before reading the row's tap coordinates.
+    find("刷新会话动态")
+    find("模拟器会话", tap=True, match="contains")
+    check_unconfirmed_turn()
+
+
 def verify_live_withdrawal():
     # The simulator accepts this input but loses its response. Check only
     # the original delivery before composing a different draft.
@@ -965,8 +973,7 @@ def verify_paired_release():
     find("已打开运行任务", match="contains")
     verify_live_withdrawal()
     find("会话动态", tap=True)
-    find("模拟器会话", tap=True, match="contains")
-    check_unconfirmed_turn()
+    open_unconfirmed_activity()
     shell("input", "keyevent", "KEYCODE_BACK")
     find("会话动态")
     verify_public_entries()
@@ -1234,8 +1241,7 @@ find("此设备只能查看渠道", match="contains")
 find("关闭", tap=True)
 find("会话", tap=True, clickable=True)
 find("会话动态", tap=True)
-find("模拟器会话", tap=True, match="contains")
-check_unconfirmed_turn()
+open_unconfirmed_activity()
 find("思考等级，高", tap=True, match="contains")
 find("低 / low", tap=True, match="contains")
 find("思考等级，低", match="contains")
@@ -1247,8 +1253,7 @@ shell("input", "keyevent", "KEYCODE_BACK")
 find("思考等级，低", match="contains")
 shell("input", "keyevent", "KEYCODE_BACK")
 find("会话动态")
-find("模拟器会话", tap=True, match="contains")
-check_unconfirmed_turn()
+open_unconfirmed_activity()
 find("reply137")
 find("思考等级，低", match="contains")
 reopen_and_keep_hub()

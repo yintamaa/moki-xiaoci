@@ -598,12 +598,16 @@ def check(binary):
         a.start()
         wait("primary reopens without laptop", lambda: a.projects() == {a.name: ["repo"]})
         assert "last_seen" not in offline_computer()
+        offline_quota = [row for row in a.api("usage/quota") if row["node"] == b.name]
+        assert offline_quota == [dict(node=b.name, status="offline")], offline_quota
         assert a.tasks() == {original}
         print("PASS: sleeping paired computer survives primary restart without fake projects or online status")
         b.start()
         wait("both computers after reopening", lambda: a.projects() == PROJECTS)
         [resumed] = [n for n in a.api("nodes") if n["name"] == b.name]
         assert resumed["paired"] and resumed["online"] and resumed["info"]["workspaces"]
+        online_quota = [row for row in a.api("usage/quota") if row["node"] == b.name]
+        assert online_quota and all(row["status"] != "offline" for row in online_quota)
         other = b.shared()
         computers(a, b, other)
         other.resources()
@@ -758,6 +762,24 @@ def dialogue_sources(binary):
             original = page.api("outside/" + node.name + "/" + hit["id"] + "/events")
             assert any(event["seq"] == hit["seq"] for event in original)
 
+        def change_label(page, action, label):
+            # Listen before the change. An open workbench must notice a
+            # probe even when neither a task nor the execution link changed.
+            with page.open("/api/events") as events:
+                b.api("pairing", action)
+                b.api("this-node", dict(Op="check"))
+                end = time.monotonic() + 15
+                for line in events:
+                    assert time.monotonic() < end, "computer label notification timed out"
+                    if line.startswith(b"data: ") and json.loads(line[6:]).get("source") == "nodes":
+                        [row] = [n for n in page.api("nodes") if n["name"] == b.name]
+                        if row["online"] and row.get("display_name", "") == label:
+                            break
+                else:
+                    raise AssertionError("missing computer label update")
+            search(page, b)
+            assert {row["node"] for row in page.api("usage/quota")} == {a.name, b.name}
+
         for page in (a, shared):
             for node in (a, b):
                 search(page, node)
@@ -766,6 +788,8 @@ def dialogue_sources(binary):
             usage = page.api("usage")["rows"]
             assert {(row["node"], row["workspace"]) for row in usage} == {(a.name, "repo"), (b.name, "repo")}
             assert {row["node"] for row in page.api("usage/quota")} == {a.name, b.name}
+        change_label(a, dict(Op="display", Display="Study"), "Study")
+        change_label(shared, dict(Op="hide-nearby"), "")
         b.stop()
         wait("second computer disconnected", lambda: a.projects() == {a.name: ["repo"]})
         with a.open("/api/outside/" + b.name + "/search", dict(query="find-body")) as response:
@@ -773,6 +797,9 @@ def dialogue_sources(binary):
         search(a, a)
         b.start()
         wait("original history reconnected", lambda: a.projects() == b.joined_projects and listed() == ids)
+        [hidden] = [n for n in a.api("nodes") if n["name"] == b.name]
+        assert not hidden.get("display_name")
+        change_label(a, dict(Op="show-nearby"), "Study")
         search(b.shared(), b)
         print("PASS: two project sources, body matches and usage preserve the original computer across a restart")
 
