@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +11,22 @@ import (
 	"testing"
 	"time"
 )
+
+func TestCodexSteerReceipt(t *testing.T) {
+	for _, result := range []string{"", "null", "{}", "true", `{"turnId":42}`, `{"turnId":"later"}`} {
+		r := nativeRequest{Result: json.RawMessage(result)}
+		if !errors.Is(r.steerError("original"), ErrLiveInputUnconfirmed) {
+			t.Errorf("unconfirmed steer treated as final: %q", result)
+		}
+	}
+	var refused nativeRequest
+	if err := json.Unmarshal([]byte(`{"error":{"message":"turn ended"}}`), &refused); err != nil {
+		t.Fatal(err)
+	}
+	if err := refused.steerError("original"); err == nil || err.Error() != "turn ended" {
+		t.Errorf("lost explicit refusal: %v", err)
+	}
+}
 
 func TestClaudeNativeApproval(t *testing.T) {
 	dir := t.TempDir()

@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { browserAction, composerKeyDown, liveKeys, queueKey, sendOnEnter, shortcutLabel } from "../src/packages/composer/index.ts";
+import { ordinaryTicket, steerTicket } from "../src/packages/composer/steer.ts";
+
+test("only the current, confirmed running turn can take an immediate message", () => {
+  const active = { status: "running", controls: { ticket: "active", queue: true } };
+  assert.equal(ordinaryTicket(active, false), "active");
+  assert.equal(steerTicket(active, "assistant", false), "assistant");
+  for (const [task, stale] of [[active, true], [{...active, pending_approvals:1}, false],
+    ...["idle","queued","waiting_approval","failed","done"].map(status => [{...active,status},false])]) {
+    assert.equal(ordinaryTicket(task, stale), undefined);
+    assert.equal(steerTicket(task, "assistant", stale), undefined);
+  }
+  for (const queue of [undefined, false])
+    assert.equal(ordinaryTicket({...active,controls:{ticket:"old",queue}},false), undefined);
+});
 
 test("browser activity shows the title and hides truncated scripts", () => {
   assert.equal(browserAction('{"code":"readSource()","title":"读取工作区配置"}'), "读取工作区配置");

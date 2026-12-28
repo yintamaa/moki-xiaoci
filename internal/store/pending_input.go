@@ -57,6 +57,19 @@ func WithdrawalScope(taskID string) string {
 	return fmt.Sprintf("%s%x:", withdrawalPrefix, sha256.Sum256([]byte(taskID)))
 }
 
+// SteerScope lets a device check a previous submission without keeping the
+// original turn ticket. A queue or withdrawal receipt cannot confirm a steer.
+func SteerScope(taskID string) string {
+	return fmt.Sprintf("steer:%x:", sha256.Sum256([]byte(taskID)))
+}
+
+func (s *Store) GetSteerOp(ctx context.Context, id, key string) (Op, error) {
+	var op Op
+	err := s.db.QueryRowContext(ctx, `SELECT status, body FROM client_ops
+WHERE key=? AND fingerprint GLOB ?`, key, SteerScope(id)+"*").Scan(&op.Status, &op.Body)
+	return op, err
+}
+
 // RejectInterruptedWithdrawals is only for Hub startup, before accepting
 // commands. A committed withdrawal always has a 204 in the same transaction.
 // An abandoned reservation therefore cannot have removed the queued message.

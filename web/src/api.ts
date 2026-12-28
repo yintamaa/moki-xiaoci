@@ -13,7 +13,7 @@ import type {
 
 const enc = encodeURIComponent;
 
-export async function req<T>(path: string, init?: RequestInit): Promise<T> {
+export async function req<T>(path: string, init?: RequestInit, expectedStatus?: number): Promise<T> {
   const r = await request(desk.api(path), init);
   if (!r.ok) {
     let msg = `${r.status}`;
@@ -21,6 +21,7 @@ export async function req<T>(path: string, init?: RequestInit): Promise<T> {
     try { body = await r.json(); msg = (body as { error?: string }).error ?? msg; } catch { /* ignore */ }
     throw new ApiError(r.status, msg, body);
   }
+  if (expectedStatus && r.status !== expectedStatus) throw new ApiError(r.status, "", { unconfirmed:true });
   if (r.status === 204) return undefined as T;
   return r.json() as Promise<T>;
 }
@@ -252,6 +253,10 @@ export const api = {
     post(`/api/tasks/${enc(id)}/input`, { text, effort }, { "Idempotency-Key": key }),
   taskAction: (id: string, action: { mode: "queue" | "steer" | "withdraw"; text?: string; effort?: string; ticket?: string; turn_at?: string; recover?: true }, key = newOpKey()) =>
     post(`/api/tasks/${enc(id)}/action`, action, { "Idempotency-Key": key }),
+  steerReceipt: (id: string, key: string) => req<void>(`/api/tasks/${enc(id)}/action`, {
+    method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+    body: JSON.stringify({ mode:"steer-receipt" }),
+  }, 204),
   withdrawalReceipt: (id: string, key: string) =>
     postJSON<{text: string; effort?: string}>(`/api/tasks/${enc(id)}/action`, { mode: "withdraw-receipt" }, { "Idempotency-Key": key }),
   withdrawalSaved: (id: string, key: string) =>

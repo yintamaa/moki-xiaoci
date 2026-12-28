@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createDrafts } from "../src/packages/composer/drafts.ts";
+import { steerIntent, steeringUnconfirmed } from "../src/packages/composer/steer.ts";
 import { createSubmissionGroup } from "../src/packages/composer/submission.ts";
 import { createOutbox } from "../src/packages/composer/outbox.ts";
 import { draftStorage } from "../src/packages/phone/draftStorage.ts";
@@ -180,6 +181,48 @@ test("blocked storage degrades to memory, quota failure cannot resurrect an outd
   assert.equal(next.limited(), false);
   next.clear("task:1", next.read("task:1"));
   assert.equal(db.getItem("drafts"), null);
+});
+
+test("a full tab keeps another task's receipt, even when an accepted message is cleared", () => {
+  for (const key of ["task:A", "assistant-A"]) {
+    const db = memory(), open = () => createDrafts({ storage: () => db });
+    const first = open();
+    write(first, key, "correction");
+    first.begin(key, first.read(key), () => "original", steerIntent("A", "then")).finish("unknown");
+    const book = open();
+    write(book, "task:B", "unrelated");
+    const other = book.begin("task:B", book.read("task:B"), () => "other", "queue");
+    const max = db.getItem("drafts").length;
+    const save = db.setItem;
+    db.setItem = (name, value) => {
+      if (value.length > max) throw Error("quota");
+      save(name, value);
+    };
+    write(book, "task:C", "x".repeat(max));
+    assert.equal(book.limited(), true);
+    assert.equal(open().read(key).retryKey, "original");
+    other.finish("accepted");
+    const cold = open();
+    assert.equal(cold.read("task:B").text, "");
+    assert.equal(cold.read(key).text, "correction");
+    assert.equal(cold.read(key).retryKey, "original");
+    assert.ok(steeringUnconfirmed(cold.read(key)));
+    book.clear(key, book.read(key));
+    assert.equal(open().read(key).text, "");
+  }
+});
+
+test("a failed receipt reservation retains the last saved draft and never invents a retry", () => {
+  const db = memory(), open = () => createDrafts({ storage: () => db });
+  const book = open(), key = "task:A";
+  write(book, key, "keep me");
+  db.setItem = () => { throw Error("quota"); };
+  const op = book.begin(key, book.read(key), () => "not-sent", steerIntent("A"));
+  assert.ok(book.limited());
+  op.finish("cancelled");
+  const cold = open();
+  assert.equal(cold.read(key).text, "keep me");
+  assert.equal(cold.read(key).retryKey, undefined);
 });
 
 test("browser tab, paired device and a replacement pairing have isolated drafts", t => {

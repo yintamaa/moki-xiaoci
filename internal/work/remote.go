@@ -219,6 +219,11 @@ func (m *Manager) acceptRemote(ctx context.Context, link *remoteLink, f node.Fra
 			}
 		}
 
+		// Older residents retain active jobs but drop new Info fields. After
+		// reconnect, allow one read-only ticket lookup for a surviving job.
+		if link.paired && len(f.Active) > 0 {
+			link.recheckInput.Store(true)
+		}
 		link.pendingSync = nil
 		if link.syncingTasks.Swap(false) {
 			m.nodesChanged()
@@ -333,6 +338,8 @@ type remoteLink struct {
 	acked        int64
 	pendingSync  map[string]bool
 	syncingTasks atomic.Bool
+	turnInput    atomic.Bool // learned from run_turn through an older resident
+	recheckInput atomic.Bool
 	name         string
 	info         node.Info
 	infoRevision uint64
@@ -376,6 +383,9 @@ func (l *remoteLink) callResult(ctx context.Context, method string, params any) 
 	// node will reconcile either outcome on reconnect. Keep the task
 	// queued and never issue another turn until that evidence arrives.
 	uncertain := func(err error) (json.RawMessage, error) {
+		if method == "turn_steer" || method == "local_steer" {
+			return nil, ErrSteerUnconfirmed
+		}
 		if method == "run_turn" && l.recovery {
 			_ = l.conn.Close()
 			slog.Warn("awaiting turn reconciliation", "node", l.name, "err", err)
@@ -396,6 +406,20 @@ func (l *remoteLink) callResult(ctx context.Context, method string, params any) 
 			return uncertain(fmt.Errorf("节点 %s 已断开", l.name))
 		}
 		if !res.OK {
+			switch method {
+			case "turn_steer":
+				// Older residents relay pipe failures as plain RPC errors.
+				// Only the worker's explicit refusal is definitive.
+				if res.Error != node.ErrTurnInputRejected.Error() {
+					return nil, ErrSteerUnconfirmed
+				}
+				return nil, node.ErrTurnInputRejected
+			case "local_steer":
+				switch res.Error {
+				case agent.ErrLiveInputUnconfirmed.Error(), "未收到追加回执", "EOF", "unexpected EOF", context.DeadlineExceeded.Error():
+					return nil, ErrSteerUnconfirmed
+				}
+			}
 			return nil, errors.New(res.Error)
 		}
 		return res.Result, nil
@@ -424,6 +448,16 @@ func (l *remoteLink) failPending() {
 func (l *remoteLink) RunTurn(ctx context.Context, r node.TurnReq) error {
 	if l.local {
 		return l.call(ctx, "run_turn", node.LocalTurn{TurnReq: r, Interactive: r.Interactive, DeliveryDir: r.DeliveryDir, Preview: r.Preview != nil})
+	}
+	if l.paired && r.SupportsTurnInput() {
+		// An older resident may omit new Info fields. It forwards the worker's
+		// raw result, however. Missing support never means the turn failed.
+		raw, err := l.callResult(ctx, "run_turn", node.PairedTurn{TurnReq: r, TurnInput: true})
+		var support node.TurnInputSupport
+		if err == nil && json.Unmarshal(raw, &support) == nil && support.TurnInput {
+			l.turnInput.Store(true)
+		}
+		return err
 	}
 	return l.call(ctx, "run_turn", r)
 }

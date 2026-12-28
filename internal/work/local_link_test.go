@@ -58,30 +58,45 @@ func (r *liveLocalRuntime) Run(ctx context.Context, s agent.Spec, emit func(agen
 }
 
 // Close the Hub and reopen its database without disturbing the executor.
-// The tests use the same private protocol as the two production processes.
+// Use the supervisor's private protocol or a paired connection over loopback.
 type localRig struct {
-	t    *testing.T
-	dir  string
-	n    *node.Node
-	c    *node.Client
-	m    *Manager
-	stop func()
+	t      *testing.T
+	dir    string
+	n      *node.Node
+	c      *node.Client
+	m      *Manager
+	stop   func()
+	paired bool
 }
 
 func newLocalRig(t *testing.T, rt agent.Runtime) *localRig {
 	t.Helper()
+	return newLinkRig(t, rt, false)
+}
+
+func newLinkRig(t *testing.T, rt agent.Runtime, paired bool) *localRig {
+	t.Helper()
 	dir := t.TempDir()
-	n, err := node.New(node.Config{Name: "desktop", DataDir: dir, MaxConcurrent: 1,
-		Workspaces: []node.Workspace{{Name: "repo", Path: dir}}}, nil, "")
+	cfg := node.Config{Name: "desktop", DataDir: dir, MaxConcurrent: 1,
+		Workspaces: []node.Workspace{{Name: "repo", Path: dir}}}
+	if paired {
+		cfg = cfg.ForPairedHub("primary")
+	}
+	n, err := node.New(cfg, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	n.RegisterRuntime(rt)
-	client, err := node.NewLocalClient(n, filepath.Join(dir, "outbox"), func(context.Context) (net.Conn, error) { return nil, errors.New("disconnected") })
+	var client *node.Client
+	if paired {
+		client, err = node.NewClient("paired", "", n, filepath.Join(dir, "outbox"))
+	} else {
+		client, err = node.NewLocalClient(n, filepath.Join(dir, "outbox"), func(context.Context) (net.Conn, error) { return nil, errors.New("disconnected") })
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &localRig{t: t, dir: dir, n: n, c: client}
+	r := &localRig{t: t, dir: dir, n: n, c: client, paired: paired}
 	t.Cleanup(func() { r.close(); client.Close() })
 	r.open()
 	return r
@@ -108,12 +123,19 @@ func (r *localRig) open() {
 		t.Fatal(err)
 	}
 	r.m = m
-	ready := m.ReserveLocal("desktop")
+	var ready <-chan struct{}
+	if !r.paired {
+		ready = m.ReserveLocal("desktop")
+	}
 	var handlers sync.WaitGroup
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		handlers.Add(1)
 		defer handlers.Done()
-		m.ServeLocalNode(w, req)
+		if r.paired {
+			m.ServePairedNode("desktop", w, req)
+		} else {
+			m.ServeLocalNode(w, req)
+		}
 	}))
 	r.c.Tunnel = func(ctx context.Context) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "tcp", server.Listener.Addr().String())
@@ -128,6 +150,14 @@ func (r *localRig) open() {
 		m.Wait()
 		db.Close()
 	}
+	if r.paired {
+		waitFor(t, "paired executor synced", func() bool {
+			l, _ := m.link("desktop")
+			remote, ok := l.(*remoteLink)
+			return ok && remote.paired && !remote.syncingTasks.Load()
+		})
+		return
+	}
 	select {
 	case <-ready:
 	case <-time.After(8 * time.Second):
@@ -136,9 +166,18 @@ func (r *localRig) open() {
 }
 
 func TestLocalLinkUpgrade(t *testing.T) {
+	testLiveUpgrade(t, false)
+}
+
+func TestPairedLinkUpgrade(t *testing.T) {
+	testLiveUpgrade(t, true)
+}
+
+func testLiveUpgrade(t *testing.T, paired bool) {
+	t.Helper()
 	ctx := t.Context()
 	live := &liveLocalRuntime{make(chan agent.Spec, 8), make(chan string, 2), make(chan struct{}), make(chan struct{})}
-	r := newLocalRig(t, live)
+	r := newLinkRig(t, live, paired)
 	create := func(prompt string) store.Task {
 		task, err := r.m.Create(ctx, CreateReq{Node: "desktop", Workspace: "repo", Runtime: "codex", Instruction: prompt})
 		if err != nil {
@@ -160,8 +199,11 @@ func TestLocalLinkUpgrade(t *testing.T) {
 	waitStatus(t, r.m.store, queued.ID, store.TaskQueued)
 	r.close()
 	r.open()
-	if !r.m.Nodes(ctx)[0].Local || r.m.InputTicket(task) != ticket || r.m.TaskControls(ctx, task).Pending == nil {
+	if r.m.Nodes(ctx)[0].Local == paired || r.m.InputTicket(task) != ticket || r.m.TaskControls(ctx, task).Pending == nil {
 		t.Fatal("lost live state")
+	}
+	if err := r.m.TaskAction(ctx, id, TaskAction{Mode: "steer", Ticket: "expired", Text: "wrong turn"}); err == nil {
+		t.Fatal("stale ticket accepted")
 	}
 	if err := r.m.TaskAction(ctx, id, TaskAction{Mode: "steer", Ticket: ticket, Text: "same turn"}); err != nil {
 		t.Fatal(err)
@@ -174,6 +216,9 @@ func TestLocalLinkUpgrade(t *testing.T) {
 	// Approval generated with no Hub attached must arrive on reconnect.
 	r.open()
 	waitStatus(t, r.m.store, id, store.TaskWaiting)
+	if err := r.m.TaskAction(ctx, id, TaskAction{Mode: "steer", Ticket: ticket, Text: "during approval"}); err == nil || len(live.input) != 0 {
+		t.Fatal("input accepted during approval")
+	}
 	pending, err := r.m.store.ListApprovals(ctx, id, true)
 	if err != nil || len(pending) != 1 {
 		t.Fatal(pending, err)
@@ -209,7 +254,12 @@ func TestLocalLinkUpgrade(t *testing.T) {
 	if len(live.started) != 0 || r.m.TaskControls(ctx, task).Pending != nil || r.m.InputTicket(task) != "" {
 		t.Fatal("repeated input or stale controls")
 	}
-	if _, err := r.m.ChangeTool(ctx, "desktop", "", "", "refresh", ""); err != nil {
+	if paired {
+		link, _ := r.m.link(task.Node)
+		if _, ok := localNode(link); ok {
+			t.Fatal("input support must not grant local management")
+		}
+	} else if _, err := r.m.ChangeTool(ctx, "desktop", "", "", "refresh", ""); err != nil {
 		t.Fatal(err)
 	}
 }

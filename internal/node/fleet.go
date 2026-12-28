@@ -36,11 +36,12 @@ type Fleet struct {
 	background, foreground *scheduler.Pool
 }
 type generation struct {
-	fleet   *Fleet
-	proc    *nodeupdate.Process
-	image   *nodeupdate.Image
-	cfg     Config
-	version string
+	fleet     *Fleet
+	proc      *nodeupdate.Process
+	image     *nodeupdate.Image
+	cfg       Config
+	version   string
+	turnInput bool
 }
 
 func (g *generation) exited() bool {
@@ -103,6 +104,7 @@ func (f *Fleet) candidate(image *nodeupdate.Image, cfg Config) (*generation, Inf
 		return nil, Info{}, errors.New("候选执行器版本、身份或协议不匹配")
 	}
 	g.version = ready.Version
+	g.turnInput = ready.Info.TurnInput
 	return g, ready.Info, nil
 }
 
@@ -238,7 +240,7 @@ func (f *Fleet) Apply(image *nodeupdate.Image, cfg Config) error {
 		f.revokeForks()
 	}
 	f.background.Resize(cfg.MaxConcurrent)
-	f.client.publishInfo(info)
+	f.client.publishInfo(f.withTurnInput(info))
 	slog.Info("执行器已更新，新任务使用新版本", "pid", next.proc.PID, "version", next.version, "max_concurrent", cfg.MaxConcurrent, "outside", !cfg.Outside.Disabled, "control", cfg.Outside.Control && !cfg.Outside.Disabled)
 	return nil
 }
@@ -267,6 +269,9 @@ func (f *Fleet) describe(readings bool) (ExecutorInfo, error) {
 	defer f.gate.RUnlock()
 	var info ExecutorInfo
 	err := f.current.proc.Call("Worker.Describe", readings, &info)
+	if err == nil {
+		info.Info = f.withTurnInput(info.Info)
+	}
 	return info, err
 }
 

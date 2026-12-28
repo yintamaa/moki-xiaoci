@@ -756,6 +756,26 @@ def check_unconfirmed_turn():
 
 
 def verify_live_withdrawal():
+    # The simulator accepts this input but loses its response. Check only
+    # the original delivery before composing a different draft.
+    find("android.widget.EditText", tap=True, clickable=True)
+    shell("input", "text", "steer186")
+    find("steer186")
+    shell("input", "keyevent", "KEYCODE_BACK")
+    find("插话", tap=True, clickable=True)
+    find("核对插话", clickable=True)
+    if find("android.widget.EditText") != "steer186":
+        raise RuntimeError("Missing unconfirmed live input")
+    find("核对插话", tap=True, clickable=True)
+    for _ in range(80):
+        nodes = snapshot(reader)
+        if (not any("核对插话" in (n.get("text"), n.get("content-desc")) for n in nodes)
+                and any(n.get("class") == "android.widget.EditText" and n.get("text") != "steer186"
+                        and n.get("clickable") == "true" for n in nodes)):
+            break
+        time.sleep(0.15)
+    else:
+        raise RuntimeError("Live input receipt did not clear the original draft and check button")
     find("android.widget.EditText", tap=True, clickable=True)
     shell("input", "text", "draft131")
     find("draft131")

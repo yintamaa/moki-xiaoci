@@ -518,11 +518,22 @@ func (c *Client) dispatch(ctx context.Context, f Frame, slot *sharedSlot) (any, 
 			}
 			return nil, c.node.runTurn(ctx, r, slot)
 		}
-		var r TurnReq
-		if err := json.Unmarshal(f.Params, &r); err != nil {
+		var params PairedTurn
+		if err := json.Unmarshal(f.Params, &params); err != nil {
 			return nil, err
 		}
-		return nil, c.node.runTurn(ctx, r, slot)
+		r := params.TurnReq
+		r.Interactive = params.TurnInput && c.node.cfg.pairBase != ""
+		r.Interactive = r.Interactive && r.SupportsTurnInput()
+		if err := c.node.runTurn(ctx, r, slot); err != nil {
+			return nil, err
+		}
+		if r.Interactive {
+			return TurnInputSupport{TurnInput: true}, nil
+		}
+		return nil, nil
+	case "turn_ticket", "turn_steer":
+		return c.turnInput(ctx, f)
 	case "cancel":
 		var p CancelParams
 		if err := json.Unmarshal(f.Params, &p); err != nil {

@@ -1,6 +1,8 @@
 import { tr } from "@life-agent/language/locale";
 import { browserAction, composerKeyDown, composerHints, deliveryState, queueKey, type Delivery } from "../packages/composer";
 import { DeliveryNotice } from "../packages/composer/DeliveryNotice";
+import { ordinaryTicket, steeringUnconfirmed, steerIntent } from "../packages/composer/steer";
+import { SteerReceipt } from "./SteerReceipt";
 import { TurnButton, TurnOptions, TurnStop } from "../packages/composer/TurnStop";
 import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
 import { useComputerName } from "../packages/workspace-picker/computer";
@@ -387,6 +389,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const { reads, finish, notices, verified } = useDecisions();
   const draftKey = "task:" + taskId;
   const [input, setInput, draft] = useSessionDraft(draftKey);
+  const reviewSteer = steeringUnconfirmed(draft);
   const [pendingEffort, setPendingEffort] = useSessionDraft("task-effort:" + taskId);
   const adjustable = task?.id === taskId && task.team?.role !== "main" && !task.id.startsWith("delivery-") && task.status !== "done";
   const { catalog, retry, enabled } = useSessionCatalog(adjustable ? task.node : undefined, task?.workspace, task?.runtime);
@@ -400,7 +403,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const withdrawal = useWithdrawal(taskId);
   const confirmForget = useConfirmation();
   const canQueue = task?.status === "running" || task?.status === "queued";
-  const ticket = canQueue ? task.controls?.ticket : undefined;
+  const ticket = ordinaryTicket(task, !!err || !!progress(task?.node));
   const [revision, refresh] = useState(0);
   const [actionErr, setActionErr] = useState("");
   const feedbackId = useId();
@@ -419,7 +422,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
         taskDetailConfirmed(taskId);
         confirmStatus();
       }).catch(e => {
-        if (signal.aborted) return;
+        if (signal.aborted && signal.reason?.name !== "TimeoutError") return;
         const issue = taskReadIssue(e);
         if (issue.hide) {
           taskDetailDenied(taskId, issue.message);
@@ -472,7 +475,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   };
   const submit = (steer = false) => {
     const t = input.trim();
-    if (!detail || !t || submission.pending() || !task || task.id !== taskId || (steer && !ticket)) return;
+    if (reviewSteer || !detail || !t || submission.pending() || !task || task.id !== taskId || (steer && !ticket)) return;
     const level = adjustable && pendingEffort && !nativeEffort(task.runtime) ? effort : undefined;
     if (canQueue) {
       if (task.controls?.queue) {
@@ -483,7 +486,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
         void act(async () => {
           await draftRequest(draftKey, draft, key => api.taskAction(taskId, steer ? { mode: "steer", text: t, ticket } :
             { mode: "queue", text: t, turn_at: task.turn_at, effort: level }, key),
-            JSON.stringify([steer ? "steer" : "queue", task.turn_at, steer ? undefined : level]));
+            steer ? steerIntent(taskId, task.turn_at) : JSON.stringify(["queue", task.turn_at, level]));
           if (!steer) setPendingEffort("");
           stick.current = true;
         }, true);
@@ -537,14 +540,14 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
     !task.session_id && canContinue(task.status);
   const pageWait = canQueue && !task.controls?.queue;
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
-  const keys = pageWait ? tr("{0} 留在本页等待 · Shift+Enter 换行", queueKey) :
+  const keys = reviewSteer ? tr("请先核对上次插话。") : pageWait ? tr("{0} 留在本页等待 · Shift+Enter 换行", queueKey) :
     ticket ? liveKeys : canQueue ? queueKeys : live ? tr("Shift+Enter 换行") : idleKeys;
   const delivery = task.id.startsWith("delivery-");
   const queued = pending && pending.id !== withdrawal.legacy?.id ? pending : undefined;
   const checkMessage = withdrawal.key && !busy && (withdrawal.legacy
     ? <>{tr("撤回未确认。旧版工作台仅支持在本页重试原消息。")} · {withdrawal.legacy.text}</>
     : tr("撤回未确认。请在 24 小时内核对，取回原文。"));
-  const composerError = actionErr || submission.error || (!busy && draft.retryKey ? tr("上次发送未确认，请先核对会话再重试。") : "");
+  const composerError = actionErr || submission.error || (!busy && draft.retryKey && !reviewSteer ? tr("上次发送未确认，请先核对会话再重试。") : "");
   // Android WebView needs the live region before the failed request returns.
   // Inserting the region with the error can leave it out of the accessibility tree.
   const feedback = <div id={feedbackId} role="alert" aria-atomic="true" className="composer-err">{composerError}</div>;
@@ -635,6 +638,8 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
         {feedback}
         {stopAction && <TurnStop {...stopAction} describedBy={composerError ? feedbackId : undefined}/>}
       </div> : <div className="composer task-composer">
+        <SteerReceipt draftKey={draftKey} value={draft} entry={submission}
+          onChecked={() => { setActionErr(""); void refreshTranscript(taskId); void load(); onChanged(); }}/>
         <DeliveryNotice message={checkMessage}>
           <button onClick={() => { defer(undefined); void act(() => withdrawal.run()); }}>
             {withdrawal.legacy ? tr("重试撤回") : tr("核对撤回")}
@@ -642,7 +647,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
           {withdrawal.canForget && <button onClick={confirmForget.show}>{tr("放弃取回")}</button>}
         </DeliveryNotice>
         <DeliveryNotice message={queued && <>{queued.error || tr("已排到下一轮，可离开此页")} · {queued.text}</>}>
-          {pending && !withdrawal.key && <button disabled={busy} onClick={() => {
+          {pending && !withdrawal.key && <button disabled={busy || reviewSteer} onClick={() => {
             defer(undefined);
             void act(async () => {
               if (await withdrawal.run(pending, task.controls?.withdraw_receipt)) {
@@ -656,18 +661,21 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
           {tr("没有收到原会话编号，无法追问。请先在")} {RUNTIME_LABEL[task.runtime]} {tr("核对执行情况，避免重复提交。")}
           <a className="btn btn-ghost" href={"#/new?tool=" + task.runtime}>{tr("新建")} {RUNTIME_LABEL[task.runtime]} {tr("会话")}</a>
         </div>}
-        {(!missingThread || input) && <textarea rows={2} aria-label={tr("继续会话")} title={keys} readOnly={missingThread || busy} enterKeyHint="send" value={input} disabled={task.status === "done"}
+        {(!missingThread || input) && <textarea rows={2} aria-label={tr("继续会话")} title={keys} readOnly={missingThread || busy || reviewSteer} enterKeyHint="send" value={input} disabled={task.status === "done"}
           aria-describedby={composerError ? feedbackId : undefined}
           placeholder={task.status === "done" ? tr("任务已关闭") : task.status === "waiting_approval" ? tr("等待审批中，可以先写草稿") :
             pageWait ? tr("可先写草稿，仅支持留在本页等本轮结束") :
             ticket ? tr("补充本轮要求，或排到下一轮…") :
             live ? tr("当前无法插话，可以排到下一轮") : isLead(task) ? tr("和主 Agent 讨论或调整计划…") : tr("继续追问或补充要求…")}
-          onChange={e => { defer(undefined); submission.dismiss(); setActionErr(""); setInput(e.target.value); }}
+          onChange={e => { if (!reviewSteer) { defer(undefined); submission.dismiss(); setActionErr(""); setInput(e.target.value); } }}
           onKeyDown={event => !missingThread && composerKeyDown(event, {
             submit: () => {
-              if (canQueue && !ticket) setActionErr(pending ? tr("已有待发消息，请先撤回或等待发送。") :
+              if (reviewSteer) return;
+              if (canQueue && !ticket) {
+                void load();
+                setActionErr(pending ? tr("已有待发消息，请先撤回或等待发送。") :
                 pageWait ? tr("草稿已保留。点「本页等待」可等本轮结束后发送，离开会取消等待。") : noSteer);
-              else submit(!!ticket);
+              } else submit(!!ticket);
             },
             queue: canQueue ? () => submit() : undefined,
             stop: deferred ? () => defer(undefined) : live ? stop : undefined,
@@ -679,10 +687,10 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
               disabled={busy} retry={retry} onChange={level => { submission.dismiss(); setActionErr(""); setPendingEffort(level === savedEffort ? "" : ":" + level); }}/>}
             <span className="key-guide">{keys}</span></>}
           <div className="composer-send">
-            {!deferred && canQueue && !!input.trim() && <TurnOptions disabled={busy} queueDisabled={!!pending} pageWait={pageWait}
+            {!deferred && !reviewSteer && canQueue && !!input.trim() && <TurnOptions disabled={busy} queueDisabled={!!pending} pageWait={pageWait}
               onQueue={() => submit()} onSteer={ticket ? () => submit(true) : undefined}/>}
             <TurnButton stop={stopAction} describedBy={composerError ? feedbackId : undefined}
-              disabled={busy || !input.trim() || task.status === "done" || !!deferred}
+              disabled={busy || reviewSteer || !input.trim() || task.status === "done" || !!deferred}
               onSend={() => submit()}/>
           </div>
         </div>}

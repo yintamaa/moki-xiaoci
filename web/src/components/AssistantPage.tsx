@@ -489,7 +489,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
         if (topic && !denied) invalidateTranscript(topic, issue.message);
         setDenied(issue.message);
       }
-      setState(prev => prev && { ...prev, approvals: [] });
+      setState(prev => prev && { ...prev, ticket: undefined, approvals: [] });
       setDisabled(signal.aborted ? tr("审批状态未确认") : (e as Error).message);
     }
   });
@@ -518,11 +518,17 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
     else if (replyTo !== initialQuestion && (text || goalMode || replyTo)) setErr(tr("已保留原草稿。请先处理草稿，再选择要回复的问题。"));
     else if (!replyTo) setReplyTo(initialQuestion);
   }, [state, initialQuestion, questions, text, goalMode, replyTo, setReplyTo]);
+  // A newly started turn may not have its input channel yet. Retry once
+  // per turn, then rely on normal updates and the manual refresh.
+  const turn = state?.busy && state.main ? JSON.stringify([state.main.id, state.main.turn_at]) : undefined;
+  const checkedTurn = useRef<string>();
+  const awaitTicket = state && !state.ticket && state.runtime !== "agy" && !state.main?.pending_approvals;
   useEffect(() => {
-    if (!state?.busy || state.ticket || state.runtime === "agy" || state.main?.pending_approvals) return;
-    const timer = setTimeout(() => load(), 2000);
+    if (!turn || state?.ticket) { checkedTurn.current = turn; return; }
+    if (!awaitTicket || checkedTurn.current === turn) return;
+    const timer = setTimeout(() => { checkedTurn.current = turn; void load(); }, 2000);
     return () => clearTimeout(timer);
-  }, [state, load]);
+  }, [awaitTicket, turn, state?.ticket, load]);
   useEffect(() => {
     if (!accepted) return;
     setView("current");
@@ -536,9 +542,9 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
   const reviewIssue = state?.review_issue || "";
   const blocked = newGoal && (goalIssue || (newGoal !== "focus" && reviewIssue));
   const live = !hidden && !blank && state?.busy && !models.switching && !replyTo && !newGoal && goal?.state !== "paused";
-  const steer = live && !!state?.ticket;
+  const steer = live && !!models.ticket;
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
-  const keys = steer ? liveKeys : live ? queueKeys : idleKeys;
+  const keys = models.reviewSteer ? tr("请先核对上次插话。") : steer ? liveKeys : live ? queueKeys : idleKeys;
   const changed = () => { load(); onCountsChanged?.(); };
   const decided = (a: Approval, result?: Decision) => {
     finish(a, result);
@@ -657,19 +663,19 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
           </div>}
           <div className="goal-tools goal-row">
             {!openGoal && !replyTo && <GoalPicker goalIssue={goalIssue} reviewIssue={reviewIssue} mode={goalMode} choose={chooseGoal} limit={limit} setLimit={setLimit} disabled={sending || !!state?.busy}/>}
-            {!sending && <VoiceDraft append={phrase => { setText(text + phrase); draft.current?.focus(); }} error={setErr}/>}
+            {!sending && !models.reviewSteer && <VoiceDraft append={phrase => { setText(text + phrase); draft.current?.focus(); }} error={setErr}/>}
           </div>
           <div className="composer assistant-composer">
-            <textarea ref={draft} aria-label={tr("给小刺的消息")} rows={1} value={text} readOnly={sending || !state} title={keys}
+            <textarea ref={draft} aria-label={tr("给小刺的消息")} rows={1} value={text} readOnly={sending || !state || models.reviewSteer} title={keys}
               placeholder={!state ? tr("正在连接小刺…") : !ready ? tr("可以先写草稿…") : replyTo ? tr("回答选中的问题，其他工作继续执行") : steer ? tr("补充本轮要求…") : live ? tr("当前无法插话，可以排队") : fresh ? tr("开始新话题…") : tr("跟小刺说要办什么…")}
-              onChange={e => { if (!sending) { setErr(""); submission.dismiss(); setText(e.target.value); } }}
+              onChange={e => { if (!sending && !models.reviewSteer) { setErr(""); submission.dismiss(); setText(e.target.value); } }}
               onKeyDown={event => composerKeyDown(event, {
-                submit: () => live && !steer ? setErr(noSteer) : send(steer ? "steer" : undefined),
+                submit: () => { if (!models.reviewSteer) live && !steer ? setErr(noSteer) : send(steer ? "steer" : undefined); },
                 queue: live ? () => send() : undefined,
                 stop: stopAction?.onStop,
               })} />
             <div className="composer-send">
-              {live && !!text.trim() && <TurnOptions disabled={sending || !canSend}
+              {live && !models.reviewSteer && !!text.trim() && <TurnOptions disabled={sending || !canSend}
                 onQueue={() => send()} onSteer={steer ? () => send("steer") : undefined}/>}
               {(!live || stopAction) && <TurnButton stop={stopAction} pending={sending} disabled={!sending && !canSend}
                 title={newGoal ? tr("启动目标") : undefined} onSend={() => send()}/>}

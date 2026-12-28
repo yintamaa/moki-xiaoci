@@ -112,6 +112,7 @@ type Info struct {
 	LocalWorkspaces bool `json:"local_workspaces,omitempty"`
 	ProjectFolders  bool `json:"project_folders,omitempty"`
 	ProjectDisabled bool `json:"project_disabled,omitempty"`
+	TurnInput       bool `json:"turn_input,omitempty"`
 
 	Name          string          `json:"name"`
 	Runtimes      []RuntimeInfo   `json:"runtimes"`
@@ -227,6 +228,7 @@ type session struct {
 	interrupt context.CancelCauseFunc
 	finished  chan struct{}
 	input     agent.LiveInput
+	paired    *pairedInput
 	token     string
 	agyID     string
 	workdir   string
@@ -376,6 +378,7 @@ func (n *Node) Info(ctx context.Context) Info {
 		info.ProjectFolders = n.projectAccess()
 	}
 	info.ProjectDisabled = n.cfg.ProjectFolders.Disabled
+	info.TurnInput = n.cfg.pairBase != ""
 	var projects sessionproject.Resolver
 	for _, ws := range n.workspaces() {
 		info.Workspaces = append(info.Workspaces, WorkspaceInfo{
@@ -610,9 +613,14 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 	runCtx, interrupt := context.WithCancelCause(context.Background())
 	cancel := func() { interrupt(context.Canceled) }
 	finished := make(chan struct{})
+	interactive := req.Interactive && req.SupportsTurnInput()
+	current := &session{interrupt: interrupt, finished: finished, agyID: agyID, workdir: workdir, cancel: cancel, readOnly: req.ReadOnly}
+	if interactive && n.cfg.pairBase != "" {
+		current.paired = &pairedInput{ctx: runCtx, workspace: ws, runtime: req.Runtime}
+	}
 	n.mu.Lock()
 	hookSocket := n.sock
-	n.sessions[req.TaskID] = &session{interrupt: interrupt, finished: finished, agyID: agyID, workdir: workdir, cancel: cancel, readOnly: req.ReadOnly}
+	n.sessions[req.TaskID] = current
 	n.mu.Unlock()
 
 	model := req.Model
@@ -634,7 +642,6 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 		Env: []string{EnvHookSock + "=" + hookSocket, EnvTaskID + "=" + req.TaskID,
 			EnvHookTimeout + "=" + n.cfg.Approval.Timeout.String()},
 	}
-	interactive := req.Interactive && req.ForkFrom == "" && req.DeliveryDir == "" && (req.Runtime == "claude-code" || req.Runtime == "codex")
 	if req.Runtime == "claude-code" && (req.ReadOnly || n.cfg.Approval.HasRules()) {
 		spec.HookCommand, spec.HookArgs = claudeHook(n.hookExe, "hook")
 	}
@@ -646,9 +653,6 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 	}
 	if (req.Main || interactive) && !req.ReadOnly && !nativeCLI {
 		spec.Chat, spec.Preview = req.Chat, req.Preview
-		n.mu.Lock()
-		current := n.sessions[req.TaskID]
-		n.mu.Unlock()
 		if lazy {
 			spec.Workdir = ws.Path
 			spec.NativeWorkdir = func(ctx context.Context) (string, error) {
@@ -878,9 +882,16 @@ func (n *Node) askPermission(ctx context.Context, taskID, tool, input, reason st
 	ch := make(chan hookResponse, 1)
 	n.mu.Lock()
 	n.pending[id] = ch
+	s := n.sessions[taskID]
+	if s != nil && s.paired != nil {
+		s.paired.approvals++
+	}
 	n.mu.Unlock()
 	defer func() {
 		n.mu.Lock()
+		if s != nil && s.paired != nil {
+			s.paired.approvals--
+		}
 		delete(n.pending, id)
 		n.mu.Unlock()
 	}()

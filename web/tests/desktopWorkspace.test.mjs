@@ -247,6 +247,136 @@ test("assistant delivery checks survive a change of topic without ever sending t
   }
 });
 
+test("steering checks only the original operation and cannot become a queue or a later turn", async t => {
+  const load = await app(t);
+  const { api } = await load("api.ts");
+  const { draftRequest, checkSteerReceipt } = await load("lib/useTaskDraft.ts");
+  const { drafts } = await load("lib/useSessionDraft.ts");
+  const { steerIntent, steeringUnconfirmed } = await load("packages/composer/steer.ts");
+  const calls = [];
+  let response;
+  t.mock.method(globalThis, "fetch", async (url, {headers, body}) => {
+    calls.push({url, key: headers["Idempotency-Key"], body: JSON.parse(body)});
+    return response;
+  });
+  for (const key of ["task:one", "today-ask", "assistant-one"]) {
+    const ordinary = key.startsWith("task:");
+    const operation = {mode:"steer", ticket:"temporary-ticket"};
+    drafts.replace(key,drafts.read(key),{text:"original",fields:{}});
+    response = Response.json({unconfirmed:true},{status:504});
+    await assert.rejects(draftRequest(key,drafts.read(key),id => ordinary
+      ? api.taskAction("one",{ ...operation,text:"original" },id)
+      : api.ask("original",undefined,"codex",undefined,{ ...operation,main_id:"one" },id),steerIntent("one","first")));
+    const value = drafts.read(key);
+    assert.ok(steeringUnconfirmed(value));
+    assert.ok(!JSON.stringify(value).includes(operation.ticket));
+    const marker = calls.at(-1).key;
+    assert.equal(value.retryKey,marker);
+    const start = calls.length;
+    for (const intent of [steerIntent("one","next"),'["queue","next"]','["input"]',undefined])
+      await assert.rejects(draftRequest(key,value,() => assert.fail("resent"),intent), /核对上次插话/);
+    assert.equal(calls.length,start);
+    for (const status of [400,404,409,504,503,200]) {
+      response = Response.json(status === 200 ? { id:"different" } : {unconfirmed: status === 504}, {status});
+      await assert.rejects(checkSteerReceipt(key,value), /核对原会话/);
+      assert.equal(drafts.read(key),value);
+    }
+    response = Response.json({unconfirmed:true},{status:409});
+    await assert.rejects(checkSteerReceipt(key,value), /未确认/);
+    response = ordinary ? new Response(null,{status:204}) : Response.json({id:"one"});
+    await checkSteerReceipt(key,value);
+    assert.equal(drafts.read(key).text,"");
+    assert.equal(calls.length,start+8);
+    for (const call of calls.slice(start)) {
+      assert.equal(call.url,ordinary ? "/api/tasks/one/action" : "/api/assistant/messages");
+      assert.equal(call.key,marker);
+      assert.deepEqual(call.body,{mode:ordinary?"steer-receipt":"receipt"});
+    }
+  }
+});
+
+test("steering preserves an acknowledged input when history failed, and a late check cannot erase another edit", async t => {
+  const load = await app(t);
+  const { api } = await load("api.ts");
+  const { draftRequest, checkSteerReceipt } = await load("lib/useTaskDraft.ts");
+  const { drafts } = await load("lib/useSessionDraft.ts");
+  const key = "task:live", text = "first";
+  const initial = {text,fields:{}};
+  drafts.replace(key,drafts.read(key),initial);
+  let complete;
+  const send = id => api.taskAction("live",{mode:"steer",text,ticket:"first-turn"},id);
+  const intent = JSON.stringify(["steer","original-turn",null]);
+  const transport = t.mock.method(globalThis,"fetch",async () => Response.json({error:"本轮已变化或无法插话，请核对后再发送"},{status:409}));
+  await assert.rejects(draftRequest(key,drafts.read(key),send,intent),/本轮已变化/);
+  assert.equal(drafts.read(key).retryKey,undefined);
+  assert.equal(drafts.read(key).text,text);
+  transport.mock.mockImplementation(async () => Response.json({error:"已追加，但记录保存失败，请勿重发"},{status:409}));
+  await assert.rejects(draftRequest(key,drafts.read(key),send,intent),/请勿重发/);
+  const old = drafts.read(key);
+  assert.ok(old.retryKey);
+  await assert.rejects(checkSteerReceipt(key,old), /请勿重发/);
+  transport.mock.mockImplementation(async () => Response.json({error:"已追加，但记录保存失败，请勿重发", unconfirmed:true},{status:504}));
+  await assert.rejects(checkSteerReceipt(key,old), /请勿重发/);
+  assert.equal(drafts.read(key), old);
+  transport.mock.mockImplementation(() => new Promise(resolve => { complete = resolve; }));
+  const check = checkSteerReceipt(key,old);
+  drafts.replace(key,old,{text:"another edit",fields:{}});
+  complete(new Response(null,{status:204}));
+  await check;
+  assert.equal(drafts.read(key).text,"another edit");
+  await assert.rejects(checkSteerReceipt(key,old),/草稿已变化/);
+  assert.equal(transport.mock.callCount(),5);
+});
+
+test("rejected assistant steering refreshes the turn once without resending or erasing the draft", async t => {
+  const load = await app(t);
+  const { api } = await load("api.ts");
+  const { draftRequest } = await load("lib/useTaskDraft.ts");
+  const { drafts } = await load("lib/useSessionDraft.ts");
+  const { steerIntent } = await load("packages/composer/steer.ts");
+  const calls = [];
+  let body;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    calls.push([url, init?.method ?? "GET"]);
+    return url === "/api/assistant" ? Response.json({busy:true}) : Response.json(body,{status:409});
+  });
+  for (const key of ["today-ask", "assistant-main"]) {
+    const operation = {mode:"steer",main_id:"main",ticket:"expired"};
+    drafts.replace(key,drafts.read(key),{text:"original",fields:{}});
+    const send = () => draftRequest(key,drafts.read(key),id => api.ask("original",undefined,"codex",undefined,operation,id),
+      steerIntent("main","turn"), () => void api.assistant());
+    calls.length = 0;
+    body = {error:"本轮已变化或无法插话，请核对后再发送"};
+    await assert.rejects(send(),/本轮已变化/);
+    assert.deepEqual(calls,[["/api/assistant/messages","POST"],["/api/assistant","GET"]]);
+    assert.equal(drafts.read(key).text,"original");
+    assert.equal(drafts.read(key).retryKey,undefined);
+    calls.length = 0;
+    body = {error:"确认中", unconfirmed:true};
+    await assert.rejects(send(),/确认中/);
+    assert.deepEqual(calls,[["/api/assistant/messages","POST"]]);
+    assert.ok(drafts.read(key).retryKey);
+  }
+});
+
+test("releasing an archived steer makes the original draft available for copying without replacing the current draft", async t => {
+  const load = await app(t);
+  const { drafts } = await load("lib/useSessionDraft.ts");
+  const { previousTopicDrafts } = await load("lib/useTaskDraft.ts");
+  const prior = "assistant-previous";
+  const other = main => previousTopicDrafts(main,drafts.keys());
+  for (const key of ["assistant-new","assistant-current","task:one","today-ask"])
+    drafts.replace(key,drafts.read(key),{text:"other",fields:{}});
+  const current = drafts.read("assistant-current");
+  drafts.replace(prior,drafts.read(prior),{text:"original",fields:{},retryKey:"check-first"});
+  assert.deepEqual(other("current"),[]);
+  drafts.replace(prior,drafts.read(prior),{text:"original",fields:{}});
+  assert.deepEqual(other("current"),[prior]);
+  assert.equal(drafts.read(prior).text,"original");
+  assert.equal(drafts.read("assistant-current"),current);
+  assert.deepEqual(other("previous"),["assistant-current"]);
+});
+
 test("home offers joining on a second computer, adding devices on a host, and switching back on a misplaced phone", async t => {
   const load = await app(t);
   const { homeConnection } = await load("packages/workspaces/index.tsx");

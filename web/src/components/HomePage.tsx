@@ -7,6 +7,7 @@ import { isAndroidApp, isIOSApp } from "../lib/push";
 import { StartHere } from "../packages/onboarding";
 import { ActivityDrawer, Overview, DeskActions, PairingURL } from "../packages/desk";
 import { useSessionDraft } from "../lib/useSessionDraft";
+import { useStatusRead } from "../lib/sessionSync";
 import { useNewDrafts } from "../lib/useTaskDraft";
 import { phoneMenu } from "../packages/phone";
 import { composerKeyDown, composerHints } from "../packages/composer";
@@ -76,7 +77,20 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
   const dialog = useRef<HTMLDialogElement>(null);
   const [asking, setAsking] = useState(false);
   const [assistant, setAssistant] = useState<AssistantState>();
-  const models = useAssistantModels(assistant, pending, "today", {key:"today-ask", value:message}, !!assistant?.can_start_topic, () => void load());
+  const loadAssistant = useStatusRead(async signal => {
+    try {
+      const state = await api.assistant(signal);
+      if (signal.aborted) return;
+      setAssistant(state);
+      setNotes(state.notes.filter(n => n.state === "needs_user"));
+    } catch (error) {
+      if (!signal.aborted || signal.reason?.name === "TimeoutError")
+        setAssistant(prev => prev && { ...prev, ticket: undefined });
+      throw error;
+    }
+  });
+  const models = useAssistantModels(assistant, pending, "today", {key:"today-ask", value:message}, !!assistant?.can_start_topic,
+    () => void loadAssistant().catch(() => setNote(tr("暂时无法读取会话。请检查工作台连接后重试。"))));
   const [needs, setNeeds] = useState<Conversation[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [approvalState, setApprovalState] = useState<"loading" | "ready" | "off" | "failed">("loading");
@@ -120,12 +134,12 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
     return Promise.allSettled([
       api.conversations("needs").then(setNeeds),
       api.sources().then(setSources),
-      api.assistant().then((s) => { setAssistant(s); setNotes(s.notes.filter((n) => n.state === "needs_user")); }),
+      loadAssistant(),
     ]).then((rs) => {
       setFailedFeeds({ needs: rs[0].status === "rejected", work: rs[2].status === "rejected" && !agentsDisabled(rs[2].reason), sources: rs[1].status === "rejected" });
       setLoaded(true);
     });
-  }, [loadApprovals]);
+  }, [loadApprovals, loadAssistant]);
 
   const refresh = useRef(load);
   refresh.current = load;
@@ -309,7 +323,7 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
   const onboarding = loaded && approvalState !== "loading" && !failedFeeds.sources && !loadFailed && !tasks.length &&
     !askCount && !checks && !sources.some(s => s.state !== "disabled") && (emptyNodes || agentOff);
   const live = assistant?.busy && !assistant.can_start_topic && !models.switching;
-  const steer = live && !!assistant?.ticket;
+  const steer = live && !!models.ticket;
   const { stopAction, stopping } = useAssistantStop(live && peek !== assistant?.main?.id ? assistant?.main : null, pending || asking, load, setNote);
   const askForm = useRef<HTMLFormElement>(null);
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
@@ -324,19 +338,23 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
       }
     });
   };
-  const submitCurrent = () => live && !steer ? setNote(noSteer) : submitAsk(steer ? "steer" : undefined);
+  const submitCurrent = () => {
+    if (models.reviewSteer) return;
+    if (live && !steer) setNote(noSteer);
+    else submitAsk(steer ? "steer" : undefined);
+  };
   const composer = agentOff || onboarding ? null : (
     <form className="home-ask" ref={askForm} onSubmit={e => { e.preventDefault(); submitCurrent(); }}>
       <Sparkles size={19} className="ask-spark" aria-hidden />
-      <textarea rows={1} title={steer ? liveKeys : live ? queueKeys : idleKeys}
+      <textarea rows={1} title={models.reviewSteer ? tr("请先核对上次插话。") : steer ? liveKeys : live ? queueKeys : idleKeys}
         onKeyDown={event => composerKeyDown(event, {
           submit: submitCurrent,
           queue: live ? () => submitAsk() : undefined,
           stop: stopAction?.onStop,
-        })} value={ask} readOnly={pending}
-        onChange={e => { if (!pending) { submission.dismiss(); setAsk(e.target.value); } }} placeholder={steer ? tr("补充本轮要求…") : live ? tr("当前无法插话，可以排队") : assistant?.can_start_topic ? tr("和小刺开始新话题…") : assistant?.main ? tr("继续小刺当前对话…") : tr("今天想让小刺做点什么？")} aria-label={tr("让小刺去办")} />
+        })} value={ask} readOnly={pending || models.reviewSteer}
+        onChange={e => { if (!pending && !models.reviewSteer) { submission.dismiss(); setAsk(e.target.value); } }} placeholder={steer ? tr("补充本轮要求…") : live ? tr("当前无法插话，可以排队") : assistant?.can_start_topic ? tr("和小刺开始新话题…") : assistant?.main ? tr("继续小刺当前对话…") : tr("今天想让小刺做点什么？")} aria-label={tr("让小刺去办")} />
       <div className="composer-send">
-        {live && !!ask.trim() && <TurnOptions disabled={pending || !canAsk}
+        {live && !models.reviewSteer && !!ask.trim() && <TurnOptions disabled={pending || !canAsk}
           onQueue={() => submitAsk()} onSteer={steer ? submitCurrent : undefined}/>}
         {(!live || stopAction) && <TurnButton stop={stopAction} pending={pending} disabled={!pending && !canAsk} label={tr("交给小刺")}/>}
       </div>

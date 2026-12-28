@@ -278,17 +278,30 @@ final class HubBookTests: XCTestCase {
         let uncertain = try await post("tasks/" + id + "/input", ["text":"again182"], status:502, requestID:requestID)
         XCTAssertEqual(uncertain["unconfirmed"] as? Bool, true)
         try await waitForReply("desktop-replied")
-        func queued(_ expected: String) async throws -> String {
+        func liveControls() async throws -> Object {
             let detail = try await client.send("/api/tasks/live")
             XCTAssertEqual(detail.status, 200)
             let row = try XCTUnwrap(JSONSerialization.jsonObject(with: detail.data) as? Object)
-            let controls = try XCTUnwrap(row["controls"] as? Object)
+            return try XCTUnwrap(row["controls"] as? Object)
+        }
+        func queued(_ expected: String) async throws -> String {
+            let controls = try await liveControls()
             XCTAssertEqual(controls["withdraw_receipt"] as? Bool, true)
             let item = try XCTUnwrap(controls["pending"] as? Object)
             XCTAssertEqual(item["text"] as? String, expected)
             return try XCTUnwrap(item["id"] as? String)
         }
         let original = try await queued("queued121")
+        let controls = try await liveControls()
+        let ticket = try XCTUnwrap(controls["ticket"] as? String)
+        XCTAssertFalse(ticket.isEmpty)
+        let steerID = UUID().uuidString
+        let lostSteer = try await post("tasks/live/action", ["mode":"steer", "text":"steer186", "ticket":ticket],
+                                       status:502, requestID:steerID)
+        XCTAssertEqual(lostSteer["unconfirmed"] as? Bool, true)
+        _ = try await post("tasks/live/action", ["mode":"steer-receipt"], status:204, requestID:steerID)
+        let stillQueued = try await queued("queued121")
+        XCTAssertEqual(stillQueued, original)
         let withdrawID = UUID().uuidString
         let lost = try await post("tasks/live/action", ["mode":"withdraw", "ticket":original, "recover":true],
                                   status:502, requestID:withdrawID)

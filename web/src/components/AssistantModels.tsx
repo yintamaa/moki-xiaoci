@@ -1,7 +1,11 @@
 import { tr } from "@life-agent/language/locale";
 import { createSubmissionGroup } from "../packages/composer/submission";
 import type { Draft } from "../packages/composer/drafts";
-import { checkAssistantReceipt, draftRequest, manualRequest } from "../lib/useTaskDraft";
+import { steerIntent, steerMarker, steeringUnconfirmed, steerTicket } from "../packages/composer/steer";
+import { useComputerName } from "../packages/workspace-picker/computer";
+import { useComputerProgress } from "../packages/workspace-picker/progress";
+import { SteerReceipt } from "./SteerReceipt";
+import { checkAssistantReceipt, draftRequest, manualRequest, previousTopicDrafts } from "../lib/useTaskDraft";
 import { drafts } from "../lib/useSessionDraft";
 import { reference, type ItemRef } from "../packages/priority";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -37,17 +41,45 @@ function modelDraft() {
 }
 const selections = { today: modelDraft(), chat: modelDraft() };
 
+function PreviousTopicDrafts({ main }: { main:string }) {
+  const keys = previousTopicDrafts(main, useSyncExternalStore(drafts.subscribe, drafts.keys));
+  const [result, setResult] = useState<{ value:Draft; manual:boolean }>();
+  if (!keys.length) return null;
+  return <details className="previous-topic-drafts">
+    <summary>{tr("其他话题的草稿")}</summary>
+    {keys.map(key => {
+      const value = drafts.read(key);
+      return <div className="steer-receipt" key={key}>
+        <q>{value.text}</q>
+        <button type="button" onClick={async event => {
+          const body = event.currentTarget.previousElementSibling;
+          try { await navigator.clipboard.writeText(value.text); setResult({value,manual:false}); }
+          catch {
+            if (body) window.getSelection()?.selectAllChildren(body);
+            setResult({value,manual:true});
+          }
+        }}>{tr("复制草稿")}</button>
+        <span role="status">{result?.value === value && (result.manual ? tr("请手动复制已选中的草稿") : tr("已复制"))}</span>
+      </div>;
+    })}
+  </details>;
+}
+
 // A new topic can become the current topic before the receipt arrives. Keep
 // a way to check the original draft even when the composer has changed.
-function useAssistantReceipt(source: keyof typeof selections, composer: {key:string; value:Draft}, busy: boolean) {
+function useAssistantReceipt(source: keyof typeof selections, composer: {key:string; value:Draft}, busy: boolean, main?: string, reload?: () => void) {
   const entry = assistantSubmissions[source];
   const [review, allowReview] = useState("");
   const previous = useSyncExternalStore(drafts.subscribe, () => source === "chat"
     ? drafts.keys().find(key => key.startsWith("assistant-") && drafts.read(key).retryKey) : undefined);
-  const key = composer.value.retryKey ? composer.key : previous;
-  if (!key || busy) return null;
+  const key = composer.value.retryKey ? composer.key : previous ?? composer.key;
   const value = drafts.read(key);
-  if (!value.retryKey) return null;
+  if (!value.retryKey || steeringUnconfirmed(value)) {
+    const original = steerMarker(value.retryIntent)?.task;
+    return <SteerReceipt draftKey={key} value={value} entry={entry} onChecked={reload}
+      previous={key !== composer.key || !!original && main !== original}/>;
+  }
+  if (busy) return null;
   const check = () => {
     allowReview("");
     void entry.run(() => checkAssistantReceipt(key, value, allowReview), () => {});
@@ -67,7 +99,13 @@ function useAssistantReceipt(source: keyof typeof selections, composer: {key:str
 export function useAssistantModels(state: AssistantState | null | undefined, busy: boolean, source: keyof typeof selections,
   composer: {key:string; value:Draft}, fresh = false, reload?: () => void) {
   const active = state?.main?.runtime || state?.runtime;
-  const receipt = useAssistantReceipt(source, composer, busy);
+  const mainTask = state?.main;
+  const receipt = useAssistantReceipt(source, composer, busy, mainTask?.id, reload);
+  const reviewSteer = steeringUnconfirmed(composer.value);
+  const name = useComputerName();
+  const progress = useComputerProgress();
+  const ticket = !fresh && state?.busy && mainTask
+    ? steerTicket(mainTask, state.ticket, !!progress(mainTask.node)) : undefined;
   const store = selections[source];
   const stored = useSyncExternalStore(store.subscribe, store.snapshot);
   const session = JSON.stringify([state?.main?.id, active, state?.tool_target?.node, state?.tool_target?.workspace]);
@@ -115,6 +153,11 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
   const incomplete = !state || (native && !catalog) || !!catalog?.verification_required || (runtime === "agy" && !catalog && !failed) || available === false || (manual && !choice.model.trim()) || (switching && locked);
   const picker = <div className="assistant-models">
     {receipt}
+    {source === "chat" && mainTask && <PreviousTopicDrafts main={mainTask.id}/>}
+    {!fresh && state?.busy && mainTask && !reviewSteer && !!composer.value.text.trim() &&
+      <small className="runtime-hint">{tr("本轮由 {0} 执行", [name(mainTask.node), mainTask.workspace, RUNTIME_LABEL[mainTask.runtime] ?? mainTask.runtime].filter(Boolean).join(" · "))}
+        {!ticket && !mainTask.pending_approvals && reload && <button type="button" disabled={busy} onClick={reload}>{tr("刷新本轮")}</button>}
+      </small>}
     {runtime && <RuntimeTools key={session} label={tr("小刺运行时")} value={runtime}
       title={locked ? tr("本轮结束后可以切换运行时") : tr("选择小刺运行时")} disabled={busy || locked}
       target={state?.tool_target ?? { node: "", workspace: state?.main?.workspace || "default" }}
@@ -140,17 +183,19 @@ export function useAssistantModels(state: AssistantState | null | undefined, bus
     {switching && !catalog?.verification_required && <small className="runtime-hint">{locked ? tr("小刺正在处理消息，本轮结束后可切换。") : fresh ? tr("新话题将使用") + " " + RUNTIME_LABEL[runtime!] :
       tr("发送时切换到") + " " + RUNTIME_LABEL[runtime!] + tr("，带上最近对话和未完成任务。切回可继续原会话。")}</small>}
   </div>;
-  return { picker, incomplete, available, switching, send: (text: string, action?: string | ItemRef, question?: string, goal_mode?: string, goal_limit?: number) => {
+  return { picker, incomplete, available, switching, ticket, reviewSteer, send: (text: string, action?: string | ItemRef, question?: string, goal_mode?: string, goal_limit?: number) => {
     const priority = typeof action === "object" ? reference(action) : undefined;
     const mode = typeof action === "object" ? "priority" : fresh && !action && !question ? "new_topic" : action;
     const main = state?.main?.id;
-    const request = (key: string) => api.ask(text, choice, runtime, switching ? main : undefined,
-      { main_id:main, mode, priority, ticket: mode === "steer" ? state?.ticket : undefined, question, goal_mode, goal_limit }, key);
+    const steer = mode === "steer";
+    if (steer && (!main || !ticket || switching)) return Promise.reject(Error(tr("本轮已变化或无法插话，请核对后再发送")));
+    const request = (key: string) => api.ask(text, steer ? undefined : choice, runtime, switching ? main : undefined,
+      { main_id:main, mode, priority, ticket: steer ? ticket : undefined, question, goal_mode, goal_limit }, key);
     if (!priority && composer.value.retryKey) return Promise.reject(Error(tr("请先核对上次发送的结果。")));
     const send = priority ? manualRequest("assistant:priority", JSON.stringify([main,runtime,switching,choice,priority,text]), request)
-      : draftRequest(composer.key, composer.value, request);
+      : draftRequest(composer.key, composer.value, request, steer && main ? steerIntent(main, mainTask?.turn_at) : undefined, reload);
     return send.then(task => {
-      store.set();
+      if (!steer) store.set();
       return task;
     });
   } };

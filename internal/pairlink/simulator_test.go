@@ -181,10 +181,21 @@ func TestPhoneSimulator(t *testing.T) {
 	must(t, db.SetCursor(ctx, "assistant", "main", mainID))
 	app.Work = work.New(db)
 	app.Work.OnNodes = func() { app.Notify("nodes") }
-	// A read-only fixture: no runtimes, no discovery and no node service.
+	// No native commands or node service. Only the live example below
+	// accepts one controlled input through the regular phone API.
 	n, err := node.New(node.Config{Name: "simulator", DataDir: dir, Outside: node.OutsideConfig{Disabled: true},
 		Workspaces: []node.Workspace{{Name: "sample", Path: preview}}}, app.Work, "")
 	must(t, err)
+	var withdrawal mobileWithdrawal
+	linkedPhone := platform == "ios" && offline != "" && os.Getenv("MOKI_TEST_LINKED_PHONE") == "1"
+	if offline == "" || linkedPhone {
+		withdrawal.live.Hub = app.Work
+		n.SetHub(&withdrawal.live)
+		n.RegisterRuntime(&withdrawal.live)
+		defer withdrawal.live.stop(t, n)
+		must(t, n.RunTurn(ctx, node.TurnReq{TaskID: "live", Runtime: "codex", Workspace: "sample", Interactive: true}))
+		until(t, func() bool { return n.InputTicket("live") != "" })
+	}
 	link := work.LocalLink{N: n}
 	app.Work.Attach(link)
 	const terminal = "11111111-1111-1111-1111-111111111111"
@@ -279,8 +290,6 @@ func TestPhoneSimulator(t *testing.T) {
 	var progressed, imageFailed, interruptedStream, laptopOffline, childReadFailed atomic.Bool
 	// The running task and its draft stay on screen while the reported
 	// executor disconnects, compares its inventory and resumes reporting.
-	var withdrawal mobileWithdrawal
-	linkedPhone := platform == "ios" && offline != "" && os.Getenv("MOKI_TEST_LINKED_PHONE") == "1"
 	if linkedPhone {
 		// The Swift bridge test has no UI to drive the reconnect sequence.
 		must(t, queueOnDesktop(t, app, "queued121"))
@@ -564,7 +573,9 @@ func TestPhoneSimulator(t *testing.T) {
 		case "/api/tasks/live/events":
 			// The final quota request closes the window for reading the new
 			// event. Reopening the thread must already have it in memory.
-			if !withdrawal.reopened.Load() && quotaReads.Load() >= 2 && r.URL.Query().Get("after") != "3" {
+			// The accepted live input is event 4. Do not reopen earlier pages.
+			after := r.URL.Query().Get("after")
+			if !withdrawal.reopened.Load() && quotaReads.Load() >= 2 && after != "3" && !(after == "4" && withdrawal.live.inputs.Load() == 1) {
 				http.Error(w, "progress no longer available", http.StatusServiceUnavailable)
 				return
 			}

@@ -282,6 +282,10 @@ func (s *Server) taskAction(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "消息格式错误或内容过长")
 		return
 	}
+	if action.Mode == "steer-receipt" {
+		s.steerReceipt(w, r, action)
+		return
+	}
 	if action.Mode == "withdraw-receipt" || action.Mode == "withdraw-saved" {
 		s.withdrawalReceipt(w, r, action)
 		return
@@ -298,6 +302,9 @@ func (s *Server) taskAction(w http.ResponseWriter, r *http.Request) {
 		action.ReceiptKey = key
 	}
 	if err := s.Work.TaskAction(r.Context(), r.PathValue("id"), action); err != nil {
+		if s.unconfirmedSteer(w, r, key, err) {
+			return
+		}
 		s.finishTaskOp(r, key, http.StatusConflict, err.Error())
 		writeErr(w, http.StatusConflict, err.Error())
 		return

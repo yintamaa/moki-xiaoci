@@ -9,34 +9,42 @@ export type Draft = Readonly<{
 const empty: Draft = { text: "", fields: {} };
 type StoragePort = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 type Options = { storage?: () => StoragePort; namespace?: string; maxAge?: number; ready?: Promise<void> };
+type Saved = Draft & { updated: number };
+type Snapshot = [string, Saved][];
+type Failure = "clear" | "preserve";
 
 export function createDrafts({ storage, namespace = "drafts", maxAge = 86400000, ready }: Options = {}) {
-  const entries = new Map<string, Draft & { updated: number }>();
+  const entries = new Map<string, Saved>();
   const listeners = new Set<() => void>();
   const pending = new Set<string>();
   const read = (key: string): Draft => entries.get(key) ?? empty;
   let limited = false;
   // Track the last committed snapshot independently of in-memory edits. A
   // failed recovery can leave a receipt on disk even after the editor merged it.
-  let savedRecovery = false;
-  const recovery = ([, value]: [string, Draft]) => !!value.fields.recovery;
-  function persist(keepPrevious = false) {
+  let savedRecovery: Snapshot = [];
+  const recoverable = (snapshot: Snapshot) =>
+    snapshot.some(([, value]) => value.retryKey || value.fields.recovery) ? snapshot : [];
+  function persist(keepPrevious = false, cleared: string[] = []) {
     if (!storage) return;
-    try {
+    const write = (current: Snapshot) => {
       const db = storage();
-      const cutoff = Date.now() - maxAge;
-      const current = [...entries].filter(([, value]) => value.updated > cutoff);
       if (current.length) db.setItem(namespace, JSON.stringify(current));
       else db.removeItem(namespace);
-      savedRecovery = current.some(recovery);
+      savedRecovery = recoverable(current);
+    };
+    try {
+      const cutoff = Date.now() - maxAge;
+      write([...entries].filter(([, value]) => value.updated > cutoff));
       limited = false;
     } catch {
-      // A send must not revive an acknowledged message. When recovering
-      // unsent text the previous snapshot is itself the recovery path.
-      if (!keepPrevious) {
-        try { storage().removeItem(namespace); savedRecovery = false; } catch { /* Storage is blocked. */ }
-      }
       limited = true;
+      if (keepPrevious) return;
+      // An oversized draft in a different editor must not erase the only
+      // receipt. Acknowledge any cleared messages in the smaller, previously
+      // committed snapshot. Never add an unsaved operation to the fallback.
+      const kept = savedRecovery.filter(([key]) => !cleared.includes(key));
+      if (kept.length && kept.length === savedRecovery.length) return;
+      try { write(recoverable(kept)); } catch { /* Storage is blocked. */ }
     }
   }
 
@@ -60,8 +68,8 @@ export function createDrafts({ storage, namespace = "drafts", maxAge = 86400000,
             retryKey: typeof value.retryKey === "string" ? value.retryKey : undefined,
             ...(typeof value.retryIntent === "string" && { retryIntent:value.retryIntent }) });
         }
-        savedRecovery = [...entries].some(recovery);
-        if (saved.length !== entries.size) persist(savedRecovery);
+        savedRecovery = recoverable([...entries]);
+        if (saved.length !== entries.size) persist(savedRecovery.length > 0);
       }
     } catch {
       try { storage().removeItem(namespace); } catch { /* Warn if writing also fails. */ }
@@ -83,16 +91,16 @@ export function createDrafts({ storage, namespace = "drafts", maxAge = 86400000,
   }
   // Consume a receipt and restore the editor in one storage transaction.
   // A restart must see either the old receipt or the new draft, never both.
-  function replaceMany(changes: readonly { key: string; before: Draft; next: Draft }[], onFailure: "clear" | "preserve" = "clear") {
+  function replaceMany(changes: readonly { key: string; before: Draft; next: Draft }[], onFailure: Failure = "clear") {
     if (!changes.length || (changes.length > 1 && new Set(changes.map(item => item.key)).size !== changes.length) ||
         changes.some(({ key, before }) => read(key) !== before)) return false;
     for (const { key, next } of changes) assign(key, next);
-    persist(onFailure === "preserve" || (savedRecovery && changes.every(item => item.next.text)));
+    persist(onFailure === "preserve", changes.filter(item => !item.next.text).map(item => item.key));
     listeners.forEach(notify => notify());
     return true;
   }
-  function replace(key: string, before: Draft, next: Draft) {
-    return replaceMany([{ key, before, next }]);
+  function replace(key: string, before: Draft, next: Draft, onFailure?: Failure) {
+    return replaceMany([{ key, before, next }], onFailure);
   }
   // Reserve an operation only on an explicit send. The host describes the
   // target and mode without tickets, secrets, attachments or another copy of
@@ -101,7 +109,7 @@ export function createDrafts({ storage, namespace = "drafts", maxAge = 86400000,
     if (!before.text.trim() || read(key) !== before || pending.has(key)) return;
     const id = before.retryKey && before.retryIntent === intent ? before.retryKey : newKey();
     pending.add(key);
-    replace(key, before, { ...before, retryKey:id, retryIntent:intent });
+    replace(key, before, { ...before, retryKey:id, retryIntent:intent }, "preserve");
     const submitted = read(key);
     let done = false;
     return {
@@ -111,8 +119,9 @@ export function createDrafts({ storage, namespace = "drafts", maxAge = 86400000,
         if (done) return;
         done = true;
         pending.delete(key);
-        if (result !== "unknown") replace(key, submitted, result === "accepted" ? empty :
-          result === "cancelled" ? before : { text:before.text, fields:before.fields });
+        if (result === "cancelled") replace(key, submitted, before, "preserve");
+        else if (result !== "unknown") replace(key, submitted, result === "accepted" ? empty :
+          { text:before.text, fields:before.fields });
       },
     };
   }

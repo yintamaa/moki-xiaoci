@@ -227,7 +227,23 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(control("切页期间的新进度").waitForExistence(timeout: 10), web.debugDescription)
         let liveDraft = web.textViews["继续会话"].firstMatch
         liveDraft.tap()
+        liveDraft.typeText("steer186")
+        let steer = web.buttons["插话"].firstMatch
+        XCTAssertTrue(steer.waitForExistence(timeout: 10), web.debugDescription)
+        steer.tap()
+        let checkSteer = web.buttons["核对插话"].firstMatch
+        XCTAssertTrue(checkSteer.waitForExistence(timeout: 10), web.debugDescription)
+        XCTAssertEqual(liveDraft.value as? String, "steer186")
+        checkSteer.tap()
+        XCTAssertTrue(checkSteer.waitForNonExistence(timeout: 10), web.debugDescription)
+        // The button also disappears during the request. Wait until the
+        // original draft is cleared before entering the next one.
+        let cleared = web.textViews.matching(NSPredicate(format: "label == %@ AND value != %@", "继续会话", "steer186")).firstMatch
+        XCTAssertTrue(cleared.waitForExistence(timeout: 10), web.debugDescription)
+        XCTAssertFalse(checkSteer.exists)
+        liveDraft.tap()
         liveDraft.typeText("draft131")
+        XCTAssertEqual(liveDraft.value as? String, "draft131")
         let stopTurn = web.buttons["停止本轮"].firstMatch
         XCTAssertTrue(stopTurn.waitForExistence(timeout: 10))
         stopTurn.tap()

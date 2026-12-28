@@ -17,6 +17,10 @@ import (
 
 var errTurnEnded = errors.New("本轮已结束，请作为新消息发送")
 
+// ErrLiveInputUnconfirmed means an input may already have reached the CLI.
+// It must not be retried as a fresh turn or an ordinary rejection.
+var ErrLiveInputUnconfirmed = errors.New("未确认追加是否成功，请查看本轮回复，避免重复发送")
+
 // Claude's stream-json input goes to its own live message queue. Stop
 // accepting input on the first result and drain already submitted lines.
 func runInputs(ctx context.Context, cmd *exec.Cmd, s Spec, consume func([]byte)) error {
@@ -73,7 +77,15 @@ func runInputs(ctx context.Context, cmd *exec.Cmd, s Spec, consume func([]byte))
 		if json.Unmarshal(line, &v) == nil {
 			if v.Type == "system" && v.Subtype == "init" && !initialized && !answered && s.PublishInput != nil {
 				initialized = true
-				s.PublishInput(send)
+				s.PublishInput(func(ctx context.Context, text string) error {
+					if err := send(ctx, text); err != nil {
+						if errors.Is(err, errTurnEnded) || errors.Is(err, ctx.Err()) {
+							return err
+						}
+						return ErrLiveInputUnconfirmed
+					}
+					return nil
+				})
 			}
 			if v.Type == "control_cancel_request" && pending[v.ID] != nil {
 				pending[v.ID]()
@@ -116,6 +128,19 @@ type nativeRequest struct {
 	Method         string
 	Params, Result json.RawMessage
 	Error          *struct{ Message string }
+}
+
+// The RPC ID identifies the request. The returned turnId confirms which
+// turn received the input, even if a later turn has since begun.
+func (r nativeRequest) steerError(turn string) error {
+	if r.Error != nil {
+		return errors.New(r.Error.Message)
+	}
+	var ack struct{ TurnID string }
+	if json.Unmarshal(r.Result, &ack) != nil || ack.TurnID == "" || ack.TurnID != turn {
+		return ErrLiveInputUnconfirmed
+	}
+	return nil
 }
 
 type followup struct {
@@ -232,7 +257,7 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 		case e := <-r.ack:
 			return e
 		default:
-			return errors.New("未确认追加是否成功，请查看本轮回复，避免重复发送")
+			return ErrLiveInputUnconfirmed
 		}
 	}
 	seq := 3
@@ -272,13 +297,7 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 			if m.Method == "" {
 				id := string(m.ID)
 				if ch := pending[id]; ch != nil {
-					var e error
-					if m.Error != nil {
-						e = errors.New(m.Error.Message)
-					} else if len(m.Result) == 0 {
-						e = errors.New("未收到追加回执")
-					}
-					ch <- e
+					ch <- m.steerError(turn)
 					delete(pending, id)
 					continue
 				}

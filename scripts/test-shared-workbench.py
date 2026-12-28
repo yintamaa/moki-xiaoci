@@ -65,6 +65,28 @@ else:
         print(json.dumps(dict(threadId=thread, runId=prompt, status="completed", reply=label + ":" + prompt)))
 '''
 
+# Record exactly what reached the running process, independently of the
+# message history in either workbench. One process must receive both lines.
+LIVE_CLI = r'''
+import json, sys
+from pathlib import Path
+
+if "--version" in sys.argv:
+    print("2.1.332 (Claude Code)")
+elif "auth" in sys.argv:
+    print('{"loggedIn":true}')
+else:
+    assert "--input-format" in sys.argv
+    def user():
+        return json.loads(sys.stdin.readline())["message"]["content"]
+    assert "probe-initial" in user()
+    print('{"type":"system","subtype":"init"}', flush=True)
+    follow = user()
+    with Path("steered").open("a") as output:
+        print(follow, file=output)
+    print(json.dumps(dict(type="result", subtype="success", is_error=False, result="received:" + follow)))
+'''
+
 
 def wait(label, check):
     end = time.monotonic() + 30
@@ -168,7 +190,7 @@ class Page:
 
 
 class Desktop(Page):
-    def __init__(self, root, binary, name, *, default_names=False):
+    def __init__(self, root, binary, name, *, default_names=False, claude_cli=APPROVAL_CLI):
         # Fixture identity is fixed even when the embedded worker registers
         # under a different name on a second computer's workbench.
         self.root, self.machine, self.process = root / name, name, None
@@ -184,7 +206,7 @@ class Desktop(Page):
         self.calls = self.root / "approval-calls"
         self.env.update(TEST_CALLS=str(self.calls), TEST_EXECUTOR=name)
         t3 = install_cli(self.root, "t3", T3)
-        claude = install_cli(self.root, "claude", APPROVAL_CLI)
+        claude = install_cli(self.root, "claude", claude_cli)
         if WINDOWS:
             self.env.update({k: os.environ[k] for k in ("SystemRoot", "COMSPEC", "PATHEXT")})
             self.env.update(TEMP=str(self.root), TMP=str(self.root), USERPROFILE=str(self.root),
@@ -455,14 +477,49 @@ def decide(first, late, node, task, path, allow):
 
 
 @contextmanager
-def installations(binary, *, default_names=False, third=False):
+def installations(binary, *, default_names=False, third=False, claude_cli=APPROVAL_CLI):
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as cleanup:
         names = ("primary", "second", "third") if third else ("primary", "second")
-        desktops = [Desktop(Path(tmp).resolve(), binary, name, default_names=default_names) for name in names]
+        desktops = [Desktop(Path(tmp).resolve(), binary, name, default_names=default_names, claude_cli=claude_cli)
+                    for name in names]
         for desktop in desktops:
             cleanup.callback(desktop.stop)
             desktop.start()
         yield tuple(desktops)
+
+
+def steer_during_upgrade(binary):
+    with installations(binary, claude_cli=LIVE_CLI) as (primary, second):
+        second.pair(primary, Workbench=True)
+        shared = second.shared()
+        task = submit(shared, second, "probe-initial", "claude-code")
+        path = "tasks/" + task
+        action = "/api/" + path + "/action"
+
+        def ticket():
+            return primary.api(path)["controls"].get("ticket")
+
+        current = wait("paired live input", ticket)
+        assert shared.api(path)["controls"]["ticket"] == current
+        primary.upgrade(binary)
+        wait("rejoin after Hub upgrade", lambda: primary.projects() == second.joined_projects)
+        assert second.shared().prefix == shared.prefix
+        assert wait("surviving turn", ticket) == current
+
+        # Lose the response, then check from both ends after the turn ends.
+        body = dict(mode="steer", ticket=current, text="probe-correction")
+        shared.open(action, body, key="correction").close()
+        wait("correction received", lambda: primary.api(path)["status"] == "idle")
+        assert not ticket()
+        for page in (primary, shared):
+            with page.open(action, dict(mode="steer-receipt"), key="correction") as receipt:
+                assert receipt.code == 204 and receipt.headers["Idempotent-Replayed"] == "true"
+            assert page.api(path)["result"] == "received:probe-correction"
+        with primary.open(action, body, key="later") as stale:
+            assert stale.code == 409
+        assert (second.repo / "steered").read_text().splitlines() == ["probe-correction"]
+        assert not (primary.repo / "steered").exists() and not second.tasks()
+        print("PASS: original paired turn across Hub upgrade, two receipt checks, stale input refused")
 
 
 def withdraw_during_restart(primary, shared, executor, task):
@@ -829,6 +886,7 @@ if __name__ == "__main__":
     parser.add_argument("--upgrade-from", type=Path, metavar="OLD_BINARY")
     args = parser.parse_args()
     check(args.binary)
+    steer_during_upgrade(args.binary)
     defaults(args.binary)
     three_desktops(args.binary)
     if args.upgrade_from:

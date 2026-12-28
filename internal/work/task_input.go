@@ -48,21 +48,29 @@ func (m *Manager) TaskControls(ctx context.Context, task store.Task) TaskControl
 		controls.Pending = value.(*PendingInput)
 		controls.WithdrawReceipt = true
 	}
+	controls.Queue = m.canQueueInput(ctx, task)
+	if controls.Queue && m.canSteerTask(ctx, task) {
+		controls.Ticket = m.InputTicket(task)
+	}
+	return controls
+}
+
+// Queue admission runs under inputMu. Keep it independent of the executor
+// connection: a sleeping computer must not block queues for other tasks.
+func (m *Manager) canQueueInput(ctx context.Context, task store.Task) bool {
 	if !ordinaryTask(task) || task.PendingApprovals != 0 || (task.Status != store.TaskRunning && task.Status != store.TaskQueued) {
-		return controls
+		return false
 	}
 	if owned, err := m.store.WorkflowOwnsTask(ctx, task.ID); err != nil || owned {
-		return controls
+		return false
 	}
-	if restricted, err := m.store.IsReadOnlyTask(ctx, task.ID); err != nil || restricted {
-		return controls
-	}
-	controls.Queue = true
-	if resident, err := m.store.ResidentForTask(ctx, task.ID); err != nil || resident != nil {
-		return controls
-	}
-	controls.Ticket = m.InputTicket(task)
-	return controls
+	restricted, err := m.store.IsReadOnlyTask(ctx, task.ID)
+	return err == nil && !restricted
+}
+
+func (m *Manager) canSteerTask(ctx context.Context, task store.Task) bool {
+	resident, err := m.store.ResidentForTask(ctx, task.ID)
+	return err == nil && resident == nil
 }
 
 // Pending inputs are kept out of the transcript until delivery. Refresh
@@ -111,7 +119,7 @@ func (m *Manager) TaskAction(ctx context.Context, id string, action TaskAction) 
 			return errors.New("已有一条待发消息，请先撤回或等待发送")
 		}
 		task, err := m.store.GetTask(ctx, id)
-		if err != nil || !m.TaskControls(ctx, task).Queue || !sameTurn(task.TurnAt, action.TurnAt) {
+		if err != nil || !m.canQueueInput(ctx, task) || !sameTurn(task.TurnAt, action.TurnAt) {
 			m.pendingInputs.Delete(id)
 			return errors.New("会话状态已变化，请刷新后再发送")
 		}
@@ -129,19 +137,19 @@ func (m *Manager) TaskAction(ctx context.Context, id string, action TaskAction) 
 	if err != nil {
 		return err
 	}
-	link, _ := m.link(task.Node)
-	local, ok := localNode(link)
-	if !ok || m.TaskControls(ctx, task).Ticket != action.Ticket {
+	var input turnInput
+	if m.canQueueInput(ctx, task) && m.canSteerTask(ctx, task) {
+		input = m.inputFor(task, action.Ticket)
+	}
+	if input == nil {
 		return errors.New("本轮已变化或无法插话，请核对后再发送")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if err := local.Steer(ctx, id, action.Ticket, text); err != nil {
+	if err := sendTurnInput(ctx, input, id, action.Ticket, text); err != nil {
 		return err
 	}
 	err = m.recordInput(context.WithoutCancel(ctx), task, map[string]any{"text": text, "mode": "steer", "runtime": task.Runtime, "model": task.Model, "effort": orName(task.Effort, task.WorkspaceEffort)})
 	if err != nil {
-		return errors.New("已追加，但记录保存失败，请勿重发")
+		return ErrSteerUnrecorded
 	}
 	return nil
 }

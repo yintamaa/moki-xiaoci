@@ -2,11 +2,19 @@ import { tr } from "@life-agent/language/locale";
 import { useSyncExternalStore } from "react";
 import { createSubmissionGroup } from "../packages/composer/submission";
 import type { Draft } from "../packages/composer/drafts";
+import { steerMarker, steeringUnconfirmed } from "../packages/composer/steer";
 import { api, ApiError, missingReceipt, newOpKey } from "../api";
-import { draftCommit, drafts, useDraft } from "./useSessionDraft";
+import { draftCommit, drafts, useDraft, withdrawalCommit } from "./useSessionDraft";
 import { RUNTIME_LABEL } from "./task";
 
 export const newDraftKey = (tool?: string | null) => "new:" + (tool || "");
+
+// An archived topic has no editor. Leave its draft in place and let the
+// user copy it, without applying it to whichever topic is active now.
+export function previousTopicDrafts(main: string, keys: readonly string[]) {
+  return keys.filter(key => key.startsWith("assistant-") && key !== "assistant-new" &&
+    key !== "assistant-" + main && !drafts.read(key).retryKey);
+}
 
 // A "new conversation with this tool" link has its own draft. It must also
 // be reachable from the ordinary home button and the session picker.
@@ -39,12 +47,23 @@ export function sendFailure(e: unknown) {
   return Error(tr("发送未确认，草稿已保留。请先核对会话再重试。"));
 }
 
+// Older workbenches returned these as plain 4xx errors. An executor may
+// already have received the input even if its transcript was not saved.
+function steerWarning(error: unknown) {
+  if (!(error instanceof ApiError)) return;
+  if (error.message === "已追加，但记录保存失败，请勿重发" ||
+      error.message === "未确认追加是否成功，请查看本轮回复，避免重复发送") return tr(error.message);
+}
+
 // Persist only an operation ID and the non-sensitive parts of the selected
 // action alongside its original draft. The server also verifies the payload.
-export async function draftRequest<T>(key: string, value: Draft, request: (id: string) => Promise<T>, intent?: string) {
+export async function draftRequest<T>(key: string, value: Draft, request: (id: string) => Promise<T>, intent?: string,
+  refreshRefusedTurn?: () => void) {
+  if (steeringUnconfirmed(value)) throw Error(tr("请先核对上次插话。"));
+  const steering = !!steerMarker(intent);
   const op = drafts.begin(key, value, newOpKey, intent);
   if (!op) throw Error(tr("草稿已变化，请核对后重试。"));
-  const saved = draftCommit();
+  const saved = steering ? drafts.limited() ? Promise.resolve(false) : withdrawalCommit() : draftCommit();
   if (saved) {
     const ok = await saved;
     if (!ok || !op.current()) {
@@ -57,7 +76,15 @@ export async function draftRequest<T>(key: string, value: Draft, request: (id: s
     op.finish("accepted");
     return result;
   } catch (error) {
-    op.finish(missingReceipt(error) ? "unknown" : "rejected");
+    const uncertain = missingReceipt(error) || (steering && error instanceof ApiError &&
+      (!error.status || error.status >= 500 || !!steerWarning(error)));
+    op.finish(uncertain ? "unknown" : "rejected");
+    // A refused turn may have ended without a change notification.
+    // Read its current status once, never issue another write.
+    if (steering && !uncertain && !drafts.read(key).retryKey && error instanceof ApiError &&
+        error.status >= 400 && error.status < 500) refreshRefusedTurn?.();
+    if (steering && error instanceof ApiError && error.message)
+      throw new ApiError(error.status, tr(error.message), error.body);
     throw error;
   }
 }
@@ -65,24 +92,47 @@ export async function draftRequest<T>(key: string, value: Draft, request: (id: s
 // The assistant can start or retire a topic between a send and its reply.
 // Never reconstruct the old message using the *current* topic, mode or tool.
 // A manual check carries only the random receipt ID, even on legacy servers.
-export async function checkAssistantReceipt(key: string, value: Draft, allowReview: (id: string) => void) {
+async function checkReceipt<T>(key: string, value: Draft, read: (id: string) => Promise<T>, allowReview?: (id: string) => void) {
   const id = value.retryKey;
   if (!id || drafts.read(key) !== value) throw Error(tr("草稿已变化，请核对后重试。"));
   try {
-    const task = await api.assistantReceipt(id);
-    if (!task?.id) throw Error();
+    const task = await read(id);
     drafts.clear(key, value);
     return task;
   } catch (error) {
+    if (steeringUnconfirmed(value)) {
+      const warning = steerWarning(error);
+      if (warning) throw Error(warning);
+      if (error instanceof ApiError && !error.unconfirmed && [400,404,409,422].includes(error.status))
+        throw Error(tr("没查到这次插话的回执，请先核对原会话。"));
+      throw Error(tr("插话结果未确认，请核对原会话，避免重复发送。"));
+    }
     if (error instanceof ApiError) {
       if (error.status === 409 && error.unconfirmed) throw Error(tr("上次发送还在处理中，请稍后再核对。"));
       if (!error.unconfirmed && [400,404,409,422].includes(error.status)) {
-        allowReview(id);
+        allowReview?.(id);
         throw Error(tr("没查到成功回执。请先查看原话题，确认消息没有发出。"));
       }
     }
     throw Error(tr("暂时无法核对发送结果。连接恢复后请再试，不会自动重发。"));
   }
+}
+
+export function checkAssistantReceipt(key: string, value: Draft, allowReview?: (id: string) => void) {
+  return checkReceipt(key, value, async id => {
+    const task = await api.assistantReceipt(id);
+    const expected = steerMarker(value.retryIntent)?.task;
+    if (!task?.id || expected && task.id !== expected) throw Error();
+    return task;
+  }, allowReview);
+}
+
+export async function checkSteerReceipt(key: string, value: Draft) {
+  if (!steeringUnconfirmed(value)) throw Error(tr("草稿已变化，请核对后重试。"));
+  if (!key.startsWith("task:")) return checkAssistantReceipt(key, value);
+  const task = key.slice(5), expected = steerMarker(value.retryIntent)?.task;
+  if (!task || expected && task !== expected) throw Error(tr("草稿已变化，请核对后重试。"));
+  await checkReceipt(key, value, id => api.steerReceipt(task, id));
 }
 
 // One-off delegation has no editable, persistent draft or receipt lookup.

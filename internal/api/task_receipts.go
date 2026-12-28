@@ -38,8 +38,13 @@ func (s *Server) beginTaskOp(w http.ResponseWriter, r *http.Request, kind string
 	}
 	digest := sha256.Sum256(raw)
 	fingerprint := hex.EncodeToString(digest[:])
-	if action, ok := value.(work.TaskAction); ok && action.Recover {
-		fingerprint = store.WithdrawalScope(r.PathValue("id")) + fingerprint
+	if action, ok := value.(work.TaskAction); ok {
+		switch {
+		case action.Recover:
+			fingerprint = store.WithdrawalScope(r.PathValue("id")) + fingerprint
+		case action.Mode == "steer":
+			fingerprint = store.SteerScope(r.PathValue("id")) + fingerprint
+		}
 	}
 	key = kind + "|" + key
 	prev, err := s.Store.BeginBoundOp(r.Context(), key, fingerprint)
@@ -56,6 +61,38 @@ func (s *Server) beginTaskOp(w http.ResponseWriter, r *http.Request, kind string
 	}
 	s.replayTaskOp(w, r, *prev)
 	return "", false
+}
+
+// A new turn may already be accepting input. Look up the old receipt without
+// claiming its key, reading the current ticket, or calling the executor.
+func (s *Server) steerReceipt(w http.ResponseWriter, r *http.Request, action work.TaskAction) {
+	w.Header().Set("Cache-Control", "no-store")
+	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if key == "" || action != (work.TaskAction{Mode: "steer-receipt"}) {
+		writeErr(w, http.StatusBadRequest, "请仅提供原插话操作编号。")
+		return
+	}
+	op, err := s.Store.GetSteerOp(r.Context(), r.PathValue("id"), taskActionOp+"|"+key)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeErr(w, http.StatusNotFound, "没查到这次插话的回执，请先核对原会话。")
+		return
+	}
+	if err != nil {
+		workbench.WriteUnconfirmed(w, http.StatusInternalServerError, work.ErrSteerUnconfirmed.Error())
+		return
+	}
+	s.replayTaskOp(w, r, op)
+}
+
+// Once input has been sent towards the native turn, a lost acknowledgement
+// cannot be treated as a refusal. Persist the same outcome on both surfaces.
+func (s *Server) unconfirmedSteer(w http.ResponseWriter, r *http.Request, key string, err error) bool {
+	if !errors.Is(err, work.ErrSteerUnconfirmed) && !errors.Is(err, work.ErrSteerUnrecorded) {
+		return false
+	}
+	s.finishTaskOp(r, key, http.StatusGatewayTimeout, err.Error())
+	workbench.WriteUnconfirmed(w, http.StatusGatewayTimeout, err.Error())
+	return true
 }
 
 // These two modes use the original task-action authorization and key.
@@ -123,6 +160,8 @@ func (s *Server) replayTaskOp(w http.ResponseWriter, r *http.Request, prev store
 	switch prev.Status {
 	case 0:
 		workbench.WriteUnconfirmed(w, http.StatusConflict, "正在确认原操作，请先查看会话。")
+	case http.StatusGatewayTimeout:
+		workbench.WriteUnconfirmed(w, prev.Status, prev.Body)
 	case http.StatusNoContent:
 		w.WriteHeader(prev.Status)
 	case http.StatusOK, http.StatusCreated:

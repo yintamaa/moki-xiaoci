@@ -243,12 +243,40 @@ func outsideCall(r Frame) bool {
 	return strings.HasPrefix(r.Method, "outside_")
 }
 
+// An older executor can become current on rollback while a newer one is
+// still running a turn. A reconnect must not hide that turn's input channel.
+func (f *Fleet) withTurnInput(info Info) Info {
+	if !info.TurnInput && !f.client.local {
+		f.jobsMu.Lock()
+		defer f.jobsMu.Unlock()
+		for _, job := range f.jobs {
+			if job.worker.turnInput && job.receipt == nil {
+				info.TurnInput = true
+				break
+			}
+		}
+	}
+	return info
+}
+
 func (f *Fleet) route(r Frame) (*generation, error) {
 	if outsideCall(r) {
 		return f.watching.Load(), nil
 	}
 	var id, approval string
 	switch r.Method {
+	case "turn_ticket", "turn_steer":
+		var q TurnInputRequest
+		if f.client.local || json.Unmarshal(r.Params, &q) != nil {
+			return nil, ErrTurnInputRejected
+		}
+		f.jobsMu.Lock()
+		defer f.jobsMu.Unlock()
+		job := f.jobs[q.TaskID]
+		if job == nil || job.receipt != nil || !job.worker.turnInput {
+			return nil, ErrTurnInputRejected
+		}
+		return job.worker, nil
 	case "cancel":
 		var p CancelParams
 		if err := json.Unmarshal(r.Params, &p); err != nil {
@@ -314,6 +342,13 @@ func (f *Fleet) dispatch(r Frame) (any, error) {
 	var response ExecutorResult
 	if err := g.proc.Call("Worker.Invoke", call, &response); err != nil {
 		var refused rpc.ServerError
+		if r.Method == "turn_steer" {
+			if errors.As(err, &refused) {
+				return nil, ErrTurnInputRejected
+			}
+			// The worker may have submitted the input before its pipe broke.
+			return TurnInputResult{Unconfirmed: true}, nil
+		}
 		if job != nil && errors.As(err, &refused) {
 			// A transport error is ambiguous. Retain ownership until the
 			// terminal event or confirmed process exit, never replay a turn.
@@ -329,7 +364,7 @@ func (f *Fleet) dispatch(r Frame) (any, error) {
 		// never have its inventory overwritten by the outgoing executor.
 		var info Info
 		if json.Unmarshal(response.Value, &info) == nil && info.Name == f.client.node.Name() {
-			f.client.publishInfo(info)
+			f.client.publishInfo(f.withTurnInput(info))
 		}
 	}
 	return response.Value, nil

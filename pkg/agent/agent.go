@@ -60,6 +60,12 @@ type Event struct {
 // the CLI accepted the input, not that it finished answering it.
 type LiveInput func(context.Context, string) error
 
+// SupportsLiveInput identifies adapters that can publish an input channel.
+// An individual turn is ready only while its PublishInput callback is active.
+func SupportsLiveInput(runtime string) bool {
+	return runtime == "codex" || runtime == "claude-code"
+}
+
 // Spec describes one turn.
 type Spec struct {
 	// NativeWorkdir creates the execution checkout on demand, after chat escalation.

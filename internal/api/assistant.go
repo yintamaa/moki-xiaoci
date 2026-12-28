@@ -218,6 +218,9 @@ func (s *Server) assistantAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	t, err := s.Work.AssistantMessage(r.Context(), body)
 	if err != nil {
+		if s.unconfirmedSteer(w, r, key, err) {
+			return
+		}
 		status := http.StatusBadRequest
 		if errors.Is(err, store.ErrPriorityChanged) || errors.Is(err, store.ErrPrioritySent) {
 			status = http.StatusConflict

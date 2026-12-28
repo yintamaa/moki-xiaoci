@@ -4,6 +4,7 @@ package pairlink
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,9 +19,11 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/api"
+	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/internal/work"
+	"github.com/yintamaa/life-agent/pkg/agent"
 	"github.com/yintamaa/life-agent/pkg/workbench"
 )
 
@@ -342,10 +345,83 @@ func checkMobileDenial(t *testing.T, app *api.Server, db *store.Store, link work
 	_, _ = w.Write(reply.Body.Bytes())
 }
 
+// Hold the seeded task open without running a CLI or changing its original
+// activity time and image sequence. The Hub still records the real input.
+type mobileLiveInput struct {
+	node.Hub
+	turns, inputs atomic.Uint32
+	key           atomic.Pointer[string]
+	checked       atomic.Bool
+}
+
+func (*mobileLiveInput) Name() string                           { return "codex" }
+func (*mobileLiveInput) Detect(context.Context) (string, error) { return "mobiletest", nil }
+
+func (m *mobileLiveInput) SessionEvent(ctx context.Context, id string, event agent.Event) error {
+	if id == "live" && event.Type == node.EvState {
+		return nil
+	}
+	return m.Hub.SessionEvent(ctx, id, event)
+}
+
+func (m *mobileLiveInput) Run(ctx context.Context, spec agent.Spec, _ func(agent.Event)) error {
+	if m.turns.Add(1) != 1 || spec.TaskID != "live" || spec.PublishInput == nil {
+		return fmt.Errorf("unexpected mobile turn")
+	}
+	spec.PublishInput(func(_ context.Context, text string) error {
+		if m.inputs.Add(1) != 1 || text != "steer186" {
+			return fmt.Errorf("unexpected mobile input")
+		}
+		return nil
+	})
+	defer spec.PublishInput(nil)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (m *mobileLiveInput) stop(t *testing.T, n *node.Node) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := n.StopForRestart(ctx, func(node.TurnReq, string) error { return nil }); err != nil ||
+		m.turns.Load() != 1 || m.inputs.Load() > 1 {
+		t.Errorf("mobile turn shutdown: %v, turns=%d inputs=%d", err, m.turns.Load(), m.inputs.Load())
+	}
+}
+
+func (m *mobileLiveInput) forward(t *testing.T, w http.ResponseWriter, r *http.Request, action work.TaskAction, key string,
+	phone func(bool, http.ResponseWriter, *http.Request)) {
+	t.Helper()
+	original := m.key.Load()
+	submit := action.Mode == "steer" && action.Text == "steer186" && action.Ticket != "" && m.key.CompareAndSwap(nil, &key)
+	check := action == (work.TaskAction{Mode: "steer-receipt"}) && original != nil && *original == key && m.checked.CompareAndSwap(false, true)
+	if !submit && !check {
+		t.Error("unexpected live input, duplicate submission or changed receipt key")
+		http.Error(w, "unexpected live input", http.StatusConflict)
+		return
+	}
+	response := httptest.NewRecorder()
+	phone(false, response, r)
+	if response.Code != http.StatusNoContent || response.Body.Len() != 0 || m.turns.Load() != 1 || m.inputs.Load() != 1 ||
+		(response.Header().Get("Idempotent-Replayed") == "true") != check {
+		t.Errorf("phone live input: %s HTTP %d, turns=%d inputs=%d", action.Mode, response.Code, m.turns.Load(), m.inputs.Load())
+		http.Error(w, "live input failed", http.StatusConflict)
+		return
+	}
+	if submit {
+		workbench.WriteUnconfirmed(w, http.StatusBadGateway, "未收到插话回执")
+		return
+	}
+	fmt.Println("Simulator confirmed original live input exactly once")
+	w.Header().Set("Idempotent-Replayed", "true")
+	w.Header().Set("Cache-Control", response.Header().Get("Cache-Control"))
+	w.WriteHeader(response.Code)
+}
+
 // The desktop queues a message while the phone is editing a different one.
 // After a real withdrawal, lose its response and queue another message before
 // the phone reloads. Its original operation ID must survive a cold launch.
 type mobileWithdrawal struct {
+	live                     mobileLiveInput
 	key                      atomic.Pointer[string]
 	reopened, checked, saved atomic.Bool
 }
@@ -369,11 +445,15 @@ func (m *mobileWithdrawal) forward(t *testing.T, app *api.Server, w http.Respons
 	body, err := io.ReadAll(r.Body)
 	r.Body.Close()
 	r.Body = io.NopCloser(bytes.NewReader(body))
-	key := r.Header.Get("Idempotency-Key")
+	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	var action work.TaskAction
 	if key == "" || err != nil || json.Unmarshal(body, &action) != nil {
 		t.Error("missing phone withdrawal action or key")
 		http.Error(w, "missing withdrawal", http.StatusBadRequest)
+		return
+	}
+	if action.Mode == "steer" || action.Mode == "steer-receipt" {
+		m.live.forward(t, w, r, action, key, phone)
 		return
 	}
 	if action.Mode == "withdraw" && action.Recover && m.key.Load() == nil {

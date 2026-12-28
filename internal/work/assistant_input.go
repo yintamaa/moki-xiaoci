@@ -25,20 +25,6 @@ type AssistantInput struct {
 	Question    string             `json:"question"`
 }
 
-func (m *Manager) InputTicket(main store.Task) string {
-	if main.Team != nil && main.Team.Priorities.Active != nil {
-		return ""
-	}
-	if (!isMain(main) && !ordinaryTask(main)) || main.Status != store.TaskRunning || main.PendingApprovals != 0 {
-		return ""
-	}
-	l, _ := m.link(main.Node)
-	if local, ok := localNode(l); ok {
-		return local.InputTicket(main.ID)
-	}
-	return ""
-}
-
 func (m *Manager) AssistantMessage(ctx context.Context, in AssistantInput) (store.Task, error) {
 	text := strings.TrimSpace(in.Text)
 	if text == "" {
@@ -65,18 +51,17 @@ func (m *Manager) AssistantMessage(ctx context.Context, in AssistantInput) (stor
 	switch in.Mode {
 	case "steer":
 		// Never hold the team lock across native I/O, never retry ambiguous input.
-		l, _ := m.link(main.Node)
-		local, ok := localNode(l)
-		if !ok || in.Ticket == "" || in.Ticket != m.InputTicket(main) {
+		input := m.inputFor(main, in.Ticket)
+		if input == nil {
 			return main, errors.New("本轮无法追加，请选择排队或后台处理")
 		}
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		if err := local.Steer(ctx, main.ID, in.Ticket, text); err != nil {
+		if err := sendTurnInput(ctx, input, main.ID, in.Ticket, text); err != nil {
 			return main, err
 		}
 		c := main.Team.Selection
-		_ = m.recordInput(context.WithoutCancel(ctx), main, map[string]any{"text": text, "runtime": main.Runtime, "model": c.Model, "effort": c.EffectiveEffort(), "mode": "steer"})
+		if err := m.recordInput(context.WithoutCancel(ctx), main, map[string]any{"text": text, "runtime": main.Runtime, "model": c.Model, "effort": c.EffectiveEffort(), "mode": "steer"}); err != nil {
+			return main, ErrSteerUnrecorded
+		}
 		return main, nil
 	case "background":
 		pref := m.assistantPreference(ctx, main.Runtime, in.Choice)
