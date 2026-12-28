@@ -20,7 +20,7 @@ cleanup() {
   fi
   if [ -f "$tmp/second.log" ]; then tail -24 "$tmp/second.log"; fi
   if [ -f "$tmp/hub.log" ]; then tail -40 "$tmp/hub.log"; fi
-  rm -f "$tmp/mobile.test" "$tmp/hub.log" "$tmp/second.log" "$tmp/offline" "$tmp/offline.node" "$tmp/offline.all"
+  rm -f "$tmp/mobile.test" "$tmp/hub.log" "$tmp/second.log" "$tmp/offline" "$tmp/offline.node" "$tmp/offline.all" "$tmp/offline.background"
   rmdir "$tmp"
 }
 trap cleanup EXIT

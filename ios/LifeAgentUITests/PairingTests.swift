@@ -638,6 +638,7 @@ final class PairingTests: XCTestCase {
         app.activate()
         XCTAssertTrue(control("未收到工作台回执").waitForExistence(timeout: 15))
         XCTAssertTrue(exact("desktop-replied").waitForExistence(timeout: 15))
+        XCTAssertEqual(remoteReply.value as? String, "again182")
         app.terminate()
         app.launchEnvironment.removeValue(forKey: "LIFEAGENT_DOCUMENT_CASE")
         app.launch()

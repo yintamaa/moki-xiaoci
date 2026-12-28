@@ -6,14 +6,14 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-186 | 同一工作台跨电脑和手机续聊、选机执行与外置盘访问 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-186.md) | 主机 c6427bb9 已上线，SSH 和 SFTP 读写恢复。副机原入口可见共同会话与两台电脑。Android 0.6.11 正式版已验覆盖升级。待副机上线复验反向派发、SSH 和新版本，iOS 界面未验 |
+| TASK-186 | 同一工作台跨电脑和手机续聊、选机执行与外置盘访问 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-186.md) | 主机 Hub 和 Node 新执行器 c6427bb9 已上线，SSH 和 SFTP 读写恢复，Android 0.6.12 已验正式升级。副机原首页已通，待其上线复验反向派发、SSH 和更新。iOS 界面待验 |
 | TASK-185 | 小刺个性化与八小时自迭代实测 | in_progress | P0 | agent | 2026-12-27 | [context](context/TASK-185.md) | 个人偏好、短名、今日重点已上线，Android 0.6.9 已发。四种工具验证学习、回顾与交付汇报，旧候选已改为先复现，回顾先显示依据。Mac 正式回顾约 13 秒收到完整回复。问偏好是否生效能核对原答复，查询不再增加使用次数 |
 | TASK-184 | 晚间 RSI 选题、运行条件与验证方案 | completed | P1 | agent | 2026-12-27 | [context](context/TASK-184.md) | PA 24 例对照定位 4 处差异，已核对工作台命名、跨端路径和巡检前提。交付评估方案，未启动调度 |
 | TASK-183 | 新建会话默认上次工作区，原窗口连接成功后收起提示 | in_progress | P0 | agent | 2026-12-27 | [context](context/TASK-183.md) | 本机已热更新。正式页面、Android 正式包重开、断开重连与升级保留配对通过。iOS 缺模拟器运行时，界面待验 |
 | TASK-182 | 同一工作台选电脑、浏览和创建工作区并免逐次审批启动 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-182.md) | 副机常驻节点已更新，实机两台电脑同名项目可区分。异机反向派发、iOS 界面和工具限制见 TASK-186 |
-| TASK-181 | 排查手机端样式错位 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-181.md) | 会话与更多已热更新，Android 360、411dp 通过。0.6.11 正式包复验 24 帧首页文字无重影，实体手机与 iOS 界面待验 |
-| TASK-180 | 简化工作台切换和电脑接单来源 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-180.md) | 本机 Hub 已更新，Android 0.6.8 覆盖升级通过。Windows x64 解压包 6f7fa445 已核对，Windows 和 iOS 待整机验证，常驻节点待空闲重启 |
-| TASK-179 | 部署最新小刺并核对 Tailscale 跨机连接 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-179.md) | 本机 Hub、常驻节点、执行器及共享页面已更新至 e6920c8。重启后自动连回原接单来源，保留 40 条任务关联。跨网与真机仍待验 |
+| TASK-181 | 排查手机端样式错位 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-181.md) | Android 360dp 和 411dp 已验。两个正式版的 72 张首页截图未复现文字重影，其中一张尚在加载。待实体手机与 iOS 界面复验 |
+| TASK-180 | 简化工作台切换和电脑接单来源 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-180.md) | 主机首次常驻升级已完成，Hub 和新任务执行器 c6427bb9 已上线。Android 0.6.12 切换与恢复通过，Windows、iOS 整机待验 |
+| TASK-179 | 部署最新小刺并核对 Tailscale 跨机连接 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-179.md) | 本次协同中的副机从 e6920c8 升至 07a1cca5，已重开并恢复原配对。待副机再上线验证后续版本与跨网接力 |
 | TASK-178 | 小刺独立启动与协同平台定位 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-178.md) | 原程序外置盘预检和两次独立服务交接演练通过。原工作台仍有任务和直连，待空闲切换 |
 | TASK-177 | 外置盘本地测试 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-177.md) | 本机 Go、Web、Android 通过，Xcode 初始化通过，待 iOS 组件和本地 Windows |
 | TASK-176 | 开发缓存回迁与跨平台选盘 | completed | P1 | agent | 2026-12-24 | [context](context/TASK-176.md) | 回迁通用缓存，验证 Go 选盘，明确 Windows 测试盘规则 |
@@ -30,14 +30,14 @@
 | TASK-165 | 仓库改名 moki-xiaoci，保留旧版手机升级和已有配对 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-165.md) | 仓库、官网和工作台已切换，0.6.4 正式覆盖验证通过。旧下载二维码跳转待独立站点授权 |
 | TASK-164 | 恢复外部会话默认直连和历史，防止初始化回退 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-164.md) | 已启用新 zsh 直接运行 agy 配对，正式工作台同会话续聊通过。旧节点空闲断开待完整重启复验，保留平台缺口 |
 | TASK-163 | 运行 Agent 时手机流量消耗排查 | completed | P1 | agent | 2026-12-23 | [context](context/TASK-163.md) | 已核对热点用量、独立测试目录重复取包、清理后重下和应用商店续传，明细仅留本机 |
-| TASK-162 | 手机断线仍能切换 Hub，区分 Tailscale 与会话只读 | in_progress | P0 | agent | 2026-12-24 | [context](context/TASK-162.md) | Hub c7b59c1、Android 0.6.5 覆盖升级与 iOS 0.4.3 模拟器断线恢复已验。独立窗口仍只读，无手机配对，待真机跨网核对 |
+| TASK-162 | 手机断线仍能切换 Hub，区分 Tailscale 与会话只读 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-162.md) | 当时的安装未见手机配对。主电脑现有配对保留，Android 0.6.12 覆盖升级与断线恢复通过，待手机异网复验 |
 | TASK-161 | 本机 Node 独立运行与 Hub 热更新 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-161.md) | 正式工作台已切换，原会话续跑并在线更换 Hub，Node 进程保持。待真机与受限入口复验 |
-| TASK-160 | 电脑和手机发现 Hub，启动自动尝试各连接方式 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-160.md) | 已上线同账号直连默认免目标电脑批准，SSH 外置盘读写通过，Android 0.6.7 已发布，缺异机跨网和 iOS 实屏验证 |
+| TASK-160 | 电脑和手机发现 Hub，启动自动尝试各连接方式 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-160.md) | 同账号电脑的发现和刷新、双 Mac 的 Tailscale 健康请求通过，主机保留手机配对。手机蜂窝换网与 iOS 实屏待验 |
 | TASK-159 | 工作台内配对 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-159.md) | 已在主内容区打开，正式服务 DOM 与三端 CI 通过，保留 Chrome 实屏核对项 |
 | TASK-157 | 手机会话列表让出首屏空间，沿用原工作台动态样式 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-157.md) | 本机页面已生效。360 × 680 多项目样例首屏 3 条增至 5 条，Android、iOS 模拟器通过，待真机复验 |
 | TASK-156 | 小刺品牌区与会话图片预览 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-156.md) | 保留现有形象与首页，先改品牌区，再解决图片只显示路径的问题 |
 | TASK-155 | Hub 更新重启后自动续跑未完成会话 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-155.md) | 正式切换后 Codex 原线程已续跑一次，其他运行时、真机与受限入口仍待复验 |
-| TASK-154 | 长任务离开会话后继续同步 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-154.md) | 本机 f176c1b 已上线。真实任务离开后自动同步，返回时拦住全部新请求仍见新增操作。Android、iOS 模拟器通过切页和重进，待真机挂起恢复 |
+| TASK-154 | 长任务离开会话后继续同步 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-154.md) | Android 0.6.12 从应用图标、常驻通知等五个入口回来保留草稿。手机离开后电脑完成回复，再打开原会话可继续。真机系统挂起待验 |
 | TASK-153 | 手机底栏连续切换与会话图标 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-153.md) | 本机 Hub 已更新，会话和用量可直接切换，搜索与会话图标分开。待设备复验 |
 | TASK-152 | 合并后清理本地任务分支 | completed | P1 | agent | 2026-12-23 | [context](context/TASK-152.md) | 本地分支从 59 个减至 1 个（main），保留 445 个工作树。52 份历史原稿可还原，未重新启用旧方案 |
 | TASK-151 | 首页选择工作台、连接其他 Hub 与附近发现的现状和设计 | completed | P1 | agent | 2026-12-22 | [context](context/TASK-151.md) | [结论](../docs/knowledge/hub-selection.md)及[离线演示](../docs/ux/hub-picker.html)。核对三 Hub、Android 模拟器和 iOS 连接库，未上线新功能 |

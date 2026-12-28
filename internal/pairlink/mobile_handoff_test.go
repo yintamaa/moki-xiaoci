@@ -140,6 +140,9 @@ func (m *mobileReconnect) forward(t *testing.T, w http.ResponseWriter, r *http.R
 		return
 	}
 	if m.lost.CompareAndSwap(nil, &turn) {
+		// Arm the one failed reload before either client can observe the
+		// desktop reply and start a cold launch.
+		m.interrupt.Store(true)
 		workbench.WriteUnconfirmed(w, http.StatusBadGateway, "未收到工作台回执，请先核对原会话，避免重复提交。")
 	} else {
 		if !m.retried.Load() {
@@ -156,7 +159,7 @@ func (m *mobileReconnect) forward(t *testing.T, w http.ResponseWriter, r *http.R
 
 // The phone must discover the paired computer's third turn through its
 // ordinary task feed. Only the disposable T3 process supplies canned replies.
-func checkMobileHandoff(t *testing.T, desktop *api.Server, panel *mobilePanel, input mobileTurn, log string, first bool) string {
+func checkMobileHandoff(t *testing.T, desktop *api.Server, panel *mobilePanel, input mobileTurn, log string, first bool, background string) string {
 	t.Helper()
 	if panel.node.Load() == nil || desktop == nil {
 		t.Fatal("the paired computer was not connected")
@@ -275,6 +278,20 @@ func checkMobileHandoff(t *testing.T, desktop *api.Server, panel *mobilePanel, i
 	} else {
 		fmt.Println("Simulator mobile and desktop retries returned the original receipts")
 		fmt.Println("Simulator desktop and phone shared four turns")
+	}
+	if first && background != "" {
+		// Only the signed Android test waits on this marker. The other
+		// clients may have continued the thread by the time we next read it.
+		var follow store.Task
+		until(t, func() bool {
+			call("/api/tasks/"+task.ID, "", "", &follow)
+			return follow.Status == store.TaskIdle && follow.Result == "desktop-replied"
+		})
+		if follow.Node != task.Node || follow.SessionID != task.SessionID || follow.Workdir != task.Workdir {
+			t.Fatal("desktop reply changed computer, session or directory")
+		}
+		must(t, os.Remove(background))
+		fmt.Println("Simulator desktop replied while the signed app was in the background")
 	}
 	return task.ID
 }

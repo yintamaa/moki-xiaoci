@@ -486,8 +486,8 @@ func TestPhoneSimulator(t *testing.T) {
 			if platform == "ios" && offline != "" {
 				laptopOffline.Store(r.URL.Query().Get("simulator_case") == "laptop-offline")
 			}
-			// On the second workbench, the first cold launch after the
-			// desktop reply fails. Retrying may reload, never replay a turn.
+			// The first reload after the lost receipt fails. Retrying may
+			// reload the document, never replay a turn.
 			if reconnect.interrupt.Swap(false) {
 				reconnect.restarted.Store(true)
 				http.Error(w, "handoff reconnect", http.StatusServiceUnavailable)
@@ -642,6 +642,14 @@ func TestPhoneSimulator(t *testing.T) {
 	var previous mobileTurn
 	var reminderTask, approvalTask string
 	var progressTimer <-chan time.Time
+	// The signed Android test leaves the app before the desktop replies.
+	// Keep the network loop active while the first phone turn is buffered.
+	handoffs := phoneTurns
+	var background string
+	if signedAndroid && offline != "" {
+		background = offline + ".background"
+		handoffs = nil
+	}
 	localOffline := false
 	for {
 		select {
@@ -659,19 +667,22 @@ func TestPhoneSimulator(t *testing.T) {
 				progressStage.Store(0)
 			}
 			app.Notify("nodes")
-		case input := <-phoneTurns:
+		case input := <-handoffs:
 			if previous.path != "" && (previous.path != input.path || previous.key == input.key) {
 				t.Fatal("the phone continued a new task or reused the previous turn key")
 			}
-			task := checkMobileHandoff(t, desktop, &panel, input, turnLog, previous.path == "")
-			if previous.path == "" {
-				reconnect.interrupt.Store(true)
-			} else {
+			task := checkMobileHandoff(t, desktop, &panel, input, turnLog, previous.path == "", background)
+			if previous.path != "" {
 				seedMobileApprovals(t, db, task)
 				reminderTask, approvalTask = task, task
 			}
 			previous = input
 		case <-tick.C:
+			if handoffs == nil && len(phoneTurns) != 0 {
+				if _, err := os.Stat(background); err == nil {
+					handoffs = phoneTurns
+				}
+			}
 			// The user has left the thread. Send one ordinary notification
 			// for the actual task established by the four turns above.
 			if platform == "android" && reminderTask != "" {

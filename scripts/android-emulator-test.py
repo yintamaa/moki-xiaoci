@@ -259,6 +259,37 @@ def check_phone_actions():
     print("Phone actions", centers, flush=True)
 
 
+def open_approval_preview(source, action):
+    # On a narrow screen the second action can be below the fold. Match
+    # the computer and its button in the same snapshot after every scroll.
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1])
+    previous = None
+    for _ in range(8):
+        selected = visible = False
+        for node in snapshot(reader):
+            text = node.get("text", "")
+            if text.startswith("执行电脑 · "):
+                selected = text == source
+                visible = visible or selected
+            elif selected and can_tap(node, action):
+                bounds = node["bounds"]
+                if bounds == previous:
+                    left, top, right, bottom = map(int, re.findall(r"-?\d+", bounds))
+                    shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+                    return
+                previous = bounds
+                time.sleep(0.25)
+                break
+        else:
+            # Move toward the actions if the row is visible, or back to its label.
+            previous = None
+            y = height * 7 // 10
+            shell("input", "swipe", str(width // 2), str(y), str(width // 2),
+                  str(y - height // 10 if visible else y + height // 10), "480")
+            time.sleep(0.5)
+    raise RuntimeError(f"No visible {action} for {source}")
+
+
 def verify_approval_sources():
     find("更多页面", tap=True)
     # Tap the link after the two approvals arrive, not its moving text child.
@@ -271,7 +302,7 @@ def verify_approval_sources():
     if set(sources) != {label + "\n工作区 · sample" for label in targets}:
         raise RuntimeError("Approval previews must distinguish computers sharing a project name")
     for i, verb in enumerate(("批准", "拒绝")):
-        find(verb + "…", tap=True, occurrence=i)
+        open_approval_preview(sources[i], verb + "…")
         find("确认" + verb + "这次操作？")
         dialog = find("允许 Agent" if verb == "批准" else "仅拒绝本次操作", match="contains")
         if sources[i] not in dialog:
@@ -291,10 +322,8 @@ def verify_approval_sources():
             for attempt in range(2):
                 # The previous receipt can mention the original computer.
                 # Only a complete row label identifies an actionable card.
-                labels = tuple(target + "\n工作区 · sample" for target in targets)
-                current = [find(labels, occurrence=i) for i in range(2)]
                 original = targets[0] + "\n工作区 · sample"
-                find("拒绝…", tap=True, occurrence=current.index(original))
+                open_approval_preview(original, "拒绝…")
                 find("确认拒绝这次操作？")
                 if original not in find("仅拒绝本次操作", match="contains"):
                     raise RuntimeError("Rejection changed the original computer")
@@ -479,21 +508,38 @@ def verify_remote_project():
     find("发送", tap=True, clickable=True)
     find("未收到工作台回执", match="contains")
     lost_at = time.monotonic()
-    find("continued")
-    find("desktop186")
-    find("desktop-replied")
+    if not current:
+        find("continued")
+        find("desktop186")
+        find("desktop-replied")
     # The next request for a new document will return a 503. Returning
     # through the app icon must keep the live WebView and the lost receipt.
     running = shell("pidof", package).strip()
     shell("input", "keyevent", "KEYCODE_HOME")
     find("com.android.launcher", match="contains")
+    if current:
+        # The simulator sends the desktop turn only after the app leaves
+        # the foreground and removes this marker once the reply is complete.
+        marker = sys.argv[3] + ".background"
+        with open(marker, "x", encoding="utf-8"):
+            pass
+        deadline = time.monotonic() + 30
+        while os.path.exists(marker):
+            if time.monotonic() >= deadline:
+                raise RuntimeError("No desktop reply while the signed app was in the background")
+            time.sleep(0.1)
+        find("com.android.launcher", match="contains")
     # FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
     shell("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
           "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", component)
     if not running or shell("pidof", package).strip() != running:
         raise RuntimeError("Phone process changed while checking the live editor")
     find("未收到工作台回执", match="contains")
+    find("continued")
+    find("desktop186")
     find("desktop-replied")
+    if find("android.widget.EditText", clickable=True) != "again182":
+        raise RuntimeError("Missing unconfirmed phone draft after launcher resume")
     print("Launcher resume retained the same conversation and unconfirmed turn", flush=True)
     # Terminate the phone app. Its first new page request returns 503.
     # No pairing code, launch URL or task ID is supplied on recovery.

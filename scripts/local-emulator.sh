@@ -8,6 +8,9 @@ avd="$ANDROID_AVD_HOME/$name.avd"
 mkdir "$avd"
 image=system-images/android-35/default/arm64-v8a
 test -f "$ANDROID_HOME/$image/system.img"
+# Cover both a 411dp display (debug) and a 360dp display (signed APK).
+density=420
+if [[ -n ${UPGRADE_TO:-} ]]; then density=480; fi
 printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$avd" > "$ANDROID_AVD_HOME/$name.ini"
 cat > "$avd/config.ini" <<CONFIG
 AvdId=$name
@@ -18,7 +21,7 @@ hw.cpu.ncore=2
 hw.ramSize=2048
 hw.lcd.width=1080
 hw.lcd.height=2400
-hw.lcd.density=420
+hw.lcd.density=$density
 hw.keyboard=yes
 hw.gpu.enabled=yes
 hw.gpu.mode=auto
