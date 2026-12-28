@@ -29,6 +29,7 @@ all)
 checks)
     python3 -m unittest discover -s scripts/ci
     python3 scripts/test-task-delivery.py
+    python3 scripts/test-android-pairing.py
     python3 scripts/check-task-history.py --delivery-only
     python3 -m unittest discover -s site
     node --test scripts/pd-goal.test.mjs ;;

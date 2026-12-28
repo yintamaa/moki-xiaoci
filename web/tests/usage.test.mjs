@@ -71,6 +71,58 @@ test("用量统计按回执拆分缓存，同名项目按电脑区分，支持�
   assert.match(turn({ cost_usd: 0.00001 }), /&lt; \$0.0001/);
 });
 
+test("项目和电脑分组沿用选机名称，改名、重名与切换语言不改变统计归属", async context => {
+  const server = await createServer({ configFile: false, esbuild: { jsx: "automatic" },
+    server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  context.after(() => server.close());
+  const { breakdown } = await server.ssrLoadModule("/src/packages/usage/stats.ts");
+  const { computerNames } = await server.ssrLoadModule("/src/packages/workspace-picker/computer.ts");
+  const host = { name: "local", display_name: "书房", workspace_host: true };
+  const peer = { name: "node-12ab34cd", display_name: "笔记本", paired: true, this_computer: true };
+  const rows = [{ ...row, node: host.name, input_tokens: 23 }, { ...row, node: peer.name }];
+  const groups = (group, nodes) => breakdown(rows, group, {}, computerNames(nodes));
+  const labels = (group, nodes) => groups(group, nodes).map(g => g.label);
+  assert.deepEqual(labels("workspace", [host, peer]), ["repo · 书房（主电脑）", "repo · 笔记本（本机）"]);
+  assert.deepEqual(labels("node", [host, peer]), ["书房（主电脑）", "笔记本（本机）"]);
+  const twins = [host, peer].map(({ name }) => ({ name, display_name: "Studio" }));
+  assert.deepEqual(labels("node", twins), ["Studio · local", "Studio · node-12ab34cd"]);
+  for (const group of ["workspace", "node"]) {
+    const keys = nodes => groups(group, nodes).map(g => [g.key, g.stats.input_tokens]);
+    assert.deepEqual(keys(twins), keys([host, peer]));
+    assert.deepEqual(keys(twins), keys([host]));
+  }
+  assert.deepEqual(labels("workspace", [host]), ["repo · 书房（主电脑）", "repo · 电脑 12AB34CD"]);
+  const { initLanguage, selectLanguage } = await server.ssrLoadModule("/src/packages/language/locale.ts");
+  initLanguage((await server.ssrLoadModule("/src/i18n/en.ts")).english);
+  selectLanguage("en");
+  context.after(() => selectLanguage("zh-CN"));
+  assert.deepEqual(labels("node", [host, peer]), ["书房 (host)", "笔记本 (this computer)"]);
+});
+
+test("套餐读数、离线缓存和重试按钮指明同一台电脑，不修改原始查询目标", async context => {
+  const server = await createServer({ configFile: false, esbuild: { jsx: "automatic" },
+    server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  context.after(() => server.close());
+  const { QuotaView } = await server.ssrLoadModule("/src/packages/usage/quota.tsx");
+  const rows = [
+    { node: "local", runtime: "codex", status: "offline", result: { status: "ok", windows: [{ remaining_percent: 71 }] } },
+    { node: "node-12345678", runtime: "codex", status: "timeout" },
+    { node: "node-87654321", status: "offline" },
+  ];
+  const labels = { local: "书房（主电脑）", "node-12345678": "笔记本（本机）", "node-87654321": "客厅" };
+  const render = () => renderToStaticMarkup(createElement(QuotaView, {
+    rows, names: { codex: "Codex" }, computerName: id => labels[id], retry: assert.fail,
+  }));
+  const view = render();
+  assert.match(view, /aria-label="Codex · 书房（主电脑）"[^]*?剩余 71%/);
+  assert.match(view, /aria-label="重试查询 Codex · 笔记本（本机）"/);
+  assert.match(view, /<h3>客厅<\/h3>/);
+  assert.doesNotMatch(view, /node-12345678|node-87654321|\blocal\b|重试查询 Codex · 书房/);
+  labels["node-12345678"] = "移动电脑";
+  assert.match(render(), /aria-label="重试查询 Codex · 移动电脑"/);
+  assert.equal(rows[1].node, "node-12345678");
+});
+
 test("套餐额度按电脑、模型组与周期分别显示，已过期和未上报不能显示为零", async context => {
   const server = await createServer({ configFile: false, esbuild: { jsx: "automatic" },
     server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });

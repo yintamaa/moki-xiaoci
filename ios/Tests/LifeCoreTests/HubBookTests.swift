@@ -335,6 +335,21 @@ final class HubBookTests: XCTestCase {
             return (event["payload"] as? Object)?["text"] as? String
         }
         XCTAssertEqual(prompts, ["hello182", "again182", "desktop186", "back186"])
+        // A saved conversation and its usage still belong to the selected
+        // laptop after a handoff, even though both projects are named sample.
+        let matches = try await post("tasks/search", ["query":"back186"])
+        let hits = try XCTUnwrap(matches["hits"] as? [Object])
+        XCTAssertFalse(hits.isEmpty)
+        for hit in hits {
+            XCTAssertEqual(hit["id"] as? String, id)
+            XCTAssertEqual(hit["node"] as? String, "studio")
+            XCTAssertEqual(hit["workspace"] as? String, "sample")
+        }
+        let usage = try await client.send("/api/usage")
+        let report = try XCTUnwrap(JSONSerialization.jsonObject(with: usage.data) as? Object)
+        let buckets = try XCTUnwrap(report["rows"] as? [Object])
+        let hosts = buckets.filter { $0["workspace"] as? String == "sample" }.compactMap { $0["node"] as? String }
+        XCTAssertEqual(Set(hosts), ["simulator", "studio"])
         try await checkApprovalSources(client, task: id)
     }
 

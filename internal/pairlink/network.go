@@ -405,15 +405,6 @@ func (h *Hub) acceptPhone(ws *websocket.Conn, addr string) {
 	if err != nil {
 		return
 	}
-	// net/http may expire a read to stop a background goroutine. Isolate
-	// this from WebSocket readers, for which a timeout is permanent.
-	a, b := net.Pipe()
-	defer a.Close()
-	defer b.Close()
-	go func() { _, _ = io.Copy(b, raw); b.Close() }()
-	go func() { _, _ = io.Copy(raw, b); raw.Close() }()
-	secure := tls.Server(a, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}})
-	done := make(chan struct{})
 	srv := phoneServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.Lock()
 		ok := h.data.Address == addr && h.lan.relayed[raw]
@@ -424,15 +415,43 @@ func (h *Hub) acceptPhone(ws *websocket.Conn, addr string) {
 		}
 		h.phoneRequest(w, r, pairing.Relay)
 	}))
+	serveHTTPStream(h.ctx, srv, raw, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}})
+}
+
+// Isolate net/http's temporary read deadlines from the WebSocket. The
+// desktop stream already has TLS. Phones negotiate it inside this pipe.
+// The caller owns the outer stream and closes it as soon as we return.
+func serveHTTPStream(ctx context.Context, srv *http.Server, wire io.ReadWriter, cfg *tls.Config) {
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	go func() { _, _ = io.Copy(b, wire); b.Close() }()
+	sent := make(chan struct{})
+	go func() { _, _ = io.Copy(wire, b); close(sent) }()
+	if cfg != nil {
+		a = tls.Server(a, cfg)
+	}
+	closed := make(chan struct{})
 	srv.ConnState = func(_ net.Conn, s http.ConnState) {
 		if s == http.StateClosed {
-			close(done)
+			close(closed)
 		}
 	}
-	_ = srv.Serve(&onceListener{Conn: secure})
+	_ = srv.Serve(&onceListener{Conn: a})
 	select {
-	case <-done:
-	case <-h.ctx.Done():
+	case <-sent:
+		return
+	case <-ctx.Done():
+		return
+	case <-closed:
+	}
+	// StateClosed means the pipe has accepted the final bytes. They can
+	// still be in the copy buffer. Do not drop a completed response, or
+	// let a stalled peer hold the server slot indefinitely after close.
+	select {
+	case <-sent:
+	case <-ctx.Done():
+	case <-time.After(5 * time.Second):
 	}
 }
 

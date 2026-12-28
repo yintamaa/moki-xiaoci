@@ -675,7 +675,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
         <button className="rail-create" onClick={() => closeMore(() => leaveTab(newSession))}><Plus size={18}/>{latestDraft ? tr("继续草稿") : tr("新建会话")}</button>
       </ActionDialog>}
       {search === "用量" ? <main className="usage-dialog tab-page">
-        <UsagePanel load={api.usage} quota={api.quota} names={RUNTIME_LABEL} onClose={closeSearch}/>
+        <UsagePanel load={api.usage} quota={api.quota} names={RUNTIME_LABEL} computerName={computerName} onClose={closeSearch}/>
       </main> : search && <SearchModal inline={!!tabPage}
         position={returnTo && returnTo.key === history.state?.sessionPicker ? returnTo.position : undefined}
         remember={position => {

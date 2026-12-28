@@ -17,7 +17,9 @@ if not re.fullmatch(r"emulator-[0-9]+", serial):
 
 
 def adb(*args):
-    return subprocess.check_output(["adb", "-s", serial, *args], timeout=30).decode("utf-8", "replace")
+    # An input failure can echo the command (including a pairing invitation).
+    stderr = subprocess.PIPE if args[:3] == ("shell", "input", "text") else None
+    return subprocess.check_output(["adb", "-s", serial, *args], timeout=30, stderr=stderr).decode("utf-8", "replace")
 
 
 def shell(*args):
@@ -113,6 +115,9 @@ def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout
         else:
             previous = None
         time.sleep(0.25 if previous else 0.12)
+    # Never copy an invitation or the confirmation digits into the test log.
+    if "android:id/edit" in labels or "取消配对" in labels:
+        raise RuntimeError(f"Missing {label!r} on the pairing screen")
     # Include the editor and any inline errors above the navigation bar.
     visible = [value for value in labels if not value.startswith("android.widget.") and value != "android.view.View"]
     raise RuntimeError(f"Missing {label!r} on test emulator. Last visible controls: {visible[-24:]}")
@@ -123,6 +128,78 @@ def can_tap(node, name):
         return False
     left, top, right, bottom = map(int, re.findall(r"-?\d+", node["bounds"]))
     return left < right and top < bottom
+
+
+def invitation_matches(nodes, code):
+    return bool(code) and any(n.get("resource-id") == "android:id/edit" and n.get("text") == code for n in nodes)
+
+
+def enter_invitation(code):
+    find("android:id/edit", tap=True)
+    try:
+        shell("input", "text", code)
+    except (subprocess.SubprocessError, OSError):
+        # The exception from adb includes its entire command line.
+        raise RuntimeError("Could not type the simulator invitation") from None
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if invitation_matches(snapshot(reader), code):
+            print("Checked simulator invitation input", flush=True)
+            shell("input", "keyevent", "KEYCODE_ENTER")
+            return
+        time.sleep(0.12)
+    raise RuntimeError("Simulator invitation input did not match before submission")
+
+
+def wait_for_pairing(code):
+    retried = progress = False
+    button = None
+    retry_at = None
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        nodes = snapshot(reader)
+        labels = [n.get(key, "") for n in nodes for key in ("text", "content-desc")]
+        if any("运行概览" in label for label in labels):
+            print("Checked 运行概览", flush=True)
+            return
+        for prefix in ("配对码错误或已过期", "尝试过于频繁", "无法核实工作台身份",
+                       "请确认电脑使用支持配对的新版工作台", "请核对 12 位配对码", "等待已超时",
+                       "电脑已取消或配对已过期", "授权已失效"):
+            if any(label.startswith(prefix) for label in labels):
+                raise RuntimeError(f"Simulator pairing stopped: {prefix}")
+        if any(label.startswith("未连上电脑") for label in labels):
+            if retried:
+                # An old accessibility tree can outlive the tap. Only count a
+                # second error after a distinct connection screen was visible.
+                if progress:
+                    raise RuntimeError("Pairing failed again after observed retry progress")
+            else:
+                if retry_at is None:
+                    # The receiver rate-limits new invitations for one second.
+                    # Keep watching the screen even if the first reply was lost.
+                    retry_at = time.monotonic() + 1
+                target = next((n["bounds"] for n in nodes if can_tap(n, "请求配对")), None)
+                if target and button == target and time.monotonic() >= retry_at:
+                    if not invitation_matches(nodes, code):
+                        raise RuntimeError("Simulator invitation input changed before retry")
+                    left, top, right, bottom = map(int, re.findall(r"-?\d+", target))
+                    shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+                    print("Tapped 请求配对 once after connection error", flush=True)
+                    retried, progress = True, False
+                    deadline = time.monotonic() + 45
+                button = target
+        else:
+            button = None
+            if not progress and any(label.startswith(("正在连接电脑", "在电脑上确认", "取消配对",
+                                                       "等待电脑允许配对", "正在连接工作台")) for label in labels):
+                progress = True
+                print("Observed pairing progress", "after retry" if retried else "after input", flush=True)
+        time.sleep(0.25 if button and not retried else 0.12)
+    if retried and not progress:
+        raise RuntimeError("No new pairing progress observed after retry; the old error may still be visible")
+    if retry_at is not None and not retried:
+        raise RuntimeError("Connection failed without a stable 请求配对 button")
+    raise RuntimeError("Timed out waiting for 运行概览 " + ("after pairing progress" if progress else "after input"))
 
 
 def new_session_in_notes(first=False):
@@ -222,17 +299,25 @@ def update_status(expected, catalogue):
 def reopen_and_keep_hub(*, retry=False):
     """The disposable Hub delays the document and fails the second launch."""
     shell("am", "force-stop", package)
-    shell("am", "start", "-W", "-n", component)
-    if retry:
-        find("暂时连不上工作台")
-        before = find("切换工作台", bounds=True)
-        find("重试", tap=True)
-        find("正在重试…")
-        if find("切换工作台", tap=True, bounds=True, alongside="查看连接状态") != before:
-            raise RuntimeError("Retry moved the Hub switch")
-    else:
-        find("切换工作台", tap=True, alongside="手机设置")
-    find("保留当前连接", tap=True)
+    # A cancelled WebView load can issue more than one GET. Associate the
+    # fault with this launch so the next native error still has to be seen.
+    marker = sys.argv[3] + ".launch"
+    with open(marker, "x", encoding="utf-8") as handle:
+        handle.write("failure" if retry else "slow")
+    try:
+        shell("am", "start", "-W", "-n", component)
+        if retry:
+            find("暂时连不上工作台")
+            before = find("切换工作台", bounds=True)
+            find("重试", tap=True)
+            find("正在重试…")
+            if find("切换工作台", tap=True, bounds=True, alongside="查看连接状态") != before:
+                raise RuntimeError("Retry moved the Hub switch")
+        else:
+            find("切换工作台", tap=True, alongside="手机设置")
+        find("保留当前连接", tap=True)
+    finally:
+        os.unlink(marker)
 
 
 def verify_public_entries():
@@ -470,6 +555,36 @@ def check_project_filter(computer, conversation):
     find(conversation, match="contains")
 
 
+def check_shared_sources():
+    # The phone saved the conversation on the primary and executed it on
+    # the laptop. Check a real body match before leaving for Usage.
+    find("搜索会话", tap=True)
+    find("搜正文", tap=True)
+    find("android.widget.EditText", tap=True, clickable=True)
+    shell("input", "text", "back186")
+    find("sample · 笔记本", match="contains")
+    find("hello182", tap=True, match="contains")
+    find("正文搜索 · 只读片段", match="contains")
+    find("笔记本 · sample", match="contains")
+    find("打开完整会话")
+    find("返回", tap=True, clickable=True)
+    find("sample · 笔记本", match="contains")
+    find("会话列表", tap=True, clickable=True)
+    find("用量统计", tap=True)
+    find("Token 用量", match="contains")
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1])
+    for _ in range(4):
+        if any(can_tap(n, "项目") for n in snapshot(reader)):
+            break
+        shell("input", "swipe", str(width // 2), str(height * 3 // 4),
+              str(width // 2), str(height // 4), "420")
+        time.sleep(0.35)
+    find("项目", tap=True, clickable=True)
+    for label in ("sample · 书房电脑（主电脑）", "sample · 笔记本"):
+        find(label, match="contains")
+    print("Phone matched the laptop conversation and both same-named usage groups", flush=True)
+
+
 def verify_remote_project():
     """Drive the shared workbench's real paired node with a disposable T3 CLI."""
     find("新建会话", tap=True, clickable=True)
@@ -589,6 +704,7 @@ def verify_remote_project():
     verify_approval_reminder()
     check_project_filter("笔记本", "hello182")
     find("全部项目", tap=True, clickable=True)
+    check_shared_sources()
     # The tab's accessible label now also contains its approval count.
     find("今天", tap=True, clickable=True, match="contains")
     find("新建会话", tap=True, clickable=True)
@@ -637,9 +753,7 @@ def add_workbench(code):
     find("添加工作台", tap=True)
     find("连接保存会话的工作台。进入「新建会话」后可以选执行电脑。")
     find("输入配对码或粘贴邀请", tap=True)
-    find("android:id/edit", tap=True)
-    shell("input", "text", code)
-    shell("input", "keyevent", "KEYCODE_ENTER")
+    enter_invitation(code)
 
 
 def verify_workspaces(draft):
@@ -904,16 +1018,8 @@ if previous:
 find("关闭", tap=True)
 find("输入配对码或粘贴邀请", tap=True)
 find("粘贴邀请")
-find("android:id/edit", tap=True)
-shell("input", "text", sys.argv[1])
-shell("input", "keyevent", "KEYCODE_ENTER")
-pairing_result = ("运行概览", "未连上电脑")
-if find(pairing_result, match="contains").startswith("未连上电脑"):
-    print("First pairing request failed; retrying the visible request once", flush=True)
-    find("请求配对", tap=True)
-    time.sleep(0.35)  # Let the retry replace the previous error screen.
-    if find(pairing_result, match="contains").startswith("未连上电脑"):
-        raise RuntimeError("Pairing failed twice. Check emulator connectivity to the local Hub (10.0.2.2).")
+enter_invitation(sys.argv[1])
+wait_for_pairing(sys.argv[1])
 if current:
     verify_paired_release()
     if previous and not checked:

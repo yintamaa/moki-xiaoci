@@ -17,10 +17,12 @@ type Results = {
   feedback: ReactNode; refresh: () => void;
 };
 
-export function DialogueSearch({ term, change, back, useResults, open, title, nodes, position, touch }: {
+export function DialogueSearch({ term, change, back, useResults, open, title, nodes, position, touch,
+  computers = nodes.map(name => ({ name, online: true })), computerName = id => id }: {
   term: string; change: (value: string) => void; back: () => void;
   useResults: (request: DialogueRequest | null) => Results; open: (hit: DialogueHit, position: DialoguePosition) => void;
   title: (hit: DialogueHit, node: string) => string; nodes: string[];
+  computers?: readonly { name: string; online: boolean }[]; computerName?: (id: string) => string;
   position?: DialoguePosition; touch: boolean;
 }) {
   const [node, setNode] = useState(position?.node ?? "");
@@ -31,8 +33,14 @@ export function DialogueSearch({ term, change, back, useResults, open, title, no
   const list = useRef<HTMLDivElement>(null);
   const restore = useRef(position?.top);
   const query = term.trim();
-  const offline = !!node && !nodes.includes(node);
-  const ready = !!query && !composing && !offline && (!node || submitted === query);
+  // The window inventory and connection status can arrive in either order.
+  // Keep the selected ID even when it goes missing. A matching name is not a target.
+  const selected = computers.find(item => item.name === node);
+  const blocked = !node ? "" : !selected ? tr("暂时无法确认执行电脑的连接")
+    : !selected.online ? tr("「{0}」未连接", computerName(node))
+    : !nodes.includes(node) ? tr("「{0}」在线，暂未列出可查的原窗口。", computerName(node)) : "";
+  useEffect(() => { if (blocked) submit(""); }, [blocked]);
+  const ready = !!query && !composing && !blocked && (!node || submitted === query);
   const result = useResults(ready ? { query, before: trail[trail.length - 1], node } : null);
   const current = ready && !result.busy && !result.error ? result.data : undefined;
   const hits = current?.hits ?? [];
@@ -63,7 +71,7 @@ export function DialogueSearch({ term, change, back, useResults, open, title, no
           if (event.key === "Enter") {
             event.preventDefault();
             if (event.repeat) return;
-            if (node && !ready && !offline) submit(query);
+            if (node && !ready && !blocked) submit(query);
             else if (hits[index]) choose(hits[index], index);
           }
           if (hits.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
@@ -73,7 +81,7 @@ export function DialogueSearch({ term, change, back, useResults, open, title, no
             list.current?.children[next]?.scrollIntoView({ block: "nearest" });
           }
         }}/>
-      {node && <button className="btn" disabled={!query || composing || offline || ready && result.busy} onClick={() => {
+      {node && <button className="btn" disabled={!query || composing || !!blocked || ready && result.busy} onClick={() => {
         if (ready) result.refresh();
         else submit(query);
       }}><Search size={14}/>{tr("搜索")}</button>}
@@ -82,13 +90,14 @@ export function DialogueSearch({ term, change, back, useResults, open, title, no
       <select className="session-view" aria-label={tr("正文搜索范围")} value={node}
         onChange={event => { setNode(event.target.value); submit(""); page([]); }}>
         <option value="">{tr("工作台对话")}</option>
-        {offline && <option value={node}>{tr("原窗口 ·")} {node}{tr("（离线）")}</option>}
-        {nodes.map(name => <option key={name} value={name}>{tr("原窗口 ·")} {name}</option>)}
+        {node && !selected && <option value={node}>{tr("原窗口")}</option>}
+        {computers.map(({ name, online }) => <option key={name} value={name}>{tr("原窗口 ·")} {computerName(name)}
+          {!online ? tr("（离线）") : !nodes.includes(name) ? tr("（暂无原窗口）") : ""}</option>)}
       </select>
-      <span>{node ? tr("点搜索后将关键词发往这台电脑，仅查已列出的原窗口") : tr("所有来源，含小刺、已关闭和已隐藏的会话")}</span>
+      {!blocked && <span>{node ? tr("点搜索后将关键词发往「{0}」，仅查已列出的原窗口。", computerName(node)) : tr("所有来源，含小刺、已关闭和已隐藏的会话")}</span>}
     </div>
     <div ref={list} className="modal-results dialogue-results" aria-label={tr("正文搜索结果")}>
-      {offline ? <p role="status" className="modal-hint">{tr("这台电脑暂时没有可查的原窗口，请检查连接或切换搜索范围")}</p>
+      {blocked ? <p role="status" className="modal-hint">{blocked}</p>
         : !ready ? <p className="modal-hint">{node ? tr("输入关键词后点搜索") : tr("查找指令、回复和报错。原窗口需另选在线电脑。")}</p>
         : result.error || result.busy ? <div className="modal-hint">{result.feedback}</div>
         : hits.map((hit, offset) => <button type="button" key={hit.id + ":" + hit.seq}
@@ -97,7 +106,7 @@ export function DialogueSearch({ term, change, back, useResults, open, title, no
             <b>{title(hit, node) || hit.title || hit.id}</b>
             <span className="dialogue-snippet">{hit.prefix}<mark>{hit.text}</mark>{hit.suffix}</span>
             <small>{[hit.type === "user" ? tr("我") : hit.type === "error" ? tr("报错") : hit.role === "main" ? tr("小刺") : "Agent",
-              hit.workspace, hit.node, hit.runtime, hit.at > 0 && new Date(hit.at).toLocaleString(locale())].filter(Boolean).join(" · ")}</small>
+              hit.workspace, (node || hit.node) && computerName(node || hit.node), hit.runtime, hit.at > 0 && new Date(hit.at).toLocaleString(locale())].filter(Boolean).join(" · ")}</small>
           </span>
         </button>)}
       {ready && !result.busy && !result.error && !hits.length &&

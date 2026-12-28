@@ -45,6 +45,70 @@ func via(p Peer, kind pairing.Path, addr string) Peer {
 }
 
 func (n *Node) probeRoutes(parent context.Context, p Peer) (Peer, []pairing.Check, error) {
+	next, checks, err := n.probeRouteSet(parent, p)
+	if parent.Err() != nil {
+		return p, checks, parent.Err()
+	}
+	if err != nil {
+		// An older client may have cached a replacement that never worked.
+		// Only recheck the pinned private origin for the same configured
+		// path. Do not resurrect a removed path, relay or Serve name.
+		kind := pairing.PrivatePath(p.Address)
+		current := nodeRoutes(p).Address(kind)
+		if routeDenied(err) || p.ID == "" || !p.LAN || p.Relay || current == "" || current == p.Address {
+			return p, checks, err
+		}
+		original := p
+		original.Routes = pairing.Routes{}
+		recovered, verified, retryErr := n.probeRouteSet(parent, original)
+		if parent.Err() != nil {
+			return p, checks, parent.Err()
+		}
+		if retryErr != nil {
+			if routeDenied(retryErr) {
+				return p, verified, retryErr
+			}
+			return p, checks, err
+		}
+		// Keep the other paths and their checks. They can be the only
+		// way back after a restart on another network.
+		recovered.Routes = p.Routes
+		recovered.Routes.Set(kind, p.Address)
+		for i, c := range verified {
+			if c.Kind == kind {
+				checks[i] = c
+			}
+		}
+		return recovered, checks, nil
+	}
+	if nodeRoutes(next) == nodeRoutes(p) {
+		return next, checks, nil
+	}
+	// An authenticated advertisement is a hint, not a connectivity
+	// check. Never label a third address with the second one's result.
+	verified, updated, refreshErr := n.probeRouteSet(parent, next)
+	if parent.Err() != nil {
+		return p, checks, parent.Err()
+	}
+	if refreshErr == nil {
+		verified.Routes = next.Routes
+		return verified, updated, nil
+	}
+	if routeDenied(refreshErr) {
+		return p, updated, refreshErr
+	}
+	next.Routes = p.Routes
+	return next, checks, nil
+}
+
+func routeDenied(err error) bool {
+	return errors.Is(err, pairing.ErrRevoked) || errors.Is(err, errWorkbenchAccess) || errors.Is(err, errTargetSecondary)
+}
+
+func (n *Node) probeRouteSet(parent context.Context, p Peer) (Peer, []pairing.Check, error) {
+	if err := parent.Err(); err != nil {
+		return p, nil, err
+	}
 	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
 	defer cancel()
 	type result struct {
@@ -76,13 +140,18 @@ func (n *Node) probeRoutes(parent context.Context, p Peer) (Peer, []pairing.Chec
 		return err
 	})
 	best := pairing.Preferred(checks)
-	if best == "" {
-		for _, r := range results {
-			if errors.Is(r.err, pairing.ErrRevoked) {
-				n.desktopNames.Store(p.ID, desktopIdentity{revoked: true})
-				return p, checks, pairing.ErrRevoked
-			}
+	for _, r := range results {
+		if errors.Is(r.err, pairing.ErrRevoked) {
+			n.desktopNames.Store(p.ID, desktopIdentity{revoked: true})
+			return p, checks, pairing.ErrRevoked
 		}
+	}
+	for _, k := range pairing.Paths() {
+		if err := results[k].err; routeDenied(err) {
+			return p, checks, err
+		}
+	}
+	if best == "" {
 		for _, k := range pairing.Paths() {
 			if e := results[k].err; e != nil {
 				return p, checks, e
@@ -145,11 +214,6 @@ func (m *nodePaths) probe(ctx context.Context) (Peer, []pairing.Check, error) {
 	next, checks, err := m.n.probeRoutes(ctx, p)
 	if ctx.Err() != nil {
 		return p, checks, ctx.Err()
-	}
-	if err == nil && nodeRoutes(next) != nodeRoutes(p) {
-		// A legacy node learns the other routes on its first successful
-		// heartbeat. Check them now, before selecting its one real stream.
-		next, checks, err = m.n.probeRoutes(ctx, next)
 	}
 	m.mu.Lock()
 	m.target, m.checks = next, checks

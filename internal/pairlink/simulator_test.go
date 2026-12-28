@@ -298,7 +298,7 @@ func TestPhoneSimulator(t *testing.T) {
 	progressRead := make(chan uint32, 1)
 	var restarts, slowLoads atomic.Uint32
 	signedAndroid := platform == "android" && os.Getenv("UPGRADE_TO") != ""
-	var opened atomic.Bool
+	launch := os.Getenv("MOKI_TEST_ANDROID_LAUNCH")
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/approvals/") {
 			// A preview and a cancelled prompt must still produce zero writes.
@@ -461,6 +461,13 @@ func TestPhoneSimulator(t *testing.T) {
 			phone(false, w, r)
 			return
 		}
+		// Searching task text is a read even though it uses POST to keep
+		// the query out of URLs. Use the ordinary phone handler, never
+		// the settings panel, and only the isolated test workbench.
+		if offline != "" && r.Method == http.MethodPost && r.URL.Path == "/api/tasks/search" {
+			phone(false, w, r)
+			return
+		}
 		if manager || r.Method != http.MethodGet {
 			http.Error(w, "read only", 403)
 			return
@@ -515,26 +522,23 @@ func TestPhoneSimulator(t *testing.T) {
 				http.Error(w, "handoff reconnect", http.StatusServiceUnavailable)
 				return
 			}
-			// Both clients relaunch twice with an unsent draft. First
-			// delay the document. Then fail once and delay its retry so
-			// the switch can also be exercised on the native error page.
-			// The signed APK checks relaunch immediately after writing a
-			// draft, without editing a memory. Allow the first document.
-			if offline == "" && (undos.Load() > 0 || (signedAndroid && opened.Swap(true))) {
-				// Reloading the first iOS scenario must not consume the next
-				// launch's failure. Keep the separate Android sequence intact.
+			// Both clients relaunch twice with a draft. Bind the delay and
+			// HTTP 503 to the intended launch, independently of automatic
+			// WebView reloads or cancelled requests in earlier scenarios.
+			if offline == "" {
+				scenario := r.URL.Query().Get("simulator_case")
+				if platform == "android" {
+					data, _ := os.ReadFile(launch)
+					scenario = string(data)
+				}
 				var attempt uint32
-				if platform == "ios" {
-					switch r.URL.Query().Get("simulator_case") {
-					case "slow":
-						if slowLoads.Add(1) == 1 {
-							attempt = 1
-						}
-					case "failure":
-						attempt = restarts.Add(1) + 1
+				switch scenario {
+				case "slow":
+					if slowLoads.Add(1) == 1 {
+						attempt = 1
 					}
-				} else {
-					attempt = restarts.Add(1)
+				case "failure":
+					attempt = restarts.Add(1) + 1
 				}
 				fmt.Println("Simulator document scenario", attempt)
 				delay := 15 * time.Second
@@ -829,12 +833,35 @@ func mobileReceiver(t *testing.T, h *Hub, host string, primary bool, closed chan
 	mux.HandleFunc("/link/health", func(w http.ResponseWriter, r *http.Request) {
 		h.phoneRequest(w, r, pairing.LAN)
 	})
-	mux.HandleFunc("/link/phone", h.enroll)
+	mux.HandleFunc("/link/phone", traceSimulatorEnrollment(h.enroll, primary, os.Stdout))
 	mux.HandleFunc("/", h.workbench)
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 8 * time.Second}
 	tlsCfg := &tls.Config{GetCertificate: rotatingCertificate(host, key, der, time.Now), MinVersion: tls.VersionTLS12}
 	go func() { closed <- srv.Serve(tls.NewListener(ln, tlsCfg)) }()
 	return srv, code
+}
+
+type simulatorEnrollmentResponse struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *simulatorEnrollmentResponse) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
+// Both the initial request and confirmation checks use /link/phone. Trace
+// transport progress only, without logging invitations, identities or bodies.
+func traceSimulatorEnrollment(enroll http.HandlerFunc, primary bool, log io.Writer) http.HandlerFunc {
+	var requests atomic.Uint32
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := requests.Add(1)
+		fmt.Fprintf(log, "Simulator /link/phone primary=%t request=%d received\n", primary, id)
+		out := &simulatorEnrollmentResponse{ResponseWriter: w, status: http.StatusOK}
+		enroll(out, r)
+		fmt.Fprintf(log, "Simulator /link/phone primary=%t request=%d HTTP %d\n", primary, id, out.status)
+	}
 }
 
 func approveSimulatorPhone(t *testing.T, h *Hub, manage bool) bool {

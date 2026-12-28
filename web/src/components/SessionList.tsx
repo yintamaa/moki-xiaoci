@@ -1,4 +1,5 @@
 import { locale, tr } from "@life-agent/language/locale";
+import { useComputerName } from "../packages/workspace-picker/computer";
 import { useComputerProgress } from "../packages/workspace-picker/progress";
 import { useNewDrafts } from "../lib/useTaskDraft";
 import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Pencil, Pin, PinOff, Plus, Search, SlidersHorizontal, X } from "lucide-react";
@@ -355,6 +356,7 @@ export function SessionPicker({ initial, browseByTouch, mobile, position, rememb
   const targetLabel = useId();
   const scrollRequested = useRef(false);
   const { entries, allEntries, projectEntries, projects, display } = props.sessions;
+  const computerName = useComputerName();
   const pageSize = display.value.groupSize;
   const [limit, setLimit] = useState(position?.limit ?? pageSize);
   const { expanded, toggle, setExpanded } = useExpanded(position?.expanded);
@@ -439,6 +441,7 @@ export function SessionPicker({ initial, browseByTouch, mobile, position, rememb
   });
   if (dialogue) return <>{mobile?.header(null, rememberList)}<DialogueSearch term={query} change={value => { setQuery(value); reset(); }}
     useResults={useDialogueResults} touch={browseByTouch} position={position?.dialogue}
+    computers={props.sessions.nodes} computerName={computerName}
     nodes={[...new Set(allEntries.filter(item => parseOutsideKey(item.id)).map(item => item.node))]}
     title={(hit, node) => props.sessions.alias(node ? outsideKey({ node, id: hit.id }) : hit.id) || hit.title}
     back={() => { showDialogue(false); reset(); }} open={(hit, dialogue) => {

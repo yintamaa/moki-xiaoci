@@ -42,7 +42,10 @@ export function sum(rows: Totals[]): Totals {
   return result;
 }
 
-export function breakdown(rows: Bucket[], group: Group, names: Record<string, string>) {
+// A display name can change or be shared by two computers. Keep raw node
+// keys for grouping and use the host's labels only when rendering a row.
+export type ComputerName = (node: string) => string;
+export function breakdown(rows: Bucket[], group: Group, names: Record<string, string>, computerName: ComputerName = id => id) {
   const groups = new Map<string, Bucket[]>();
   for (const row of rows) {
     const key = group === "workspace" ? JSON.stringify([row.node, row.workspace]) : String(row[group]);
@@ -52,7 +55,8 @@ export function breakdown(rows: Bucket[], group: Group, names: Record<string, st
   return Array.from(groups, ([key, entries]) => {
     const first = entries[0];
     const label = group === "hour" ? `${key.padStart(2, "0")}:00 – ${key.padStart(2, "0")}:59`
-      : group === "workspace" ? `${first.workspace || tr("未记录项目")} · ${first.node || tr("未知电脑")}`
+      : group === "workspace" ? `${first.workspace || tr("未记录项目")} · ${first.node ? computerName(first.node) : tr("未知电脑")}`
+      : group === "node" && key ? computerName(key)
       : group === "runtime" && Object.prototype.hasOwnProperty.call(names, key) ? names[key] : key || tr("未记录{0}", tr(groupNames[group]));
     return { key, label, stats: sum(entries) };
   }).sort((left, right) => total(right.stats) - total(left.stats) || right.stats.records - left.stats.records);

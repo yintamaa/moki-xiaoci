@@ -1,5 +1,6 @@
 import { isEnglish, locale, tr } from "@life-agent/language/locale";
 import { useEffect, useRef, useState } from "react";
+import type { ComputerName } from "./stats";
 
 export type QuotaTarget = { node: string; runtime?: string; status: string; result?: Quota; at?: number };
 type Window = { group?: string; minutes: number; remaining_percent?: number; remaining_count?: number; resets_at?: number };
@@ -142,7 +143,9 @@ function groupTitle(group: string) {
     : group.startsWith("#") ? tr("模型组") + " " + group : group;
 }
 
-export function QuotaView({ rows, names, retry }: { rows: Row[]; names: Record<string,string>; retry: (row: Row) => void }) {
+export function QuotaView({ rows, names, retry, computerName = id => id }: {
+  rows: Row[]; names: Record<string,string>; retry: (row: Row) => void; computerName?: ComputerName;
+}) {
   const [, setNow] = useState(Date.now);
   const now = Date.now();
   useEffect(() => {
@@ -156,17 +159,19 @@ export function QuotaView({ rows, names, retry }: { rows: Row[]; names: Record<s
   const other = (row: Row) => ["missing", "disabled", "detected"].includes(row.status);
   const inactive = rows.filter(other);
   const render = (row: Row) => {
-    const name = row.runtime ? names[row.runtime] || row.runtime : row.node;
+    const computer = row.node ? computerName(row.node) : tr("未知电脑");
+    const name = row.runtime ? names[row.runtime] || row.runtime : computer;
+    const target = row.runtime ? name + " · " + computer : name;
     const result = row.result;
     const windows = result?.windows ?? [];
     const retryable = ["failed", "timeout", "unreported"].includes(row.status);
-    return <section className="quota-card" key={key(row)} aria-label={name + (row.runtime ? " · " + row.node : "")}
+    return <section className="quota-card" key={key(row)} aria-label={target}
       aria-live="polite" aria-busy={row.status === "loading"}>
       <div className="usage-line">
         <h3>{name}{result?.plan && <span className="quota-plan">{result.plan}</span>}</h3>
-        {row.runtime && <span className="quota-node">{row.node}</span>}
+        {row.runtime && <span className="quota-node">{computer}</span>}
         {!!row.at && <span>{tr("{0} 读取", resetDate(row.at / 1000))}</span>}
-        {retryable && <button type="button" aria-label={tr("重试查询") + " " + name + " · " + row.node} onClick={() => retry(row)}>{tr("重试")}</button>}
+        {retryable && <button type="button" aria-label={tr("重试查询") + " " + target} onClick={() => retry(row)}>{tr("重试")}</button>}
       </div>
       {row.status !== "ok" && result?.status === "ok" && <p className="usage-note">{tr("仍显示上次结果。")}</p>}
       {row.status !== "ok" && <p className="usage-note">{statusText(row)}</p>}

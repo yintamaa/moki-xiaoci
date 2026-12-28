@@ -740,6 +740,27 @@ final class PairingTests: XCTestCase {
             XCTAssertTrue(control(conversation).waitForExistence(timeout: 10))
         }
         allProjects.tap()
+        exact("搜索会话").tap()
+        exact("搜正文").tap()
+        let dialogue = control("搜索对话正文")
+        XCTAssertTrue(dialogue.waitForExistence(timeout: 10))
+        dialogue.tap()
+        dialogue.typeText("back186")
+        XCTAssertTrue(control("sample · 笔记本").waitForExistence(timeout: 10))
+        control("hello182").tap()
+        XCTAssertTrue(control("正文搜索 · 只读片段").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("笔记本 · sample").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("打开完整会话").exists)
+        web.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(control("sample · 笔记本").waitForExistence(timeout: 10))
+        web.buttons["会话列表"].firstMatch.tap()
+        usage.tap()
+        let byProject = web.buttons["项目"].firstMatch
+        XCTAssertTrue(byProject.waitForExistence(timeout: 10))
+        byProject.tap()
+        for label in ["sample · 书房电脑（主电脑）", "sample · 笔记本"] {
+            XCTAssertTrue(control(label).waitForExistence(timeout: 10))
+        }
         web.buttons.matching(NSPredicate(format: "label CONTAINS %@", "今天")).firstMatch.tap()
         // Keep the primary online with a same-named project. The laptop
         // was explicitly chosen, but this new conversation has no text yet.

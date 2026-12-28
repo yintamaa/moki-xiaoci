@@ -1,7 +1,7 @@
 import { tr } from "@life-agent/language/locale";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChartColumn, RefreshCw, X } from "lucide-react";
-import { breakdown, count, groupNames, parts, price, sum, total, type Group, type Tokens, type Totals, type UsageReport } from "./stats";
+import { breakdown, count, groupNames, parts, price, sum, total, type ComputerName, type Group, type Tokens, type Totals, type UsageReport } from "./stats";
 import { QuotaView, useQuota, type QuotaSource } from "./quota";
 import "./usage.css";
 export type { Quota, QuotaSource, QuotaTarget } from "./quota";
@@ -78,7 +78,9 @@ function Calendar({ report, selected, onSelect }: {
   </section>;
 }
 
-export function UsageView({ report, names }: { report: UsageReport; names: Record<string, string> }) {
+export function UsageView({ report, names, computerName }: {
+  report: UsageReport; names: Record<string, string>; computerName?: ComputerName;
+}) {
   const [range, setRange] = useState<number | string>(7);
   const [group, setGroup] = useState<Group>("runtime");
   const today = report.days[report.days.length - 1];
@@ -87,7 +89,7 @@ export function UsageView({ report, names }: { report: UsageReport; names: Recor
   const start = report.days.slice(-(typeof active === "number" ? active : 1))[0];
   const rows = report.rows.filter(row => selected ? row.day === selected : row.day >= start);
   const stats = sum(rows);
-  const groups = breakdown(rows, group, names);
+  const groups = breakdown(rows, group, names, computerName);
   return <>
     <div className="usage-ranges" role="group" aria-label={tr("统计范围")}>
       {ranges.map(days => {
@@ -128,9 +130,12 @@ export function UsageView({ report, names }: { report: UsageReport; names: Recor
   </>;
 }
 
-type UsageSource = { quota?: QuotaSource; load: (signal: AbortSignal) => Promise<UsageReport>; names: Record<string, string> };
+type UsageSource = {
+  quota?: QuotaSource; load: (signal: AbortSignal) => Promise<UsageReport>;
+  names: Record<string, string>; computerName?: ComputerName;
+};
 
-export function UsageButton({ load, quota, names, className = "", label, renderDialog = panel => panel }: UsageSource & {
+export function UsageButton({ load, quota, names, computerName, className = "", label, renderDialog = panel => panel }: UsageSource & {
   className?: string; label?: string; renderDialog?: (panel: ReactNode) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -167,12 +172,12 @@ export function UsageButton({ load, quota, names, className = "", label, renderD
         onKeyDown={event => event.stopPropagation()}
         onCancel={event => { event.preventDefault(); close(); }}
         onClick={event => { if (event.target === event.currentTarget) close(); }}>
-        <UsagePanel load={load} quota={quota} names={names} onClose={close}/>
+        <UsagePanel load={load} quota={quota} names={names} computerName={computerName} onClose={close}/>
       </dialog>)}
   </>;
 }
 
-export function UsagePanel({ load, quota, names, onClose }: UsageSource & { onClose?: () => void }) {
+export function UsagePanel({ load, quota, names, computerName, onClose }: UsageSource & { onClose?: () => void }) {
   const [showQuota, setShowQuota] = useState(false);
   const plans = useQuota(showQuota ? quota : undefined);
   const [report, setReport] = useState<UsageReport>();
@@ -221,9 +226,9 @@ export function UsagePanel({ load, quota, names, onClose }: UsageSource & { onCl
     {issue && <p role="alert">{tr(issue)}{(showQuota ? plans.rows.length > 0 : report) && " " + tr("仍显示上次结果。")}</p>}
     {showQuota && (!issue || plans.rows.length > 0) && (busy && !plans.rows.length
       ? <p className="usage-note" role="status">{tr("正在获取工具列表…")}</p>
-      : <QuotaView rows={plans.rows} names={names} retry={plans.retry}/>)}
+      : <QuotaView rows={plans.rows} names={names} retry={plans.retry} computerName={computerName}/>)}
     {report && <div className="usage-token-body" hidden={showQuota}>
-      <UsageView report={report} names={names}/>
+      <UsageView report={report} names={names} computerName={computerName}/>
     </div>}
   </section>;
 }

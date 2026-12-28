@@ -32,6 +32,7 @@ export function AgentPanel({ summary, full, hidden, displayTitle, refreshOutside
   hubUnavailable?: boolean;
 }) {
   const ext = parseOutsideKey(taskId);
+  const original = ext ? outside?.find(row => row.node === ext.node && row.id === ext.id) : undefined;
   const [version, setVersion] = useState(0);
   useEffect(() => {
     if (ext || focusSeq) return;
@@ -77,11 +78,11 @@ export function AgentPanel({ summary, full, hidden, displayTitle, refreshOutside
         )}
         {focusSeq ? (
           <DialogueContext key={taskId + ":" + focusSeq} id={taskId} seq={focusSeq} onOpen={onOpenFull}
-            title={displayTitle || outside?.find(row => row.node === ext?.node && row.id === ext?.id)?.title}/>
+            title={displayTitle || original?.title} cwd={original?.cwd}/>
         ) : ext ? (
           <OutsideDetail displayTitle={displayTitle} key={taskId} refreshOutside={refreshOutside} onOpen={onOpenFull} node={ext.node} id={ext.id} listed={outside != null}
             retryListing={retryListing} hubUnavailable={hubUnavailable}
-            session={outside?.find((o) => o.node === ext.node && o.id === ext.id)} />
+            session={original} />
         ) : (
           <TaskDetail key={taskId} summary={summary} displayTitle={displayTitle} taskId={taskId} version={version} onChanged={() => setVersion((v) => v + 1)} onOpen={onOpen} onParent={onOpenFull} agentTitles={agentTitles} />
         )}

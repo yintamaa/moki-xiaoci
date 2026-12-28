@@ -128,7 +128,7 @@ export function useSessions(tasks: Task[], outside: (OutsideSession & SessionOri
     if (!Object.values(next[id]).some(Boolean)) delete next[id];
     save({ view, prefs: next });
   }
-  return { entries, allEntries, projectEntries, projects, manual, origin, setOrigin, temporary, update, display, alias: (id: string) => prefs[id]?.alias };
+  return { nodes, entries, allEntries, projectEntries, projects, manual, origin, setOrigin, temporary, update, display, alias: (id: string) => prefs[id]?.alias };
 }
 
 export type Sessions = ReturnType<typeof useSessions>;

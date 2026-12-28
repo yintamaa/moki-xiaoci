@@ -6,10 +6,45 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestDialOrderStaysOnTheVerifiedPeer(t *testing.T) {
+	routes := Routes{LAN: "https://10.0.0.1:32160", Tailscale: "https://100.64.1.2:32160", Relay: "https://relay.example.org"}
+	for _, tc := range []struct {
+		name   string
+		active Path
+		checks []Check
+		want   []Path
+	}{
+		{"cold", "", nil, []Path{LAN, Tailscale, Relay}},
+		{"existing", Tailscale, nil, []Path{Tailscale, LAN, Relay}},
+		{"stale", LAN, []Check{{Kind: LAN, State: "offline"}, {Kind: Tailscale, State: "online"}}, []Path{Tailscale, LAN, Relay}},
+		{"healthy", Relay, []Check{{Kind: Tailscale, State: "online"}, {Kind: Relay, State: "online"}}, []Path{Relay, Tailscale, LAN}},
+		{"removed", "unknown", []Check{{Kind: "unknown", State: "online"}}, []Path{LAN, Tailscale, Relay}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checks, err := routes.DialOrder(tc.active, tc.checks)
+			var got []Path
+			for _, c := range checks {
+				got = append(got, c.Kind)
+			}
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Fatalf("order %v, %v", got, err)
+			}
+		})
+	}
+	routes.Relay = ""
+	if order, err := routes.DialOrder(Relay, nil); err != nil || len(order) != 2 {
+		t.Fatalf("removed relay: %v, %v", order, err)
+	}
+	if order, err := routes.DialOrder(LAN, []Check{{Kind: LAN, State: "online"}, {Kind: Tailscale, State: "revoked"}}); len(order) > 0 || err != ErrRevoked {
+		t.Fatalf("revocation: %v, %v", order, err)
+	}
+}
 
 func TestRoutesAndInvite(t *testing.T) {
 	r := Routes{"https://192.168.1.11:32160", "https://100.64.12.1:32167", "https://relay.example.org"}

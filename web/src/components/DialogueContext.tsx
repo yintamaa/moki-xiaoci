@@ -4,6 +4,7 @@ import { api } from "../api";
 import { parseOutsideKey } from "../lib/agents";
 import { stripActions } from "../packages/topics";
 import { DraftText } from "../packages/priority";
+import { useComputerName } from "../packages/workspace-picker/computer";
 import type { TaskEvent } from "../types";
 import { RichText } from "./TaskDetail";
 
@@ -16,11 +17,18 @@ async function readContext(id: string, seq: number) {
   const visible = events.filter(event => ["user", "result", "error"].includes(event.type) ||
     (!main && event.type === "text"));
   if (!visible.some(event => event.seq === seq)) throw Error(tr("这条记录已变化，请返回重新查找"));
-  return { main, archived: task?.team?.retired, title: task?.title, events: visible.slice(0, 51) };
+  return { main, archived: task?.team?.retired, title: task?.title, events: visible.slice(0, 51),
+    node: outside?.node ?? task?.node, workspace: task?.workspace };
 }
 
-export function DialogueContext({ id, seq, title, onOpen }: {
-  id: string; seq: number; title?: string; onOpen: (id: string) => void;
+export function DialogueSource({ node, workspace }: { node?: string; workspace?: string }) {
+  const computerName = useComputerName();
+  const source = [node && computerName(node), workspace].filter(Boolean).join(" · ");
+  return source ? <div className="task-workdir is-static dialogue-source">{source}</div> : null;
+}
+
+export function DialogueContext({ id, seq, title, cwd, onOpen }: {
+  id: string; seq: number; title?: string; cwd?: string; onOpen: (id: string) => void;
 }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof readContext>>>();
   const [error, fail] = useState("");
@@ -57,6 +65,7 @@ export function DialogueContext({ id, seq, title, onOpen }: {
       {data && !data.main && <button className="btn btn-quiet" onClick={() => onOpen(id)}>{tr("打开完整会话")}</button>}
       {data?.main && !data.archived && <a className="btn btn-quiet" href={"#/xiaoci?topic=current&from=" + encodeURIComponent(id)}>{tr("继续对话")}</a>}
     </header>
+    {data && !error && <DialogueSource node={data.node} workspace={data.workspace ?? cwd}/>}
     <div className="thread-body task-body dialogue-context">
       {error ? <div role="alert">{error} <button className="btn" onClick={() => retry(value => value + 1)}>{tr("重试")}</button></div>
         : data ? data.events.map(render) : <p role="status">{tr("正在定位原文…")}</p>}

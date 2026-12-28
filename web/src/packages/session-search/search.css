@@ -3,7 +3,9 @@
   display: flex; gap: 10px; align-items: center; padding: 9px 14px;
   color: var(--text-2, CanvasText); font-size: 12px;
 }
-.dialogue-scope select { flex: none; }
+.dialogue-scope { flex-wrap: wrap; }
+.dialogue-scope select { flex: none; max-width: 100%; }
+.dialogue-scope > span { flex: 1 1 220px; overflow-wrap: anywhere; }
 .dialogue-pages { justify-content: center; }
 .dialogue-results .hit { padding-block: 12px; }
 .dialogue-results .hit:hover { background: var(--hover, #8882); }
@@ -14,6 +16,7 @@
 .dialogue-results .hit-main small { padding: 0; overflow-wrap: anywhere; }
 .dialogue-input:has(input:focus) ~ .dialogue-results .is-cursor { outline: 2px solid currentColor; outline-offset: -2px; }
 .dialogue-match { border-radius: 10px; outline: 2px solid var(--accent, Highlight); outline-offset: 3px; scroll-margin: 16px; }
+.dialogue-source { overflow-wrap: anywhere; max-height: 6em; overflow: auto; }
 @media (pointer: coarse), (max-width: 760px) {
   .dialogue-pages button, .dialogue-input button, .dialogue-scope select { min-height: 48px; }
   .dialogue-input .btn { padding-inline: 6px; }

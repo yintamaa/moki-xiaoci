@@ -213,3 +213,35 @@ func Preferred(checks []Check) Path {
 	}
 	return ""
 }
+
+// DialOrder lists only configured paths for one pinned peer. Keep the
+// current stream's path first among equally healthy candidates. A revoked
+// identity rules out every path, even on a previously healthy network.
+// The caller may try the next path only before sending the user's request.
+func (r Routes) DialOrder(active Path, checks []Check) ([]Check, error) {
+	known := make(map[Path]Check, len(checks))
+	for _, c := range checks {
+		if c.State == "revoked" {
+			return nil, ErrRevoked
+		}
+		known[c.Kind] = c
+	}
+	order := make([]Check, 0, 3)
+	paths := Paths()
+	for _, healthy := range []bool{true, false} {
+		for _, kind := range append([]Path{active}, paths[:]...) {
+			if r.Address(kind) == "" {
+				continue
+			}
+			check, ok := known[kind]
+			if !ok {
+				check = Check{Kind: kind, State: "checking"}
+			}
+			if (check.State == "online") == healthy {
+				order = append(order, check)
+				r.Set(kind, "")
+			}
+		}
+	}
+	return order, nil
+}

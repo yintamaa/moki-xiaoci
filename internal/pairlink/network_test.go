@@ -99,9 +99,21 @@ func TestPhoneOverRelay(t *testing.T) {
 	h, err := NewHub(ctx, t.TempDir(), "Phone Hub", nil)
 	must(t, err)
 	cancelled := make(chan struct{})
+	receipt := bytes.Repeat([]byte("mobile-receipt!!"), 2048)
 	h.ConfigureNetwork(func(manage bool, w http.ResponseWriter, r *http.Request) {
 		if manage || r.Header.Get("Authorization") != "" {
 			t.Error("bad phone grant")
+		}
+		if r.URL.Path == "/api/close" {
+			if !r.Close {
+				t.Error("expected Connection: close")
+			}
+			w.Header().Set("Connection", "close")
+			w.Header().Set("Content-Length", fmt.Sprint(len(receipt)))
+			if n, err := w.Write(receipt); err != nil || n != len(receipt) {
+				t.Errorf("wrote %d/%d: %v", n, len(receipt), err)
+			}
+			return
 		}
 		if r.URL.Path == "/api/events" {
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -168,6 +180,21 @@ func TestPhoneOverRelay(t *testing.T) {
 	if string(do(stable, "/api/tasks", token, nil, 200)) != "paired" {
 		t.Fatal("missing workbench")
 	}
+	for i := 0; i < 4; i++ {
+		req, err := http.NewRequest("GET", "https://127.0.0.1/api/close", nil)
+		must(t, err)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("User-Agent", "LifeAgentIOS/test")
+		req.Close = true
+		res, err := stable.Do(req)
+		must(t, err)
+		b, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil || res.StatusCode != http.StatusOK || !res.Close || res.ContentLength != int64(len(receipt)) || !bytes.Equal(b, receipt) {
+			t.Fatalf("mobile receipt %d: HTTP %d, close=%v, read %d/%d: %v", i, res.StatusCode, res.Close, len(b), len(receipt), err)
+		}
+	}
+	t.Logf("matched 32 complete %d-byte mobile receipts over fresh relay connections", len(receipt))
 	do(stable, "/link/routes", token, nil, 200)
 	do(stable, "/link/routes", "wrong", nil, 401)
 	peer := h.view().Peers[0]

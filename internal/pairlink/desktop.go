@@ -162,12 +162,6 @@ func (h *Hub) closeDesktopLocked(id string) {
 // request, including reused connections; revoke also closes long-lived SSE.
 func (h *Hub) serveDesktop(c *stream, ch *pairing.Channel) {
 	c.SetDeadline(time.Time{})
-	a, b := net.Pipe()
-	defer a.Close()
-	defer b.Close()
-	go func() { _, _ = io.Copy(b, ch); b.Close() }()
-	go func() { _, _ = io.Copy(ch, b); c.Close() }()
-	done := make(chan struct{})
 	srv := phoneServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.Lock()
 		peer := h.data.Peers[ch.Peer]
@@ -188,16 +182,7 @@ func (h *Hub) serveDesktop(c *stream, ch *pairing.Channel) {
 		r.Header.Del("User-Agent")
 		handler.ServeHTTP(w, r.WithContext(workbench.WithComputer(r.Context(), peer.Name)))
 	}))
-	srv.ConnState = func(_ net.Conn, s http.ConnState) {
-		if s == http.StateClosed {
-			close(done)
-		}
-	}
-	_ = srv.Serve(&onceListener{Conn: a})
-	select {
-	case <-done:
-	case <-h.ctx.Done():
-	}
+	serveHTTPStream(h.ctx, srv, ch, nil)
 }
 
 // A client and its connection pool belong to exactly one running target.
@@ -236,38 +221,53 @@ func (d *desktopClient) open(parent context.Context, op string) (*pairing.Channe
 	defer stop()
 	m := d.paths
 	m.mu.Lock()
-	p, active := m.target, m.active
-	if active == "" {
-		active = pairing.Preferred(m.checks)
-	}
-	m.mu.Unlock()
+	p := m.target
 	routes := nodeRoutes(p)
+	order, err := routes.DialOrder(m.active, m.checks)
+	m.mu.Unlock()
+	if err != nil {
+		return nil, hello{}, err
+	}
 	var last error
-	paths := pairing.Paths()
-	for _, kind := range append([]pairing.Path{active}, paths[:]...) {
-		if addr := routes.Address(kind); addr != "" && kind != "" {
-			routes.Set(kind, "")
-			// Leave enough time to switch paths when the last active network vanishes.
-			dial := ctx
-			var finish context.CancelFunc
-			if routes != (pairing.Routes{}) {
-				dial, finish = context.WithTimeout(ctx, 1700*time.Millisecond)
-			}
-			ch, reply, err := m.n.connect(dial, via(p, kind, addr), op, "")
-			if finish != nil {
-				finish()
-			}
-			if err == nil {
-				if d.ctx.Err() != nil {
-					ch.Close()
-					return nil, hello{}, d.ctx.Err()
+	for i, path := range order {
+		if err := d.ctx.Err(); err != nil {
+			return nil, hello{}, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, hello{}, err
+		}
+		// A slow but healthy private link should not lose two thirds of
+		// its budget to offline backups. Still reserve time for a switch.
+		dial := ctx
+		var finish context.CancelFunc
+		if i+1 < len(order) {
+			budget := 1700 * time.Millisecond
+			if path.State == "online" {
+				// Allow for normal variation around the last successful
+				// handshake, while keeping one second for a backup.
+				if order[i+1].State == "online" {
+					observed := time.Duration(path.LatencyMS) * time.Millisecond
+					budget = min(4*time.Second, max(budget, observed+observed/2))
+				} else {
+					budget = 4 * time.Second
 				}
-				return ch, reply, nil
 			}
-			last = err
-			if ctx.Err() != nil || errors.Is(err, pairing.ErrRevoked) || errors.Is(err, errWorkbenchAccess) {
-				break
+			dial, finish = context.WithTimeout(ctx, budget)
+		}
+		ch, reply, err := m.n.connect(dial, via(p, path.Kind, routes.Address(path.Kind)), op, "")
+		if finish != nil {
+			finish()
+		}
+		if err == nil {
+			if d.ctx.Err() != nil {
+				ch.Close()
+				return nil, hello{}, d.ctx.Err()
 			}
+			return ch, reply, nil
+		}
+		last = err
+		if ctx.Err() != nil || routeDenied(err) {
+			break
 		}
 	}
 	if last == nil {

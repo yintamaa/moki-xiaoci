@@ -22,7 +22,7 @@
 
 `usage.input_tokens` 包含缓存读写，`output_tokens` 包含推理。Codex 交互通知仅在当前回合累计值增长时加 `last`，不用跨轮 `total` 求和。轻量升级和中断前已观测的消耗单独记 `usage`，不产生回复。顶层 `input_tokens` 保留首请求语义。完整的旧 `result.input` 按原格式读取。费用覆盖数与用量覆盖数分开统计。
 
-前端从 `web/src/packages/usage` 导入 `<UsageButton load={load} names={runtimeLabels}/>`、独立页面的 `UsagePanel` 和单轮 `<TurnUsage usage={usage} cost_usd={cost}/>`，依赖 React、lucide-react 和局部样式。按钮打开时才读取数据。宿主按 `AbortSignal` 获取 `UsageReport` 并提供工具名称映射。`UsageShortcut` 通过 `renderDialog` 把浮层挂在页面根部，避免在横竖屏切换时跟随侧栏或底栏隐藏。详见[用量统计](../guide.md#用量统计)。
+前端从 `web/src/packages/usage` 导入 `<UsageButton load={load} names={runtimeLabels}/>`、独立页面的 `UsagePanel` 和单轮 `<TurnUsage usage={usage} cost_usd={cost}/>`，依赖 React、lucide-react 和局部样式。按钮打开时才读取数据。宿主按 `AbortSignal` 获取 `UsageReport` 并提供工具名称映射。给按钮或面板传可选的 `computerName(id)`，即可按工作区菜单的命名显示电脑。统计始终按电脑标识和项目分组，套餐重试按原标识和工具定位，缺省时仍显示原标识。`UsageShortcut` 通过 `renderDialog` 把浮层挂在页面根部，避免在横竖屏切换时跟随侧栏或底栏隐藏。详见[用量统计](../guide.md#用量统计)。
 
 **套餐额度**也在 `pkg/agent`。宿主核对当前工具、登录状态和项目授权后，调用 `agent.SupportsQuota(rt)` 和 `snapshot := agent.ReadQuota(ctx, rt)`。适配器用已配置的本机 CLI 读取账号周期，返回受限的 `agent.Quota`。比例为 0 到 100，重置时间为 Unix 秒，未报数值留空。接收远端结果先检查工具名、连接归属，再调用 `snapshot.Checked(time.Now())`。不要记录原始响应、诊断输出或账号标识。无需额外依赖、外部服务插件或数据表。
 
@@ -62,7 +62,7 @@
 
 **正文检索**用 Go 标准库包 `pkg/dialog`。调用 `matcher, err := (dialog.Search{Query: term}).Compile()`，验证通过后由 `matcher.Find(text, &hit)` 匹配单条可见消息并截取片段。宿主提供消息类型、角色、权限、分页和导航。`POST /api/tasks/search` 查 Hub 事件，`POST /api/outside/{node}/search` 经可选 `outside_search` 请求在线节点读取已列出的文件。请求体为 `query` 与可选 `before`，下一页传上页 `next`，响应禁止缓存。只新增事件排序索引，不另存正文。旧服务无接口时可回到标题查找，旧节点或离线返回明确失败。
 
-`web/src/packages/session-search` 的 `<DialogueSearch term={term} change={setTerm} useResults={useResults} nodes={nodes} title={title} open={open} back={back} touch={touch}/>` 依赖 React、lucide-react 和局部样式。宿主注入支持取消、重试和错误反馈的查询钩子，绑定别名、电脑列表与原文入口，按需用 `position` 恢复。小刺动作块由 Hub `work.StripActions` 和前端 `packages/topics` 的 `stripActions` 处理。独立验证用 `go test ./pkg/dialog` 和各前端包入口的严格类型检查。
+`web/src/packages/session-search` 的 `<DialogueSearch term={term} change={setTerm} useResults={useResults} nodes={nodes} title={title} open={open} back={back} touch={touch}/>` 依赖 React、lucide-react 和局部样式。宿主注入支持取消、重试和错误反馈的查询钩子，绑定别名、电脑列表与原文入口，按需用 `position` 恢复。`nodes` 是有可查询原窗口的电脑标识，可选的 `computers` 提供已登记电脑的 `name` 和 `online`，`computerName(id)` 只负责显示。旧宿主省略这两项时，按 `nodes` 显示可查范围。小刺动作块由 Hub `work.StripActions` 和前端 `packages/topics` 的 `stripActions` 处理。独立验证用 `go test ./pkg/dialog` 和各前端包入口的严格类型检查。
 
 **个人待办**使用标准库包 `pkg/todo`，例如 `c, err := (todo.Change{ID: "a", Title: "提交报销"}).Normalize()`。版本 0 创建，后续提交携带原版本。宿主负责鉴权、去重、版本检查和 SQLite 持久化。创建任务可选传 `personal_id`，在派发前同一事务写入任务及关联，个人完成状态单独维护。
 

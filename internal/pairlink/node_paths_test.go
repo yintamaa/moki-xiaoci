@@ -17,6 +17,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/internal/work"
 	"github.com/yintamaa/life-agent/pkg/pairing"
+	"github.com/yintamaa/life-agent/pkg/workbench"
 )
 
 type advertisedListener struct {
@@ -25,6 +26,208 @@ type advertisedListener struct {
 }
 
 func (l advertisedListener) Addr() net.Addr { return l.address }
+
+// Change the address a paired Hub advertises while keeping the entire
+// handshake, grant and desktop request on the fixture's loopback listener.
+func setFixtureTailAddress(f *personalFixture, ip string) string {
+	f.h.Lock()
+	defer f.h.Unlock()
+	addr := &net.TCPAddr{IP: net.ParseIP(ip), Port: 32160}
+	f.h.lan.links[pairing.Tailscale] = advertisedListener{f.h.lan.listener, addr}
+	return "https://" + addr.String()
+}
+
+func desktopPaths(t *testing.T) (*personalFixture, *nodePaths) {
+	t.Helper()
+	home, err := NewHub(t.Context(), t.TempDir(), "laptop", nil)
+	must(t, err)
+	f := personalClientFixture(t, home)
+	setFixtureTailAddress(f, f.from.IP.String())
+	f.h.ConfigureDesktop(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/nodes" || r.Method != http.MethodGet {
+			t.Error("unexpected desktop request")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}), nil)
+	a := f.action()
+	a.Workbench = true
+	must(t, f.n.act(a))
+	peer := f.n.selected(f.h.id.ID)
+	if peer.Address != f.row.Address || nodeRoutes(peer).Tailscale != peer.Address {
+		t.Fatal("missing original route")
+	}
+	return f, newNodePaths(f.n, peer)
+}
+
+func readDesktop(t *testing.T, m *nodePaths) {
+	t.Helper()
+	client := newDesktopClient(t.Context(), m)
+	v := workbench.Remote(m.target.ID, "test", false)
+	client.check(t.Context(), &v)
+	if v.State != workbench.Ready {
+		t.Fatalf("desktop status %q", v.State)
+	}
+	rec := httptest.NewRecorder()
+	client.proxy.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/nodes", nil))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("desktop project list HTTP %d", rec.Code)
+	}
+}
+
+func TestDesktopKeepsVerifiedRouteWhenNewAddressIsOffline(t *testing.T) {
+	f, m := desktopPaths(t)
+	setFixtureTailAddress(f, "100.64.1.4")
+	next, checks, err := m.probe(t.Context())
+	must(t, err)
+	if pairing.Preferred(checks) != pairing.Tailscale || nodeRoutes(next).Tailscale != f.row.Address ||
+		nodeRoutes(m.target) != nodeRoutes(next) {
+		t.Fatal("first working route was lost after a failed refresh")
+	}
+	readDesktop(t, m)
+}
+
+func TestDesktopChangesTwiceDuringProbe(t *testing.T) {
+	f, m := desktopPaths(t)
+	replacement := setFixtureTailAddress(f, "100.64.1.4")
+	dial := f.n.dial
+	f.n.dial = func(ctx context.Context, addr, path, key, secret string, lan bool) (*websocket.Conn, error) {
+		if addr == replacement {
+			setFixtureTailAddress(f, "100.64.1.5")
+			addr = f.row.Address
+		}
+		return dial(ctx, addr, path, key, secret, lan)
+	}
+	next, checks, err := m.probe(t.Context())
+	must(t, err)
+	if pairing.Preferred(checks) != pairing.Tailscale || nodeRoutes(next).Tailscale != replacement {
+		t.Fatal("published checks with an address they never examined")
+	}
+	readDesktop(t, m)
+}
+
+func TestDesktopRecoversOriginalPrivateRoute(t *testing.T) {
+	f, m := desktopPaths(t)
+	// A previous release saved a stale address book over a valid pairing.
+	m.target.Routes.Tailscale = "https://100.64.1.4:32160"
+	const backup = "https://10.0.0.7:32160"
+	m.target.Routes.LAN = backup
+	next, checks, err := m.probe(t.Context())
+	must(t, err)
+	if nodeRoutes(next).Tailscale != f.row.Address || pairing.Preferred(checks) != pairing.Tailscale {
+		t.Fatal("did not recheck original pairing address")
+	}
+	readDesktop(t, m)
+	if next.Routes.LAN != backup || checks[0].Kind != pairing.LAN || checks[0].State != "offline" {
+		t.Fatal("recovering one path erased a configured backup")
+	}
+	// Restart between heartbeats. Now only the other path works.
+	dial := f.n.dial
+	f.n.dial = func(ctx context.Context, addr, path, key, secret string, lan bool) (*websocket.Conn, error) {
+		if addr != backup {
+			return nil, errors.New("private path offline")
+		}
+		return dial(ctx, f.row.Address, path, key, secret, lan)
+	}
+	reopened := newNodePaths(f.n, next)
+	_, checks, err = reopened.probe(t.Context())
+	must(t, err)
+	if pairing.Preferred(checks) != pairing.LAN {
+		t.Fatal("lost the working path across restart")
+	}
+	readDesktop(t, reopened)
+}
+
+func TestDesktopOnlyHealthyPathGetsTimeToConnect(t *testing.T) {
+	f, m := desktopPaths(t)
+	m.target.Routes.Relay = "https://relay.example.org"
+	m.active = pairing.Tailscale
+	m.checks = []pairing.Check{{Kind: pairing.Tailscale, State: "online"}, {Kind: pairing.Relay, State: "offline"}}
+	dial := f.n.dial
+	f.n.dial = func(ctx context.Context, addr, path, key, secret string, lan bool) (*websocket.Conn, error) {
+		if addr != f.row.Address {
+			return nil, errors.New("alternate path offline")
+		}
+		// A two-second connection is fine for the task link but an old
+		// desktop always cut it off at 1.7 seconds when a backup existed.
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) < 2*time.Second {
+			return nil, context.DeadlineExceeded
+		}
+		return dial(ctx, addr, path, key, secret, lan)
+	}
+	readDesktop(t, m)
+	// A second healthy but even slower path is not a reason to give the
+	// first one less time than its last successful handshake required.
+	m.checks[0].LatencyMS = 2170
+	m.checks[1] = pairing.Check{Kind: pairing.Relay, State: "online", LatencyMS: 3500}
+	readDesktop(t, m)
+}
+
+func TestDesktopStopsOnRevocationDuringRefresh(t *testing.T) {
+	f, m := desktopPaths(t)
+	// Keep the fixture listener open after removing its only peer, so
+	// the next pinned handshake can return the explicit revocation.
+	f.h.Lock()
+	f.h.lan.code, f.h.lan.until = "G008B03NQK8N", time.Now().Add(time.Minute)
+	f.h.Unlock()
+	replacement := setFixtureTailAddress(f, "100.64.1.4")
+	dial := f.n.dial
+	var attempts atomic.Int32
+	f.n.dial = func(ctx context.Context, addr, path, key, secret string, lan bool) (*websocket.Conn, error) {
+		attempts.Add(1)
+		if addr == replacement {
+			if err := f.h.act(Action{Op: "revoke", ID: f.n.id.ID}); err != nil {
+				t.Error(err)
+			}
+			addr = f.row.Address
+		}
+		return dial(ctx, addr, path, key, secret, lan)
+	}
+	before := nodeRoutes(m.target)
+	_, checks, err := m.probe(t.Context())
+	if !errors.Is(err, pairing.ErrRevoked) || pairing.Preferred(checks) != "" || nodeRoutes(m.target) != before {
+		t.Fatalf("revoked during refresh: %v, %v", checks, err)
+	}
+	client := newDesktopClient(t.Context(), m)
+	if _, _, err := client.open(t.Context(), "workbench"); !errors.Is(err, pairing.ErrRevoked) || attempts.Load() != 2 {
+		t.Fatalf("retried a revoked pairing: %v, attempts %d", err, attempts.Load())
+	}
+}
+
+func TestDesktopDoesNotReviveRemovedPath(t *testing.T) {
+	f, m := desktopPaths(t)
+	m.target.Routes = pairing.Routes{LAN: "https://10.0.0.9:32160"}
+	dial := f.n.dial
+	f.n.dial = func(ctx context.Context, addr, path, key, secret string, lan bool) (*websocket.Conn, error) {
+		if addr == f.row.Address {
+			t.Error("revisited a removed path")
+		}
+		return dial(ctx, addr, path, key, secret, lan)
+	}
+	if _, _, err := m.probe(t.Context()); err == nil {
+		t.Fatal("unexpected route recovery")
+	}
+}
+
+func TestDesktopCancelledChangeKeepsPreviousProbe(t *testing.T) {
+	f, m := desktopPaths(t)
+	_, _, err := m.probe(t.Context())
+	must(t, err)
+	before := m.target.Routes
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	replacement := setFixtureTailAddress(f, "100.64.1.4")
+	dial := f.n.dial
+	f.n.dial = func(ctx context.Context, addr, path, key, secret string, lan bool) (*websocket.Conn, error) {
+		if addr == replacement {
+			cancel()
+			return nil, ctx.Err()
+		}
+		return dial(ctx, addr, path, key, secret, lan)
+	}
+	if _, _, err := m.probe(ctx); !errors.Is(err, context.Canceled) || m.target.Routes != before || pairing.Preferred(m.checks) != pairing.Tailscale {
+		t.Fatalf("cancelled refresh changed target: %v", err)
+	}
+}
 
 func TestNodeRoutesKeepExplicitServeAddressSeparate(t *testing.T) {
 	p := Peer{Address: "https://home.example.ts.net", Routes: pairing.Routes{LAN: "https://10.0.0.1:32160", Relay: "https://relay.example.org"}}

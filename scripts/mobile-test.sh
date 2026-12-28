@@ -18,9 +18,10 @@ cleanup() {
     kill -TERM "$pid" 2>/dev/null || true
     wait "$pid" || true
   fi
-  if [ -f "$tmp/second.log" ]; then tail -24 "$tmp/second.log"; fi
-  if [ -f "$tmp/hub.log" ]; then tail -40 "$tmp/hub.log"; fi
-  rm -f "$tmp/mobile.test" "$tmp/hub.log" "$tmp/second.log" "$tmp/offline" "$tmp/offline.node" "$tmp/offline.all" "$tmp/offline.background"
+  # The raw readiness lines are only for the local invitation handoff below.
+  if [ -f "$tmp/second.log" ]; then tail -24 "$tmp/second.log" | sed -E 's/(Simulator (receiver|secondary) ready).*/\1 [redacted]/'; fi
+  if [ -f "$tmp/hub.log" ]; then tail -40 "$tmp/hub.log" | sed -E 's/(Simulator (receiver|secondary) ready).*/\1 [redacted]/'; fi
+  rm -f "$tmp/mobile.test" "$tmp/hub.log" "$tmp/second.log" "$tmp/offline" "$tmp/offline.node" "$tmp/offline.all" "$tmp/offline.background" "$tmp/offline.launch"
   rmdir "$tmp"
 }
 trap cleanup EXIT
@@ -31,7 +32,7 @@ if [ "$MOBILE_TEST_PLATFORM" = ios ] && [ "${2:-}" = --swift-only ]; then
   # the executor's own workbench. No third test port or trust exception.
   linked=1
 else
-  "$tmp/mobile.test" -test.v -test.run '^TestPhoneSimulator$' -test.timeout=30m >"$tmp/hub.log" 2>&1 &
+  MOKI_TEST_ANDROID_LAUNCH="$tmp/offline.launch" "$tmp/mobile.test" -test.v -test.run '^TestPhoneSimulator$' -test.timeout=30m >"$tmp/hub.log" 2>&1 &
   pid=$!
   for _ in $(seq 1 100); do
     if grep -q "Simulator receiver ready" "$tmp/hub.log"; then break; fi

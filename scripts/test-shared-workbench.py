@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 from local_cli_fixture import APPROVAL_CLI, install_cli
 from local_process import LocalProcess
@@ -190,7 +191,7 @@ class Page:
 
 
 class Desktop(Page):
-    def __init__(self, root, binary, name, *, default_names=False, claude_cli=APPROVAL_CLI):
+    def __init__(self, root, binary, name, *, default_names=False, claude_cli=APPROVAL_CLI, history=False):
         # Fixture identity is fixed even when the embedded worker registers
         # under a different name on a second computer's workbench.
         self.root, self.machine, self.process = root / name, name, None
@@ -215,6 +216,15 @@ class Desktop(Page):
         # public label can travel only on the paired loopback task link.
         data = self.root / "data"
         data.mkdir()
+        if history:
+            # These two CLIs have the same title and project name. Only the
+            # existing isolated HOME of each test process contains this text.
+            path = self.root / ".claude" / "projects" / "-sample"
+            path.mkdir(parents=True)
+            sid = str(uuid.uuid4())
+            event = dict(type="user", entrypoint="cli", sessionId=sid, cwd=str(self.repo),
+                         timestamp="2026-12-28T02:00:00Z", message=dict(content="find-body " + name))
+            (path / (sid + ".jsonl")).write_text('{"type":"ai-title","aiTitle":"Sample"}\n' + json.dumps(event) + "\n")
         (data / "hub-pairing.json").write_text(json.dumps(dict(
             Seed=base64.b64encode(os.urandom(32)).decode(), Peers={}, LANHost="192.0.2.1",
             Hidden=not default_names or name == "primary", Display=self.display)))
@@ -225,7 +235,7 @@ push: {{disabled: true}}
 node:
   enabled: true
   name: {self.name}
-  outside: {{disabled: true}}
+  outside: {{disabled: {str(not history).lower()}, control: false}}
   t3: {{enabled: true, path: {json.dumps(str(t3))}}}
   claude_code: {{enabled: true, path: {json.dumps(str(claude))}}}
   approval: {{auto_allow_tools: [], auto_allow_bash: [], timeout: 2m}}
@@ -477,10 +487,10 @@ def decide(first, late, node, task, path, allow):
 
 
 @contextmanager
-def installations(binary, *, default_names=False, third=False, claude_cli=APPROVAL_CLI):
+def installations(binary, *, default_names=False, third=False, claude_cli=APPROVAL_CLI, history=False):
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as cleanup:
         names = ("primary", "second", "third") if third else ("primary", "second")
-        desktops = [Desktop(Path(tmp).resolve(), binary, name, default_names=default_names, claude_cli=claude_cli)
+        desktops = [Desktop(Path(tmp).resolve(), binary, name, default_names=default_names, claude_cli=claude_cli, history=history)
                     for name in names]
         for desktop in desktops:
             cleanup.callback(desktop.stop)
@@ -726,6 +736,47 @@ def defaults(binary):
         print("PASS: two local defaults, automatic registration, computer labels, both approval targets and directories (Claude fixture)")
 
 
+def dialogue_sources(binary):
+    with installations(binary, default_names=True, history=True) as (a, b):
+        b.pair(a, Workbench=True)
+        shared = b.shared()
+        computers(a, b, shared)
+        first = submit(shared, a, "probe-primary")
+        second = submit(a, b, "probe-second")
+
+        def listed():
+            rows = a.api("outside") or []
+            return {row["node"]: row["id"] for row in rows if row["id"].startswith("claude:")}
+
+        wait("both isolated histories", lambda: set(listed()) == {a.name, b.name})
+        ids = listed()
+
+        def search(page, node):
+            path = "outside/" + node.name + "/search"
+            [hit] = page.api(path, dict(query="find-body"))["hits"]
+            assert hit["id"] == ids[node.name] and node.machine in hit["suffix"]
+            original = page.api("outside/" + node.name + "/" + hit["id"] + "/events")
+            assert any(event["seq"] == hit["seq"] for event in original)
+
+        for page in (a, shared):
+            for node in (a, b):
+                search(page, node)
+            found = page.api("tasks/search", dict(query="probe-"))["hits"]
+            assert {(hit["id"], hit["node"]) for hit in found} == {(first, a.name), (second, b.name)}
+            usage = page.api("usage")["rows"]
+            assert {(row["node"], row["workspace"]) for row in usage} == {(a.name, "repo"), (b.name, "repo")}
+            assert {row["node"] for row in page.api("usage/quota")} == {a.name, b.name}
+        b.stop()
+        wait("second computer disconnected", lambda: a.projects() == {a.name: ["repo"]})
+        with a.open("/api/outside/" + b.name + "/search", dict(query="find-body")) as response:
+            assert response.code == 409
+        search(a, a)
+        b.start()
+        wait("original history reconnected", lambda: a.projects() == b.joined_projects and listed() == ids)
+        search(b.shared(), b)
+        print("PASS: two project sources, body matches and usage preserve the original computer across a restart")
+
+
 def three_desktops(binary):
     secondary = "这台电脑已经加入其他工作台"
     wrong_target = "选中的电脑已经加入其他工作台"
@@ -888,6 +939,7 @@ if __name__ == "__main__":
     check(args.binary)
     steer_during_upgrade(args.binary)
     defaults(args.binary)
+    dialogue_sources(args.binary)
     three_desktops(args.binary)
     if args.upgrade_from:
         migration(args.upgrade_from, args.binary)

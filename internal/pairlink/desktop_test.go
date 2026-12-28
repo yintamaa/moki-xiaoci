@@ -20,6 +20,32 @@ import (
 	"github.com/yintamaa/life-agent/pkg/workbench"
 )
 
+func TestDesktopSendsCompleteLastResponseOnce(t *testing.T) {
+	f, paths := desktopPaths(t)
+	var writes atomic.Int32
+	// The HTTP server closes the pipe after a multi-frame response.
+	// An incomplete reply must never be repaired by repeating the POST.
+	payload := strings.Repeat("reply", 7000)
+	f.h.ConfigureDesktop(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/tasks" {
+			t.Error("unexpected desktop request")
+		}
+		_, _ = io.Copy(io.Discard, r.Body)
+		writes.Add(1)
+		w.Header().Set("Connection", "close")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, payload)
+	}), nil)
+	client := newDesktopClient(t.Context(), paths)
+	for i := int32(1); i <= 12; i++ {
+		rec := httptest.NewRecorder()
+		client.proxy.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader("{}")))
+		if rec.Code != http.StatusCreated || rec.Body.String() != payload || writes.Load() != i {
+			t.Fatalf("request %d: HTTP %d, got %d bytes, accepted %d", i, rec.Code, rec.Body.Len(), writes.Load())
+		}
+	}
+}
+
 func TestPersonalWorkbenchRequiresConfirmedChoice(t *testing.T) {
 	for _, test := range []struct {
 		name                 string

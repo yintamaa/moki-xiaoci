@@ -6,16 +6,16 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-186 | 同一工作台跨电脑和手机续聊、选机执行与外置盘访问 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-186.md) | 实机双向派发、主机同线程追问、笔记本 SSH 与 SFTP 外盘读写已通。主机 dd793920，Android 0.6.12 已验正式升级。在验跨机插话，待副机更新和 iOS 界面 |
+| TASK-186 | 同一工作台跨电脑和手机续聊、选机执行与外置盘访问 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-186.md) | 两台 Mac 的 Hub 与执行器已到 3d1f81c2。双向派发、原线程追问及远程外置盘读写通过。副机原首页曾报 503，待实机恢复复验，同名项目和回执候选通过 |
 | TASK-185 | 小刺个性化与八小时自迭代实测 | in_progress | P0 | agent | 2026-12-27 | [context](context/TASK-185.md) | 个人偏好、短名、今日重点已上线，Android 0.6.9 已发。四种工具验证学习、回顾与交付汇报，旧候选已改为先复现，回顾先显示依据。Mac 正式回顾约 13 秒收到完整回复。问偏好是否生效能核对原答复，查询不再增加使用次数 |
 | TASK-184 | 晚间 RSI 选题、运行条件与验证方案 | completed | P1 | agent | 2026-12-27 | [context](context/TASK-184.md) | PA 24 例对照定位 4 处差异，已核对工作台命名、跨端路径和巡检前提。交付评估方案，未启动调度 |
 | TASK-183 | 新建会话默认上次工作区，原窗口连接成功后收起提示 | in_progress | P0 | agent | 2026-12-27 | [context](context/TASK-183.md) | 本机已热更新。正式页面、Android 正式包重开、断开重连与升级保留配对通过。iOS 缺模拟器运行时，界面待验 |
 | TASK-182 | 同一工作台选电脑、浏览和创建工作区并免逐次审批启动 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-182.md) | 副机常驻节点已更新，实机两台电脑同名项目可区分。实机双向派发已通，iOS 界面和工具限制见 TASK-186 |
 | TASK-181 | 排查手机端样式错位 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-181.md) | Android 360dp 和 411dp 已验。两个正式版的 72 张首页截图未复现文字重影，其中一张尚在加载。待实体手机与 iOS 界面复验 |
 | TASK-180 | 简化工作台切换和电脑接单来源 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-180.md) | 主机首次常驻升级已完成，Hub 和新任务执行器 c6427bb9 已上线。Android 0.6.12 切换与恢复通过，Windows、iOS 整机待验 |
-| TASK-179 | 部署最新小刺并核对 Tailscale 跨机连接 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-179.md) | 本次协同中的副机从 e6920c8 升至 07a1cca5，已重开并恢复原配对。待副机再上线验证后续版本与跨网接力 |
+| TASK-179 | 部署最新小刺并核对 Tailscale 跨机连接 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-179.md) | 笔记本的 Hub 与新任务执行器升至 3d1f81c2，保留旧常驻进程。已实测双向执行，待笔记本原入口 503 恢复与跨网复验 |
 | TASK-178 | 小刺独立启动与协同平台定位 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-178.md) | 原程序外置盘预检和两次独立服务交接演练通过。原工作台仍有任务和直连，待空闲切换 |
-| TASK-177 | 外置盘本地测试 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-177.md) | 本机 Go、Web、Android 通过，Xcode 初始化通过，待 iOS 组件和本地 Windows |
+| TASK-177 | 外置盘本地测试 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-177.md) | 本机 Go、Web、Android 与 Swift 通过，配对及重试演练已补。待 iOS 运行时及本地 Windows |
 | TASK-176 | 开发缓存回迁与跨平台选盘 | completed | P1 | agent | 2026-12-24 | [context](context/TASK-176.md) | 回迁通用缓存，验证 Go 选盘，明确 Windows 测试盘规则 |
 | TASK-175 | Windows 原生工作台与平台复用核查 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-175.md) | Windows x64 测试包 63f76864 已构建，平台复用核查通过，缺本地 Windows 最新包、真实工具会话和手机实测 |
 | TASK-174 | 缩短交付检查与 iOS 启动恢复 | completed | P0 | agent | 2026-12-24 | [context](context/TASK-174.md) | [主线复用](https://github.com/yintamaa/moki-xiaoci/actions/runs/51604446953) 实测 3 分 01 秒，iOS 启动与界面测试分开计时 |
@@ -43,7 +43,7 @@
 | TASK-151 | 首页选择工作台、连接其他 Hub 与附近发现的现状和设计 | completed | P1 | agent | 2026-12-22 | [context](context/TASK-151.md) | [结论](../docs/knowledge/hub-selection.md)及[离线演示](../docs/ux/hub-picker.html)。核对三 Hub、Android 模拟器和 iOS 连接库，未上线新功能 |
 | TASK-150 | 消息与会话分开、飞书渠道状态与恢复入口 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-150.md) | 消息与会话已分开，飞书未登记。本机已装 b00bd4b，运行 0f88ee1。待空闲切换、原归档核对、飞书真实恢复和 iOS 原生验证 |
 | TASK-149 | 小刺自动记忆、项目交接和纠错 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-149.md) | 远端主线已含记忆优化。本机升级、回退和忙时保护演练通过。正式切换结果见本机回执，待原生 iOS、真机及其余运行时验证 |
-| TASK-148 | 在用量统计里查询套餐额度 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-148.md) | 正式 Hub 已在后台读取 Codex 和 agy 快照，待真机及其余工具复验 |
+| TASK-148 | 在用量统计里查询套餐额度 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-148.md) | 正式 Hub 已采集 Codex 和 agy。两机同名项目的套餐和指定电脑重试候选通过，待真机及其他工具 |
 | TASK-147 | 工作台右上角中英切换 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-147.md) | 已合入本机主线并安装，Web、Android 模拟器双向切换与草稿恢复通过，待 Hub 空闲启用和 iOS 整机验证 |
 | TASK-146 | 手机未配对时检查更新与应用内升级 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-146.md) | 正式 0.6.11 未配对检查到 0.6.12，下载校验、模拟器覆盖、主机页面与 Swift 源码版本查询通过。待手机安装确认和 iOS 界面 |
 | TASK-145 | 移除旧版工作台，统一新建会话与各端入口 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-145.md) | 已删旧版并合入本机主线。磁盘含更新，原进程有活动任务，空闲后切换并复验正式入口和 iOS |
@@ -55,20 +55,20 @@
 | TASK-139 | 补推本机 Hub、核查后台同步并明确交付推送 | completed | P0 | agent | 2026-12-22 | [context](context/TASK-139.md) | GitHub main 已包含 9b07b02，三分支与主线回读通过。核实后台同步已卸载，写入当轮推送与验证要求 |
 | TASK-138 | 工作台默认思考等级 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-138.md) | 本机 9b07b02 已上线，配置和原会话保留。主线 Web、Android 和 iOS 模拟器检查通过，待真机及真实模型回复复验 |
 | TASK-137 | 手机工作台去掉黑色标题栏、回退保留会话草稿与交互精简 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-137.md) | 9b07b02 已随 TASK-138 上线。Android 0.4.1 实测返回、冷启动、重试和续聊，待正式签名和三端实机复验 |
-| TASK-136 | 三端默认探测局域网、Tailscale 与公网中继并切换 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-136.md) | a1e7dfc 已随 9b07b02 上线。隔离换网及心跳已测，待真实跨网、桌面浏览器和 iOS 验收 |
+| TASK-136 | 三端默认探测局域网、Tailscale 与公网中继并切换 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-136.md) | 本机换网、旧地址恢复、关闭前回执和手机中继已复测。待真实跨网、桌面浏览器和 iOS 验收 |
 | TASK-135 | 公网中继为何限电脑节点与手机跨网接入说明 | completed | P1 | agent | 2026-12-22 | [context](context/TASK-135.md) | 核对本机与三端接入范围，补充配对和换网说明。未改产品或网络，未做真机跨网验证 |
 | TASK-134 | 整理工作区改动并推送主线 | completed | P1 | agent | 2026-12-22 | [context](context/TASK-134.md) | 主工作区已对齐增量包，6c34ad9 与 255a49b 已推送，GitHub main 回读一致 |
 | TASK-133 | 沿用底层 Agent 的原生权限与审批设置 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-133.md) | b655124b 已安装，原进程 c44f49cf 仍在线。当前会话无法连接 tmux，待切换后复验真实回合 |
 | TASK-132 | 本机工作台积压改动合并上线与后续及时更新 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-132.md) | c44f49cf 已在线，节点、网页、用量和 10 条会话关联复核通过。按要求立即升级，已修复一条中断任务状态。真机和续聊待验 |
 | TASK-131 | 会话去重与单一停止入口 | in_progress | P1 | agent | 2026-12-24 | [context](context/TASK-131.md) | 发送键原位停止已上线，三种工具续聊与两端配对模拟器通过，补真机和原窗口实连 |
 | TASK-130 | 共享 Codex 提示和会话中断入口排查 | completed | P1 | agent | 2026-12-21 | [context](context/TASK-130.md) | 核对 3 条平台任务和原窗口索引，三端离线复现提示与停止入口，未改产品 |
-| TASK-129 | 最近会话与项目标签交叉筛选 | in_progress | P1 | agent | 2026-12-25 | [context](context/TASK-129.md) | 「全部项目」栏和下拉菜单 2116158 已在本机上线，Chrome 正式入口点选与查找恢复通过。待外置盘回归、两端设备验收和远端同步 |
+| TASK-129 | 最近会话与项目标签交叉筛选 | in_progress | P1 | agent | 2026-12-25 | [context](context/TASK-129.md) | 工作台筛选已上线。两台电脑同名项目的搜索和用量联验通过，待正式换版与实体手机 |
 | TASK-128 | 小刺 Moki 品牌更名 | in_progress | P1 | agent | 2026-12-25 | [context](context/TASK-128.md) | Hub 与共享页面 1f32c224 已上线，真实 agy 初始化为 Moki。待旧节点空闲重启和手机实测 |
 | TASK-127 | 默认发现运行工具与 Orca 支持清单对照 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-127.md) | 候选包已测 T3 项目启停与公网 TRAE 同名拦截，Orca 对照完成，待正式 Hub、CLI 回复和真机验收 |
-| TASK-126 | 会话查找、紧凑显示、子代理折叠与 Orca 对照 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-126.md) | 列表显示按钮、正文检索和子代理折叠已打包，三端模拟及本机记录只读复验通过，待正式切换和真机验收 |
+| TASK-126 | 会话查找、紧凑显示、子代理折叠与 Orca 对照 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-126.md) | 跨机正文、只读片段与原目标恢复在两种宽度和 Android 模拟器通过，待正式换版与实体手机 |
 | TASK-125 | Orca 源码对照与商业模式 | blocked | P1 | agent | 2026-12-21 | [context](context/TASK-125.md) | 已核对 fd496e6 源码与商业边界，独立克隆受父目录写入与 GitHub 网络限制 |
 | TASK-124 | 减少切换会话与调整思考等级时的扫描等待 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-124.md) | 候选节点同会话冲突读取中位 374→10 毫秒，隔离 Codex 后续档位应用和回读 160→51 毫秒，待正式切换和三端复验 |
-| TASK-123 | 工作台 Agent 用量统计 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-123.md) | TASK-132 正式进程已升级，用量接口返回 30 天数据，三端模拟入口和草稿恢复通过，真机及实发待验 |
+| TASK-123 | 工作台 Agent 用量统计 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-123.md) | 正式工作台可看 30 天用量，两台电脑同名项目分组在配对安装与 Android 模拟器通过，待正式换版及真机 |
 | TASK-122 | 会话切换与思考等级等待耗时排查 | completed | P1 | agent | 2026-12-21 | [context](context/TASK-122.md) | 节点 12 组冲突对照、4 组回放和独立 Codex 回读，定位扫描等待，未变更产品 |
 | TASK-121 | 普通会话插话和后台排队 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-121.md) | 修复跨端撤回回执丢失和存储失败提示，四种工具各在原会话执行新待发一次。在验已配对电脑当轮插话，待手机真机、桌面实键与 TRAE CLI |
 | TASK-120 | 提高单机默认后台并发 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-120.md) | 本机在线节点及新建项目均为 20，隔离 Hub 满载、补位与取消通过。五种运行时真实并发验收待补 |
