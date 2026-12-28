@@ -6,8 +6,8 @@ import { tr, locale } from "@life-agent/language/locale";
 import { isAndroidApp, isIOSApp } from "../lib/push";
 import { StartHere } from "../packages/onboarding";
 import { ActivityDrawer, Overview, DeskActions, PairingURL } from "../packages/desk";
-import { useSessionDraft } from "../lib/useSessionDraft";
-import { useStatusRead } from "../lib/sessionSync";
+import { useConversationDraft } from "../lib/useSessionDraft";
+import { useStatusRead, useTranscript } from "../lib/sessionSync";
 import { useNewDrafts } from "../lib/useTaskDraft";
 import { phoneMenu } from "../packages/phone";
 import { composerKeyDown, composerHints } from "../packages/composer";
@@ -63,7 +63,6 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const { reads, finish, notices, verified, checks } = useDecisions();
   const [notes, setNotes] = useState<Note[]>([]); // 小刺's notes waiting for the user
-  const [ask, setAsk, message] = useSessionDraft("today-ask");
   const hasDraft = useNewDrafts().length > 0;
   const pending = useSyncExternalStore(submission.subscribe, submission.pending);
   const { accepted, error: sendError } = useSyncExternalStore(submission.subscribe, submission.snapshot);
@@ -77,6 +76,11 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
   const dialog = useRef<HTMLDialogElement>(null);
   const [asking, setAsking] = useState(false);
   const [assistant, setAssistant] = useState<AssistantState>();
+  const [askFocused, setAskFocused] = useState(false);
+  const topic = !assistant?.can_start_topic && assistant?.main?.id || "";
+  const { events } = useTranscript(askFocused ? topic : "", assistant?.busy);
+  const editor = useConversationDraft("today-ask", events, { scope: topic });
+  const { text: ask, edit: setAsk, value: message } = editor;
   const loadAssistant = useStatusRead(async signal => {
     try {
       const state = await api.assistant(signal);
@@ -324,7 +328,7 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
     !askCount && !checks && !sources.some(s => s.state !== "disabled") && (emptyNodes || agentOff);
   const live = assistant?.busy && !assistant.can_start_topic && !models.switching;
   const steer = live && !!models.ticket;
-  const { stopAction, stopping } = useAssistantStop(live && peek !== assistant?.main?.id ? assistant?.main : null, pending || asking, load, setNote);
+  const { stopAction, stopping } = useAssistantStop(live && peek !== assistant?.main?.id ? assistant?.main : null, pending || asking, load, setNote, !editor.browsing);
   const askForm = useRef<HTMLFormElement>(null);
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
   const canAsk = !!ask.trim() && !message.retryKey && !asking && !stopping && !models.incomplete;
@@ -346,7 +350,8 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
   const composer = agentOff || onboarding ? null : (
     <form className="home-ask" ref={askForm} onSubmit={e => { e.preventDefault(); submitCurrent(); }}>
       <Sparkles size={19} className="ask-spark" aria-hidden />
-      <textarea rows={1} title={models.reviewSteer ? tr("请先核对上次插话。") : steer ? liveKeys : live ? queueKeys : idleKeys}
+      <textarea {...editor.keys} onFocus={() => setAskFocused(true)} rows={1}
+        title={editor.hint(models.reviewSteer ? tr("请先核对上次插话。") : steer ? liveKeys : live ? queueKeys : idleKeys)}
         onKeyDown={event => composerKeyDown(event, {
           submit: submitCurrent,
           queue: live ? () => submitAsk() : undefined,

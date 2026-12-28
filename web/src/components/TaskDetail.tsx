@@ -11,7 +11,7 @@ import { ApprovalSource } from "./ApprovalSource";
 import { useDecisions, type Decision } from "./useDecisions";
 import { effortName, EffortPicker, nativeEffort } from "../packages/model-picker";
 import { useWithdrawal } from "../lib/useWithdrawal";
-import { useSessionDraft } from "../lib/useSessionDraft";
+import { useConversationDraft, useSessionDraft } from "../lib/useSessionDraft";
 import { draftRequest, sendFailure, useSubmission } from "../lib/useTaskDraft";
 import { ActionDialog, useConfirmation } from "../packages/controls";
 import { Contribute, TurnMemory } from "./Knowledge";
@@ -19,6 +19,7 @@ import { MemoryContext, memoryReplies } from "../packages/memory";
 import { TodayLink } from "./InboxPriorities";
 import { latestCheckIn } from "../packages/priority/checkIn";
 import { TurnUsage } from "../packages/usage";
+import { isAutomaticSession } from "../packages/origin";
 import {
   ArrowUpLeft, Ban, Brain, Check, ChevronRight, CircleAlert, Copy, FileText, Reply, SendHorizontal, ShieldAlert,
   ShieldCheck, ShieldX, Terminal, Users, Wrench, X,
@@ -389,7 +390,12 @@ export function TaskDetail({ summary, pageActive, displayTitle, taskId, version,
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const { reads, finish, notices, verified } = useDecisions();
   const draftKey = "task:" + taskId;
-  const [input, setInput, draft] = useSessionDraft(draftKey);
+  const [deferred, defer] = useState<Delivery>();
+  const editor = useConversationDraft(draftKey, pageActive && task ? events : undefined, {
+    skipInitial: task && (isAutomaticSession(task) || !!task.conversation_id),
+    onRecall: () => defer(undefined),
+  });
+  const { text: input, edit: setInput, value: draft } = editor;
   const reviewSteer = steeringUnconfirmed(draft);
   const [pendingEffort, setPendingEffort] = useSessionDraft("task-effort:" + taskId);
   const adjustable = task?.id === taskId && task.team?.role !== "main" && !task.id.startsWith("delivery-") && task.status !== "done";
@@ -399,7 +405,6 @@ export function TaskDetail({ summary, pageActive, displayTitle, taskId, version,
   const submission = useSubmission(draftKey);
   const busy = submission.busy || !detail;
   const confirmClose = useConfirmation();
-  const [deferred, defer] = useState<Delivery>();
   const pending = task?.controls?.pending;
   const withdrawal = useWithdrawal(taskId);
   const confirmForget = useConfirmation();
@@ -533,8 +538,8 @@ export function TaskDetail({ summary, pageActive, displayTitle, taskId, version,
     !task.session_id && canContinue(task.status);
   const pageWait = canQueue && !task.controls?.queue;
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
-  const keys = reviewSteer ? tr("请先核对上次插话。") : pageWait ? tr("{0} 留在本页等待 · Shift+Enter 换行", queueKey) :
-    ticket ? liveKeys : canQueue ? queueKeys : live ? tr("Shift+Enter 换行") : idleKeys;
+  const keys = editor.hint(reviewSteer ? tr("请先核对上次插话。") : pageWait ? tr("{0} 留在本页等待 · Shift+Enter 换行", queueKey) :
+    ticket ? liveKeys : canQueue ? queueKeys : live ? tr("Shift+Enter 换行") : idleKeys);
   const delivery = task.id.startsWith("delivery-");
   const queued = pending && pending.id !== withdrawal.legacy?.id ? pending : undefined;
   const checkMessage = withdrawal.key && !busy && (withdrawal.legacy
@@ -550,7 +555,7 @@ export function TaskDetail({ summary, pageActive, displayTitle, taskId, version,
     defer(undefined);
     void act(() => api.taskCancel(task.id));
   };
-  const stopAction = live ? { kind: taskStopKind(task), onStop: stop, disabled: busy, shortcut: !deferred && !delivery } : undefined;
+  const stopAction = live ? { kind: taskStopKind(task), onStop: stop, disabled: busy, shortcut: !deferred && !delivery && !editor.browsing } : undefined;
 
   return (
     <section className="task-detail" aria-label={task.title}>
@@ -584,7 +589,7 @@ export function TaskDetail({ summary, pageActive, displayTitle, taskId, version,
       </ActionDialog>}
       {confirmClose.open && <ActionDialog className="draft-confirm" title={tr("关闭任务")} busy={busy} onDismiss={confirmClose.close}>
         <h3>{tr("关闭「{0}」？", displayTitle ?? task.title)}</h3>
-        <p>{tr("关闭后无法继续追问。")}{input && tr("本机还有未发送的草稿。")}</p>
+        <p>{tr("关闭后无法继续追问。")}{editor.stored.text && tr("本机还有未发送的草稿。")}</p>
         <footer>
           <button data-initial-focus className="btn btn-quiet" disabled={busy} onClick={confirmClose.close}>{tr("取消")}</button>
           <button className="btn btn-danger" disabled={busy || !canContinue(task.status)}
@@ -654,7 +659,7 @@ export function TaskDetail({ summary, pageActive, displayTitle, taskId, version,
           {tr("没有收到原会话编号，无法追问。请先在")} {RUNTIME_LABEL[task.runtime]} {tr("核对执行情况，避免重复提交。")}
           <a className="btn btn-ghost" href={"#/new?tool=" + task.runtime}>{tr("新建")} {RUNTIME_LABEL[task.runtime]} {tr("会话")}</a>
         </div>}
-        {(!missingThread || input) && <textarea rows={2} aria-label={tr("继续会话")} title={keys} readOnly={missingThread || busy || reviewSteer} enterKeyHint="send" value={input} disabled={task.status === "done"}
+        {(!missingThread || input) && <textarea {...editor.keys} rows={2} aria-label={tr("继续会话")} title={keys} readOnly={missingThread || busy || reviewSteer} enterKeyHint="send" value={input} disabled={task.status === "done"}
           aria-describedby={composerError ? feedbackId : undefined}
           placeholder={task.status === "done" ? tr("任务已关闭") : task.status === "waiting_approval" ? tr("等待审批中，可以先写草稿") :
             pageWait ? tr("可先写草稿，仅支持留在本页等本轮结束") :

@@ -362,6 +362,8 @@ export const shell = {
   "重试保存": "Retry saving",
   "应用": "Apply",
   // composer
+  "↑↓ 翻看历史 · Esc 恢复草稿": "↑↓ Browse history · Esc Restore draft",
+  " · ↑↓ 历史": " · ↑↓ History",
   "Enter 发送 · Shift+Enter 换行": "Enter to send · Shift+Enter for a new line",
   "{0} 排队 · Shift+Enter 换行": "{0} to queue · Shift+Enter for a new line",
   "Enter 插话 · {0}": "Enter to steer · {0}",

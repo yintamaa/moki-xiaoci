@@ -379,7 +379,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
         </div>}
         {err && <div role="alert" className="composer-err">{err}</div>}
         {nativeNotice && chosen && <p role="status">{nativeNotice}</p>}
-        <textarea ref={goal} autoFocus aria-label={tr("第一条消息")} placeholder={tr("输入消息…")} readOnly={busy}
+        <textarea {...first.keys} ref={goal} autoFocus aria-label={tr("第一条消息")} placeholder={tr("输入消息…")} readOnly={busy}
           rows={2} value={instruction} onChange={e => first.edit(e.target.value, fields)}
           onKeyDown={e => sendOnEnter(e, submit)} title={tr("Enter 发送，Shift+Enter 换行")} />
         <div className="first-tools">

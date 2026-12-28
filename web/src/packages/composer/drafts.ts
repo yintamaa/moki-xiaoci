@@ -6,6 +6,13 @@ export type Draft = Readonly<{
   retryKey?: string;
   retryIntent?: string;
 }>;
+// A recalled line belongs only to the mounted editor until explicitly sent.
+// Its original snapshot still guards against an edit in a second view.
+type Selection = Draft & { original?: Draft };
+export function selectedDraft(original: Draft, text: string): Selection {
+  return text === original.text || original.retryKey ? original : { original, text, fields: original.fields };
+}
+
 const empty: Draft = { text: "", fields: {} };
 type StoragePort = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 type Options = { storage?: () => StoragePort; namespace?: string; maxAge?: number; ready?: Promise<void> };
@@ -105,11 +112,12 @@ export function createDrafts({ storage, namespace = "drafts", maxAge = 86400000,
   // Reserve an operation only on an explicit send. The host describes the
   // target and mode without tickets, secrets, attachments or another copy of
   // the text. An uncertain receipt is never an instruction to resend.
-  function begin(key: string, before: Draft, newKey: () => string, intent?: string) {
-    if (!before.text.trim() || read(key) !== before || pending.has(key)) return;
+  function begin(key: string, before: Selection, newKey: () => string, intent?: string) {
+    const original = before.original ?? before;
+    if (!before.text.trim() || read(key) !== original || pending.has(key) || before.original?.retryKey) return;
     const id = before.retryKey && before.retryIntent === intent ? before.retryKey : newKey();
     pending.add(key);
-    replace(key, before, { ...before, retryKey:id, retryIntent:intent }, "preserve");
+    replace(key, original, { text:before.text, fields:before.fields, retryKey:id, retryIntent:intent }, "preserve");
     const submitted = read(key);
     let done = false;
     return {

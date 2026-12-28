@@ -510,6 +510,11 @@ final class PairingTests: XCTestCase {
         let followUp = web.textViews["继续会话"].firstMatch
         followUp.tap()
         followUp.typeText("reply137")
+        followUp.typeKey(.upArrow, modifierFlags: [])
+        XCTAssertEqual(followUp.value as? String, "界面可以再简洁一点吗？")
+        followUp.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertEqual(followUp.value as? String, "reply137")
+        followUp.typeKey(.upArrow, modifierFlags: [])
         web.buttons["关闭"].firstMatch.tap()
         XCTAssertTrue(activity.waitForExistence(timeout: 10))
         XCTAssertTrue(refreshActivity.waitForExistence(timeout: 10), web.debugDescription)
@@ -713,12 +718,19 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(exact("desktop-replied").waitForExistence(timeout: 20))
         XCTAssertTrue(control("思考等级由原工具管理").waitForExistence(timeout: 10))
         XCTAssertTrue(control("上次发送未确认").waitForExistence(timeout: 10))
+        remoteReply.tap()
+        remoteReply.typeKey(.upArrow, modifierFlags: [])
         XCTAssertEqual(remoteReply.value as? String, "again182")
         web.buttons["发送"].firstMatch.tap()
         let pending = web.textViews.matching(NSPredicate(format: "value == %@", "again182")).firstMatch
         XCTAssertTrue(pending.waitForNonExistence(timeout: 10))
         remoteReply.tap()
         remoteReply.typeText("back186")
+        for (key, expected): (XCUIKeyboardKey, String) in [(.upArrow, "desktop186"), (.upArrow, "again182"),
+                                                           (.downArrow, "desktop186"), (.downArrow, "back186")] {
+            remoteReply.typeKey(key, modifierFlags: [])
+            XCTAssertEqual(remoteReply.value as? String, expected)
+        }
         web.buttons["发送"].firstMatch.tap()
         XCTAssertTrue(exact("phone-replied").waitForExistence(timeout: 20))
         web.buttons["返回"].firstMatch.tap()

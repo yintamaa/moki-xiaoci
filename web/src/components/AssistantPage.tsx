@@ -10,7 +10,7 @@ import { latestCheckIn } from "../packages/priority/checkIn";
 import { composerKeyDown, composerHints, sendOnEnter } from "../packages/composer";
 import { useAssistantStop } from "./useAssistantStop";
 import { TurnButton, TurnOptions } from "../packages/composer/TurnStop";
-import { drafts, useHasDraft, useSessionDraft } from "../lib/useSessionDraft";
+import { drafts, useConversationDraft, useHasDraft, useSessionDraft } from "../lib/useSessionDraft";
 import { ApprovalCard, UnconfirmedTurn } from "./TaskDetail";
 import { needsTurnNotice, unconfirmedTurn } from "../packages/session-sync";
 import { decisionAttention, useDecisions, type Decision } from "./useDecisions";
@@ -441,7 +441,8 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
   const draftKey = blank ? "assistant-new" : "assistant-" + state.main?.id;
   const previousDraft = useHasDraft("assistant-" + state?.main?.id);
   const nextDraft = useHasDraft("assistant-new");
-  const [text, setText, message] = useSessionDraft(draftKey);
+  const editor = useConversationDraft(draftKey, !hidden && topic ? events : undefined);
+  const { text, edit: setText, value: message } = editor;
   const [modeDraft, chooseGoal] = useSessionDraft(draftKey + "-goal", true);
   const goalMode = modeDraft as GoalMode | "";
   const [limitDraft, saveLimit] = useSessionDraft(draftKey + "-limit", true);
@@ -544,14 +545,14 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
   const live = !hidden && !blank && state?.busy && !models.switching && !replyTo && !newGoal && goal?.state !== "paused";
   const steer = live && !!models.ticket;
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
-  const keys = models.reviewSteer ? tr("请先核对上次插话。") : steer ? liveKeys : live ? queueKeys : idleKeys;
+  const keys = editor.hint(models.reviewSteer ? tr("请先核对上次插话。") : steer ? liveKeys : live ? queueKeys : idleKeys);
   const changed = () => { load(); onCountsChanged?.(); };
   const decided = (a: Approval, result?: Decision) => {
     finish(a, result);
     setState(prev => prev && { ...prev, approvals: prev.approvals?.filter(reads.current) });
     changed();
   };
-  const { stopAction, stopping } = useAssistantStop(live && peek !== state?.main?.id ? state?.main : null, sending, changed, setErr);
+  const { stopAction, stopping } = useAssistantStop(live && peek !== state?.main?.id ? state?.main : null, sending, changed, setErr, !editor.browsing);
   const ready = !!models.available;
   const canSend = !hidden && ready && text.trim() && !message.retryKey && !blocked && !staleReply && !models.incomplete && goal?.state !== "paused" && !stopping;
   const send = (mode?: "steer" | "background") => {
@@ -666,7 +667,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
             {!sending && !models.reviewSteer && <VoiceDraft append={phrase => { setText(text + phrase); draft.current?.focus(); }} error={setErr}/>}
           </div>
           <div className="composer assistant-composer">
-            <textarea ref={draft} aria-label={tr("给小刺的消息")} rows={1} value={text} readOnly={sending || !state || models.reviewSteer} title={keys}
+            <textarea {...editor.keys} ref={draft} aria-label={tr("给小刺的消息")} rows={1} value={text} readOnly={sending || !state || models.reviewSteer} title={keys}
               placeholder={!state ? tr("正在连接小刺…") : !ready ? tr("可以先写草稿…") : replyTo ? tr("回答选中的问题，其他工作继续执行") : steer ? tr("补充本轮要求…") : live ? tr("当前无法插话，可以排队") : fresh ? tr("开始新话题…") : tr("跟小刺说要办什么…")}
               onChange={e => { if (!sending && !models.reviewSteer) { setErr(""); submission.dismiss(); setText(e.target.value); } }}
               onKeyDown={event => composerKeyDown(event, {

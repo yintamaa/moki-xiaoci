@@ -22,12 +22,12 @@ export function createOutbox(text = "", review = false) {
       update({ ...patch, revision: state.revision + 1 });
     },
     acknowledge() { if (!state.pending) update({ unknown: undefined, conflict: false, review: false }); },
-    begin(action: string, newKey: () => string, target?: string): Ticket | undefined {
+    begin(action: string, newKey: () => string, target?: string, text = state.text): Ticket | undefined {
       if (state.pending || state.conflict || state.review) return;
       const previous = state.unknown;
-      if (previous && (previous.target !== target || previous.action !== action || previous.revision !== state.revision)) return;
+      if (previous && (text !== state.text || previous.target !== target || previous.action !== action || previous.revision !== state.revision)) return;
       const ticket = previous ?? { key: newKey(), action, target, revision: state.revision };
-      update({ pending: ticket, unknown: undefined });
+      update({ text, pending: ticket, unknown: undefined });
       return ticket;
     },
     finish(ticket: Ticket, result: "ok" | "unknown" | "rejected" | "conflict") {

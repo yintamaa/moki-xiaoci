@@ -4,7 +4,8 @@ import { createSubmissionGroup } from "../packages/composer/submission";
 import type { Draft } from "../packages/composer/drafts";
 import { steerMarker, steeringUnconfirmed } from "../packages/composer/steer";
 import { api, ApiError, missingReceipt, newOpKey } from "../api";
-import { draftCommit, drafts, useDraft, withdrawalCommit } from "./useSessionDraft";
+import type { TaskEvent } from "../types";
+import { draftCommit, drafts, useConversationDraft, withdrawalCommit } from "./useSessionDraft";
 import { RUNTIME_LABEL } from "./task";
 
 export const newDraftKey = (tool?: string | null) => "new:" + (tool || "");
@@ -151,16 +152,16 @@ export async function manualRequest<T>(source: string, intent: string, request: 
   }
 }
 
-export function useTaskDraft(key: string) {
-  const value = useDraft(key);
+export function useTaskDraft(key: string, events?: TaskEvent[]) {
+  const { value, stored, keys, hint } = useConversationDraft(key, events);
   const submit = useSubmission(key);
   function edit(text: string, fields: Record<string, string> = {}) {
     if (submit.pending()) return;
     submit.dismiss();
-    drafts.replace(key, value, { text, fields });
+    drafts.replace(key, stored, { text, fields });
   }
   function send<T>(request: (id: string) => Promise<T>, accepted: (result: T) => void) {
-    if (!value.text.trim() || submit.pending() || drafts.read(key) !== value) return;
+    if (!value.text.trim() || submit.pending() || drafts.read(key) !== stored) return;
     return submit.run(async () => {
       try { return await draftRequest(key, value, request); }
       catch (e) {
@@ -172,5 +173,5 @@ export function useTaskDraft(key: string) {
       }
     }, accepted);
   }
-  return { ...value, edit, send, busy: submit.busy, error: submit.error || (!submit.busy && value.retryKey ? tr("上次发送未确认，请先核对会话再重试。") : "") };
+  return { ...value, edit, send, keys, hint, busy: submit.busy, error: submit.error || (!submit.busy && value.retryKey ? tr("上次发送未确认，请先核对会话再重试。") : "") };
 }

@@ -406,6 +406,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
     const onHash = () => setHash(parseHash());
     window.addEventListener("hashchange", onHash);
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         if (handoff || document.querySelector('.new-session[aria-busy="true"]')) return;

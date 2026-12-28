@@ -1,5 +1,9 @@
-import { useSyncExternalStore } from "react";
-import { createDrafts } from "../packages/composer/drafts";
+import { useMemo, useSyncExternalStore } from "react";
+import { tr } from "@life-agent/language/locale";
+import { createDrafts, selectedDraft } from "../packages/composer/drafts";
+import { sentMessages } from "../packages/composer/history";
+import { useComposerKeys } from "../packages/composer/useComposerKeys";
+import type { TaskEvent } from "../types";
 import { pairedPhone } from "../packages/phone";
 import { draftStorage } from "../packages/phone/draftStorage";
 import { phoneDrafts } from "../packages/phone/durableDrafts";
@@ -35,6 +39,25 @@ export function useSessionDraft(key: string, memoryOnly = false) {
   const value = useDraft(key, memoryOnly);
   const setValue = (text: string) => book.replace(key, value, { text, fields: {} });
   return [value.text, setValue, value] as const;
+}
+
+type HistoryOptions = { skipInitial?: boolean; onRecall?: () => void };
+
+export function useMessageKeys(scope: string, draft: { text: string }, events?: TaskEvent[],
+  options: HistoryOptions & { locked?: boolean } = {}) {
+  const messages = useMemo(() => events && sentMessages(events, options.skipInitial), [events, options.skipInitial]);
+  const available = !!messages?.length && !options.locked;
+  const editor = useComposerKeys(scope, draft, available ? messages : undefined, options);
+  const hint = (keys: string) => editor.browsing ? tr("↑↓ 翻看历史 · Esc 恢复草稿") :
+    available ? keys + tr(" · ↑↓ 历史") : keys;
+  return { ...editor, hint };
+}
+
+export function useConversationDraft(key: string, events?: TaskEvent[],
+  { scope = key, ...options }: HistoryOptions & { scope?: string } = {}) {
+  const [, edit, stored] = useSessionDraft(key);
+  const editor = useMessageKeys(scope, stored, events, { ...options, locked: !!stored.retryKey });
+  return { ...editor, edit, stored, value: selectedDraft(stored, editor.text) };
 }
 
 export function useHasDraft(...keys: string[]) {

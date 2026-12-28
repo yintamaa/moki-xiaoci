@@ -6,12 +6,12 @@ import { createOutbox } from "../packages/composer/outbox";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ImagePlus, Unplug, X } from "lucide-react";
 import { outsideDraftKey } from "../lib/agents";
-import { drafts } from "../lib/useSessionDraft";
+import { drafts, useMessageKeys } from "../lib/useSessionDraft";
 import { supports } from "../lib/outsideControl";
 import { api, ApiError, newOpKey, stopFailure } from "../api";
 import "./OutsideControl.css";
 import { OutsideEffort } from "./OutsideEffort";
-import type { NativeSkill, OutsideSession } from "../types";
+import type { NativeSkill, OutsideSession, TaskEvent } from "../types";
 
 const outboxes = new Map<string, ReturnType<typeof createOutbox>>();
 function forSession(key: string) {
@@ -42,7 +42,8 @@ function readImage(file: File): Promise<string> {
   });
 }
 
-export function OutsideControl({ pageActive, session: o, queued, opened, sequence, refreshOutside, settingsRevision, stale }: {
+export function OutsideControl({ events, pageActive, session: o, queued, opened, sequence, refreshOutside, settingsRevision, stale }: {
+  events: TaskEvent[];
   pageActive: boolean;
   stale?: boolean;
   settingsRevision?: number;
@@ -55,7 +56,7 @@ export function OutsideControl({ pageActive, session: o, queued, opened, sequenc
   const c = o.control!;
   const box = forSession(outsideDraftKey(o));
   const draft = useSyncExternalStore(box.subscribe, box.snapshot);
-  const { text: input, images, skill, unknown } = draft;
+  const { images, skill, unknown } = draft;
   const file = useRef<HTMLInputElement>(null);
   const [reading, setReading] = useState(false);
   const imageRead = useRef<number>();
@@ -88,7 +89,7 @@ export function OutsideControl({ pageActive, session: o, queued, opened, sequenc
     }
     setReading(true); setError("");
     setImageError("");
-    box.edit({});
+    box.edit({ text: input });
     const revision = box.snapshot().revision;
     imageRead.current = revision;
     try {
@@ -178,6 +179,11 @@ export function OutsideControl({ pageActive, session: o, queued, opened, sequenc
   const owner = peer && c.owner_input;
   const preciseStop = owner && !!c.turn_id;
   const active = o.state === "working" || o.state === "needs";
+  const history = useMessageKeys(outsideDraftKey(o), draft, pageActive && !question && !waiting ? events : undefined, {
+    locked: !!(unknown || draft.review || draft.pending || reading),
+    onRecall: () => { if (intent) cancel(tr("已取消发送")); },
+  });
+  const input = history.text;
   const hasContent = !!(input.trim() || images.length || skill);
   const hasDraft = !draft.pending && !draft.review && !reading && hasContent;
   const canSend = !!c.lease && !pending && !busy && hasDraft;
@@ -193,12 +199,12 @@ export function OutsideControl({ pageActive, session: o, queued, opened, sequenc
   const enterRetry = canRetry && unknown.action === primary;
   const enterHint = unknown ? enterRetry ? tr("Enter 原号重试") : tr("请先处理下方回执") : tr("Enter 发送");
   const queueShortcut = active && queue && !unknown;
-  const keyHint = queueShortcut ? composerHints(tr).liveKeys : enterHint + " " + tr("· Shift+Enter 换行");
+  const keyHint = history.hint(queueShortcut ? composerHints(tr).liveKeys : enterHint + " " + tr("· Shift+Enter 换行"));
   const stopAction: StopAction | undefined = !o.managedBy && c.lease && active ? {
     kind: peer && !preciseStop ? "request" : "turn",
     onStop: () => { cancel(); void send(preciseStop ? "abort" : "interrupt"); },
     disabled: busy || !!pending,
-    shortcut: !intent && !waiting && !question,
+    shortcut: !intent && !waiting && !question && !history.browsing,
   } : undefined;
   const sendLabel = draft.pending ? tr("发送中") : intent ? tr("等待连接") : !c.lease && !manual ? tr("连接并发送")
     : owner ? tr("本人输入") : peer ? tr("转达") : active && !terminal ? tr("插话") : undefined;
@@ -229,7 +235,7 @@ export function OutsideControl({ pageActive, session: o, queued, opened, sequenc
     if (posting.current || busy || (!cancelRetry && action !== "attach" && (!c.lease || pending))) return;
     const message = action === "queue" || action === "send" || action === "owner";
     if (message && !canSend) return;
-    const ticket = message ? box.begin(action, newOpKey, retryTarget) : undefined;
+    const ticket = message ? box.begin(action, newOpKey, retryTarget, input) : undefined;
     if (message && !ticket) { setError(tr("请核对上一条消息后再发送。")); return; }
     if (message) clearImageFeedback();
     const transition = action === "attach" || action === "detach";
@@ -331,10 +337,10 @@ export function OutsideControl({ pageActive, session: o, queued, opened, sequenc
       </section> : waiting && c.lease ? <div className="outside-foot">{tr("当前弹窗未转发，请在原窗口处理。")}{peer && tr("转发新审批需要启用 PermissionRequest hook。")}</div> :
         <form className="composer native-composer" onSubmit={(e) => { e.preventDefault(); submit(); }}>
           {!!images.length && <div className="native-images">{images.map((img, i) =>
-            <button type="button" key={i} aria-label={tr("移除图片 {0}", i + 1)} disabled={busy} onClick={() => box.edit({ images: images.filter((_, n) => i !== n) })}>
+            <button type="button" key={i} aria-label={tr("移除图片 {0}", i + 1)} disabled={busy} onClick={() => box.edit({ text: input, images: images.filter((_, n) => i !== n) })}>
               <img src={img.url} alt={tr("图片 {0}", i + 1)} /><X size={12} />
             </button>)}</div>}
-          <textarea ref={editor} rows={2} enterKeyHint="send" aria-label={tr("发给原会话")} title={keyHint} value={input}
+          <textarea {...history.keys} ref={editor} rows={2} enterKeyHint="send" aria-label={tr("发给原会话")} title={keyHint} value={input}
             placeholder={peer ? tr("发给 Claude…") : terminal ? tr("发送到 agy 原终端…") : active ? (queue ? tr("追加到当前轮次，或排到下一轮…") : tr("追加到当前轮次…")) : tr("在原会话继续…")} onChange={(e) => {
               clearImageFeedback();
               if (intent) cancel(tr("已取消等待，修改后可重新发送"));
@@ -363,7 +369,7 @@ export function OutsideControl({ pageActive, session: o, queued, opened, sequenc
                 file.current?.click();
               }}><ImagePlus size={16} /></button>
             </>}
-            {canSkill && (skills ? <select aria-label={tr("选择技能")} value={skill} disabled={busy} onChange={(e) => box.edit({ skill: e.target.value })}>
+            {canSkill && (skills ? <select aria-label={tr("选择技能")} value={skill} disabled={busy} onChange={(e) => box.edit({ text: input, skill: e.target.value })}>
                 <option value="">{tr("技能")}</option>
                 {skills.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.scope}</option>)}
               </select> : <button type="button" className="btn btn-ghost btn-sm" disabled={loading || !c.lease || busy} onClick={loadSkills}>{loading ? tr("读取中…") : tr("技能")}</button>)}

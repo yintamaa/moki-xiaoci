@@ -58,6 +58,9 @@ def start_reader():
                 stream = conn.makefile("rwb")
                 try:
                     snapshot(stream)
+                    # Loading the first WebView can stall accessibility on a
+                    # busy emulator. A timed-out makefile cannot be read again.
+                    conn.settimeout(30)
                     atexit.register(stream.close)
                     return stream
                 except Exception:
@@ -683,6 +686,8 @@ def verify_remote_project():
     find("上次发送未确认", match="contains")
     if find("android.widget.EditText", clickable=True) != "again182":
         raise RuntimeError("Missing unconfirmed phone draft after reconnect")
+    find("android.widget.EditText", tap=True, clickable=True)
+    recall_key("again182", "DPAD_UP")
     # Manually retry the unchanged draft after checking the shared thread.
     # The server checks the original receipt and counts actual executions.
     find("发送", tap=True, clickable=True)
@@ -695,6 +700,12 @@ def verify_remote_project():
         raise RuntimeError("The retried phone draft was not acknowledged")
     find("android.widget.EditText", tap=True, clickable=True)
     shell("input", "text", "back186")
+    recall_key("desktop186", "DPAD_UP")
+    recall_key("again182", "DPAD_UP")
+    recall_key("hello182", "P", control=True)
+    recall_key("again182", "N", control=True)
+    recall_key("desktop186", "DPAD_DOWN")
+    recall_key("back186", "DPAD_DOWN")
     find("发送", tap=True, clickable=True)
     find("phone-replied")
     find("返回", tap=True)
@@ -875,6 +886,22 @@ def verify_workspaces(draft):
     find("切换工作台，当前为测试工作台", match="contains")
     find("继续草稿")
     print("Three paired workspaces: isolated draft, switch back, HTTP 503 kept original host and retry succeeded", flush=True)
+
+
+def recall_key(expected, key, control=False):
+    if control:
+        shell("input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_" + key)
+    else:
+        shell("input", "keyevent", "KEYCODE_" + key)
+    # A matching bubble in the transcript isn't proof of a changed editor.
+    until = time.monotonic() + 6
+    while time.monotonic() < until:
+        if any(n.get("class") == "android.widget.EditText" and n.get("text") == expected
+               for n in snapshot(reader)):
+            print("Checked composer", "Ctrl+" if control else "", key, flush=True)
+            return
+        time.sleep(0.1)
+    raise RuntimeError("Unexpected editor after " + key)
 
 
 def check_unconfirmed_turn():
@@ -1284,6 +1311,10 @@ find("思考等级，低", match="contains")
 find("android.widget.EditText", tap=True, clickable=True)
 shell("input", "text", "reply137")
 find("reply137")
+recall_key("界面可以再简洁一点吗？", "DPAD_UP")
+recall_key("reply137", "DPAD_DOWN")
+# Close while browsing and reopen. Only the actual draft should survive.
+recall_key("界面可以再简洁一点吗？", "DPAD_UP")
 shell("input", "keyevent", "KEYCODE_BACK")
 find("思考等级，低", match="contains")
 shell("input", "keyevent", "KEYCODE_BACK")

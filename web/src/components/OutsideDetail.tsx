@@ -11,7 +11,7 @@ import { useTaskDraft } from "../lib/useTaskDraft";
 import { outsideKey, activityLine, AGENT_STATE, branchDraftKey, elapsed, type AgentState } from "../lib/agents";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
-import type { NativeView, OutsideSession } from "../types";
+import type { NativeView, OutsideSession, TaskEvent } from "../types";
 import { outsideItem } from "./AgentRow";
 import { OutsideControl } from "./OutsideControl";
 import { StatusMark } from "./StatusMark";
@@ -188,9 +188,9 @@ export function OutsideDetail({ pageActive, displayTitle, refreshOutside, node, 
           {o.turn_at && <span className="run-bar-time">{tr("已运行")} {elapsed(o.turn_at, now)}</span>}
         </div>
       )}
-      {showControls && <OutsideControl pageActive={pageActive} stale={hubUnavailable || failed}
+      {showControls && <OutsideControl events={events} pageActive={pageActive} stale={hubUnavailable || failed}
         settingsRevision={native?.settings_revision} sequence={lastEvent?.seq ?? 0} opened={opened} queued={native?.queued} session={session} refreshOutside={refreshOutside} />}
-      {session && !agyACP && <BranchOrResume session={session} onOpen={onOpen} />}
+      {session && !agyACP && <BranchOrResume events={pageActive ? events : undefined} session={session} onOpen={onOpen} />}
       {hubUnavailable ? null
         : failed ? <div className="outside-foot">
           <span className="outside-foot-text">{tr("未能更新会话列表，请重试。")}</span>
@@ -221,8 +221,8 @@ export function OutsideDetail({ pageActive, displayTitle, refreshOutside, node, 
   );
 }
 
-function BranchOrResume({ session, onOpen }: { session: OutsideSession; onOpen: (id: string) => void }) {
-  const { text, edit, send, busy, error } = useTaskDraft(branchDraftKey(session));
+function BranchOrResume({ session, onOpen, events }: { session: OutsideSession; events?: TaskEvent[]; onOpen: (id: string) => void }) {
+  const { text, edit, send, busy, error, keys, hint } = useTaskDraft(branchDraftKey(session), events);
   const [expanded, setExpanded] = useState(!!text);
   const editor = useRef<HTMLTextAreaElement>(null);
   const stopped = session.state === "stopped";
@@ -246,9 +246,9 @@ function BranchOrResume({ session, onOpen }: { session: OutsideSession; onOpen: 
   return (
     <div className="takeover">
       <label htmlFor="fork-input">{original ? tr("新消息会写入原 agy 会话。请保持原窗口关闭，执行遵循本机权限设置。") : tr("新任务会继承历史并共用工作目录。后续消息只发到分支，请避免同时修改相同文件。")}</label>
-      <textarea id="fork-input" ref={editor} autoFocus
+      <textarea {...keys} id="fork-input" ref={editor} autoFocus
         onKeyDown={e => { sendOnEnter(e, submit); }} rows={2} disabled={busy} value={text}
-        placeholder={tr("接下来要做什么？")} title={tr("Enter 发送，Shift+Enter 换行")} onChange={(e) => edit(e.target.value)} />
+        placeholder={tr("接下来要做什么？")} title={hint(tr("Enter 发送，Shift+Enter 换行"))} onChange={(e) => edit(e.target.value)} />
       {error && <div role="alert" className="composer-err">{error}</div>}
       <div>
         <small className="muted">{original ? tr("Enter 发送") : stopped ? tr("Enter 创建任务并继续") : tr("Enter 创建分支并发送")} {tr("· Shift+Enter 换行")}</small>
