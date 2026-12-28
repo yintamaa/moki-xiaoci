@@ -684,10 +684,11 @@ func TestPhoneSimulator(t *testing.T) {
 		case err := <-closed:
 			t.Fatal(err)
 		case stage := <-progressRead:
-			// Start each observation window only after the handset reads it.
+			// Start only after the handset reads the change. Allow time to
+			// compare the detail, activity list and original draft in each state.
 			if progressTimer == nil && progressStage.Load() == stage {
 				fmt.Println("Phone observed executor transition", stage)
-				progressTimer = time.After(6 * time.Second)
+				progressTimer = time.After(12 * time.Second)
 			}
 		case <-progressTimer:
 			progressTimer = nil

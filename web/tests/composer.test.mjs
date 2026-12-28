@@ -76,7 +76,7 @@ test("Enter sends once, preserves multiline, IME and previously handled keys", (
   assert.deepEqual(key({ repeat: true }), ["prevent"]);
 });
 
-import { deliveryState, retryDelay } from "../src/packages/composer/index.ts";
+import { deliveryState, retryDelay, watchPageWait } from "../src/packages/composer/index.ts";
 test("only an unexpired unchanged draft and target may leave the waiting state", () => {
   const intent = { target: "a", text: "正文", until: 100 };
   assert.equal(deliveryState(intent, "a", "正文", false, 90), "wait");
@@ -96,4 +96,70 @@ test("the browser platform controls search and queue key labels", () => {
     assert.equal(shortcutLabel("K", platform), "⌘K");
     assert.equal(shortcutLabel("Enter", platform), "⌘+Enter");
   }
+});
+
+test("leaving the task cancels the local wait even when the editor stays mounted", t => {
+  for (const key of ["document", "window"]) {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value:new EventTarget(), configurable:true });
+    t.after(() => saved ? Object.defineProperty(globalThis, key, saved) : delete globalThis[key]);
+  }
+
+  // The task can turn idle on a different screen, or after returning.
+  function editor(local = true) {
+    let intent = local ? { target:"original", text:"Y", until:Date.now() + 300000 } : undefined;
+    const page = { active:true, taskId:"original", input:"Y", status:"running", busy:false };
+    const decisions = [];
+    let cleanup;
+    function update(changes) {
+      cleanup?.();
+      Object.assign(page, changes);
+      cleanup = watchPageWait(intent, {
+        active:page.active, target:page.taskId, input:page.input, ready:!page.busy && page.status === "idle",
+      }, result => {
+        decisions.push(result);
+        intent = undefined;
+      });
+    }
+    update({});
+    return { page, update, decisions };
+  }
+
+  for (const leave of ["tab", "background", "pagehide", "idle-while-switching"]) {
+    const { page, update, decisions } = editor();
+    if (leave === "background") {
+      document.hidden = true;
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("pagehide"));
+      document.hidden = false;
+      document.dispatchEvent(new Event("visibilitychange"));
+    } else if (leave === "pagehide") window.dispatchEvent(new Event("pagehide"));
+    else update({ active:false, status:leave === "tab" ? "running" : "idle" });
+    update({ active:true });
+    update({ status:"idle" });
+    assert.deepEqual(decisions, ["cancel"], leave);
+    assert.equal(page.input, "Y");
+  }
+
+  const changed = editor();
+  changed.update({ taskId:"another", status:"idle" });
+  assert.deepEqual(changed.decisions, ["cancel"]);
+
+  const edited = editor();
+  edited.update({ input:"Z", status:"idle" });
+  assert.deepEqual(edited.decisions, ["cancel"]);
+  assert.equal(edited.page.input, "Z");
+
+  const open = editor();
+  open.update({ status:"idle", busy:true });
+  assert.deepEqual(open.decisions, []);
+  open.update({ busy:false });
+  open.update({ status:"idle" });
+  assert.deepEqual(open.decisions, ["send"]);
+
+  // A queue accepted by the workbench has no local wait to cancel or resend.
+  const queued = editor(false);
+  queued.update({ active:false });
+  queued.update({ active:true, status:"idle" });
+  assert.deepEqual(queued.decisions, []);
 });

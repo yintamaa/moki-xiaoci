@@ -873,6 +873,7 @@ def open_unconfirmed_activity():
     # The same title is in Recent, at a different position. Wait for a
     # control unique to Activity before reading the row's tap coordinates.
     find("刷新会话动态")
+    find("结果待核对", match="contains")
     find("模拟器会话", tap=True, match="contains")
     check_unconfirmed_turn()
 
@@ -909,12 +910,27 @@ def verify_live_withdrawal():
     except RuntimeError:
         print("Draft bounds before and after stop:", editor_before_stop, find("draft131", bounds=True, timeout=8), flush=True)
         raise
-    for stage in ("「simulator」未连接", "「simulator」已连接，正在核对进度"):
-        find(stage, match="contains", timeout=17)
+    def delayed_detail(stage):
+        find(stage, match="contains", timeout=25)
         find("draft131")
         if any("已运行" in n.get("text", "") or "检查样例中的图片" in n.get("text", "") for n in snapshot(reader)):
             raise RuntimeError("A disconnected or recovering computer still shows a running clock")
-    find("运行中", match="contains", timeout=17)
+
+    offline = "「simulator」未连接"
+    syncing = "「simulator」已连接，正在核对进度"
+    delayed_detail(offline)
+    find("返回", tap=True)
+    find("会话动态", tap=True)
+    find("刷新会话动态")
+    for label, stage in (("等待连接", offline), ("核对进度中", syncing)):
+        find(label, match="contains", timeout=25)
+        find(stage, match="contains")
+        find("simulator · Codex · sample", match="contains")
+        if any("检查样例中的图片" in str(n) for n in snapshot(reader)):
+            raise RuntimeError("Activity still advertises the disconnected executor's last action")
+    find("后台同步样例", tap=True, match="contains")
+    delayed_detail(syncing)
+    find("运行中", match="contains", timeout=25)
     find("检查样例中的图片", match="contains")
     find("draft131")
     # The other computer queued a message. The Hub commits the withdrawal,

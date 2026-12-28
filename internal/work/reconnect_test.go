@@ -314,7 +314,7 @@ func TestRemoteDispatchAckLost(t *testing.T) {
 	if cursor != 0 {
 		t.Fatal("new outbox inherited old cursor")
 	}
-	if err := m.store.CreateTask(ctx, store.Task{ID: "new", Node: "remote", Status: store.TaskQueued}); err != nil {
+	if err := m.store.CreateTask(ctx, store.Task{ID: "new", Node: "remote", Workspace: "repo", Runtime: "claude-code", Status: store.TaskQueued}); err != nil {
 		t.Fatal(err)
 	}
 	syncNow(c)
@@ -330,5 +330,80 @@ func TestRemoteDispatchAckLost(t *testing.T) {
 	}
 	c.Close()
 	waitOnline(t, m, "remote", false)
+	expectChange(false, false)
+
+	// A short wake may replay a terminal event and disconnect before
+	// synced. It is safe to retry the follow-up only if never claimed.
+	turn.TaskID = "new"
+	end.At = time.Now()
+	if err := m.SessionEvent(ctx, turn.TaskID, agent.Event{Type: agent.EvSession, SessionID: "native-original", At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.TaskAction(ctx, turn.TaskID, TaskAction{Mode: "queue", Text: "follow-up"}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := m.store.GetTask(ctx, turn.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := m.TaskControls(ctx, task).Pending
+	if pending == nil {
+		t.Fatal("missing queued input")
+	}
+	c, _ = connect(true, "new-install")
+	expectChange(true, true)
+	func() {
+		// Release the callback after the transport has failed but before
+		// detachment. No run_turn can have reached the node in this gap.
+		m.inputMu.Lock()
+		defer m.inputMu.Unlock()
+		replay(1, end)
+		link, _ := m.link("remote")
+		link.(*remoteLink).failPending()
+	}()
+	m.Wait()
+	c.Close()
+	expectChange(false, false)
+	if got := m.TaskControls(ctx, task).Pending; got == nil || got.ID != pending.ID || got.Text != pending.Text || got.Error != "" {
+		t.Fatalf("claimed an input during replay: %+v", got)
+	}
+
+	// The task is now idle: this connection has no busy-task indicator,
+	// but it must still finish its own inventory before claiming the input.
+	c, cursor = connect(true, "new-install")
+	expectChange(true, false)
+	if cursor != 1 {
+		t.Fatal(cursor)
+	}
+	link, _ := m.link("remote")
+	link.(*remoteLink).failPending()
+	m.finishInput(task.ID, pending, node.StateIdle)
+	c.Close()
+	expectChange(false, false)
+	if got := m.TaskControls(ctx, task).Pending; got == nil || got.ID != pending.ID || got.Error != "" {
+		t.Fatal("late callback claimed the input on a new connection")
+	}
+
+	c, _ = connect(true, "new-install")
+	expectChange(true, false)
+	syncNow(c)
+	var follow node.Frame
+	if err := c.ReadJSON(&follow); err != nil || follow.Method != "run_turn" {
+		t.Fatal(follow, err)
+	}
+	var sent node.TurnReq
+	if err := json.Unmarshal(follow.Params, &sent); err != nil || sent.TaskID != task.ID || sent.Workspace != "repo" || sent.SessionID != "native-original" || sent.Prompt != pending.Text {
+		t.Fatal("wrong follow-up target", err)
+	}
+	if err := c.WriteJSON(node.Frame{Type: "res", ID: follow.ID, OK: true}); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+	syncNow(c)
+	replay(1, end)
+	if current, err := m.store.GetTask(ctx, task.ID); err != nil || current.Status != store.TaskQueued || m.TaskControls(ctx, current).Pending != nil {
+		t.Fatal("lost or duplicated queued input", err)
+	}
+	c.Close()
 	expectChange(false, false)
 }

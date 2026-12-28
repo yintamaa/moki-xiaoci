@@ -44,6 +44,29 @@ export function deliveryState(intent: Delivery, target: string, text: string, re
   if (intent.target !== target || intent.text !== text || now >= intent.until) return "cancel";
   return ready ? "send" : "wait";
 }
+// A workbench tab can hide a composer without unmounting it. Only the
+// foreground page may deliver this intent. Durable queues are not involved.
+export function watchPageWait(intent: Delivery | undefined, page: {
+  active: boolean; target: string; input: string; ready: boolean;
+}, finish: (result: "send" | "cancel" | "timeout") => void) {
+  if (!intent) return;
+  if (!page.active || document.hidden) return finish("cancel");
+  const state = deliveryState(intent, page.target, page.input, page.ready);
+  if (state !== "wait") return finish(state);
+
+  const onVisibility = () => { if (document.hidden) cancel(); };
+  const cancel = () => { cleanup(); finish("cancel"); };
+  const timer = setTimeout(() => { cleanup(); finish("timeout"); }, intent.until - Date.now());
+  function cleanup() {
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("pagehide", cancel);
+  }
+  document.addEventListener("visibilitychange", onVisibility);
+  window.addEventListener("pagehide", cancel);
+  return cleanup;
+}
+
 export function retryDelay(attempt: number) {
   return [500, 1500, 4000][attempt] ?? null;
 }

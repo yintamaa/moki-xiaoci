@@ -248,12 +248,28 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(stopTurn.waitForExistence(timeout: 10))
         stopTurn.tap()
         XCTAssertTrue(control("模拟停止失败，请重试").waitForExistence(timeout: 10))
-        for stage in ["「simulator」未连接", "「simulator」已连接，正在核对进度"] {
+        func delayedDetail(_ stage: String) {
             XCTAssertTrue(control(stage).waitForExistence(timeout: 40), web.debugDescription)
             XCTAssertFalse(control("已运行").exists)
             XCTAssertFalse(control("检查样例中的图片").exists)
             XCTAssertEqual(liveDraft.value as? String, "draft131")
         }
+        let offlineProgress = "「simulator」未连接"
+        let syncingProgress = "「simulator」已连接，正在核对进度"
+        delayedDetail(offlineProgress)
+        web.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(activity.waitForExistence(timeout: 10))
+        activity.tap()
+        let refreshActivity = control("刷新会话动态")
+        XCTAssertTrue(refreshActivity.waitForExistence(timeout: 10), web.debugDescription)
+        for (label, line) in [("等待连接", offlineProgress), ("核对进度中", syncingProgress)] {
+            XCTAssertTrue(control(label).waitForExistence(timeout: 40), web.debugDescription)
+            XCTAssertTrue(control(line).waitForExistence(timeout: 10))
+            XCTAssertTrue(control("simulator · Codex · sample").exists)
+            XCTAssertFalse(control("检查样例中的图片").exists)
+        }
+        live.tap()
+        delayedDetail(syncingProgress)
         XCTAssertTrue(control("运行中").waitForExistence(timeout: 40))
         XCTAssertTrue(control("检查样例中的图片").waitForExistence(timeout: 10))
         XCTAssertEqual(liveDraft.value as? String, "draft131")
@@ -475,8 +491,8 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(activity.waitForExistence(timeout: 10))
         activity.tap()
         // Recent has a row with the same title in a different position.
-        let refreshActivity = control("刷新会话动态")
         XCTAssertTrue(refreshActivity.waitForExistence(timeout: 10), web.debugDescription)
+        XCTAssertTrue(control("结果待核对").waitForExistence(timeout: 10), web.debugDescription)
         XCTAssertTrue(row.waitForExistence(timeout: 20), web.debugDescription)
         XCTAssertFalse(notice.exists)
         row.tap()

@@ -632,6 +632,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
       {/* Stable keys keep the same stream, scroll position and composer on expand/back. */}
       {[fullSession, held?.peek ?? peek].map(id => id && (
         <AgentPanel key={id} summary={ts.find(t => t.id === id)} full={id === fullSession} hidden={!!held} taskId={id} displayTitle={sessions.alias(id)}
+          pageActive={!search && !held && (!peek || peek === id)}
           refreshOutside={refreshOutside} retryListing={retryListing}
           focusSeq={id === fullSession && Number.isSafeInteger(focusEvent) && focusEvent > 0 ? focusEvent : undefined}
           onClose={closeDetail} onOpen={openPreview} onOpenFull={openFull} agentTitles={agentTitles}
@@ -690,7 +691,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
           visit(`#/session?id=${encodeURIComponent(id)}&event=${seq}`);
         }}
         onNew={openDraft} mode={search} setMode={switchSearch} sessions={sessions} selected={peek ?? session}
-        activity={{ items: search === "动态" ? workMessages(ts, windows) : [],
+        activity={{ items: search === "动态" ? workMessages(ts, windows, computerName, progress) : [],
           state: outsideFailed && taskFeed.state === "ok" ? "error" : taskFeed.state,
           onRefresh: loadWork, onCreate: newSession, onOpen: id => {
             if (history.state?.sessionPicker && (id === peek || (id === session && !peek))) return closeSearch();

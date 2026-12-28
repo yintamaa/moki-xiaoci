@@ -841,10 +841,12 @@ func (m *Manager) continueInput(ctx context.Context, taskID, text, prompt string
 	if value, ok := m.pendingInputs.Load(taskID); ok && value.(*PendingInput).Error == "" {
 		return errors.New("已有待发消息，请先撤回或等待发送")
 	}
-	return m.continueLocked(ctx, taskID, text, prompt, source, automatic, effort, inherited)
+	return m.continueLocked(ctx, taskID, text, prompt, source, automatic, effort, inherited, nil)
 }
 
-func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt string, source *string, automatic *bool, effort, inherited *string) error {
+// Automatic dispatch keeps the exact link whose initial replay completed.
+// A newer connection under the same name may still be reconciling tasks.
+func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt string, source *string, automatic *bool, effort, inherited *string, l NodeLink) error {
 	if active, err := m.store.WorkflowOwnsTask(ctx, taskID); err != nil {
 		return err
 	} else if active {
@@ -877,9 +879,11 @@ func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt strin
 		}
 		prompt = withResidentNotes(resident.Notes, prompt)
 	}
-	l, err := m.link(t.Node)
-	if err != nil {
-		return err
+	if l == nil {
+		l, err = m.link(t.Node)
+		if err != nil {
+			return err
+		}
 	}
 	if (t.Runtime == "t3" || t.Runtime == "traecli") && t.SessionID == "" {
 		return errors.New("未收到原生会话标识，请核对原工具后新建会话，避免重复执行")

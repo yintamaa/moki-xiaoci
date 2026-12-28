@@ -1,5 +1,5 @@
 import { tr } from "@life-agent/language/locale";
-import { browserAction, composerKeyDown, composerHints, deliveryState, queueKey, type Delivery } from "../packages/composer";
+import { browserAction, composerKeyDown, composerHints, watchPageWait, queueKey, type Delivery } from "../packages/composer";
 import { DeliveryNotice } from "../packages/composer/DeliveryNotice";
 import { ordinaryTicket, steeringUnconfirmed, steerIntent } from "../packages/composer/steer";
 import { SteerReceipt } from "./SteerReceipt";
@@ -370,8 +370,9 @@ function ReplyCard({ task, reply }: { task: Task; reply: string }) {
   );
 }
 
-export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, onOpen, onParent = onOpen, agentTitles = {} }: {
+export function TaskDetail({ summary, pageActive, displayTitle, taskId, version, onChanged, onOpen, onParent = onOpen, agentTitles = {} }: {
   summary?: Task;
+  pageActive: boolean;
   displayTitle?: string;
   taskId: string; version: number; onChanged: () => void; onOpen: (id: string) => void; onParent?: (id: string) => void; agentTitles?: Record<string, string>;
 }) {
@@ -506,22 +507,14 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
     }, true);
   };
 
-  useEffect(() => {
-    if (!deferred || !task || task.id !== taskId) return;
-    const state = deliveryState(deferred, taskId, input, !busy && task.status === "idle");
-    if (state === "cancel" || !["running", "queued", "idle"].includes(task.status)) {
-      defer(undefined);
-      setActionErr(tr("等待结束，未发送。请核对会话和草稿。"));
-    } else if (state === "send") {
-      defer(undefined);
-      submit();
-    } else {
-      const timer = setTimeout(() => {
-        defer(undefined); setActionErr(tr("等待超时，未发送。草稿已保留。"));
-      }, deferred.until - Date.now());
-      return () => clearTimeout(timer);
-    }
-  }, [deferred, taskId, task?.status, busy, input]);
+  useEffect(() => watchPageWait(deferred, {
+    active: pageActive && task?.id === taskId && ["running", "queued", "idle"].includes(task.status),
+    target: taskId, input, ready: !busy && detail?.id === taskId && detail.status === "idle",
+  }, result => {
+    defer(undefined);
+    if (result === "send") submit();
+    else setActionErr(result === "timeout" ? tr("等待超时，未发送。草稿已保留。") : tr("等待结束，未发送。请核对会话和草稿。"));
+  }), [deferred, pageActive, taskId, task?.id, task?.status, detail?.id, detail?.status, busy, input]);
 
   if ((hidden || err) && !task) return <div className="thread-empty task-unavailable">
     <p role="status">{hidden || err}</p>

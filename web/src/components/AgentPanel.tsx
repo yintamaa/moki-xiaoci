@@ -13,10 +13,11 @@ import { UsageShortcut } from "./UsageShortcut";
 import { DialogueContext } from "./DialogueContext";
 
 /** One session can move between a preview and the main workspace without remounting. */
-export function AgentPanel({ summary, full, hidden, displayTitle, refreshOutside, taskId, focusSeq, onClose, onOpenFull, onOpen, agentTitles, outside, retryListing, hubUnavailable }: {
+export function AgentPanel({ summary, full, hidden, pageActive, displayTitle, refreshOutside, taskId, focusSeq, onClose, onOpenFull, onOpen, agentTitles, outside, retryListing, hubUnavailable }: {
   summary?: Task;
   full: boolean;
   hidden?: boolean;
+  pageActive: boolean;
   focusSeq?: number;
   displayTitle?: string;
   refreshOutside: () => Promise<void>;
@@ -80,11 +81,11 @@ export function AgentPanel({ summary, full, hidden, displayTitle, refreshOutside
           <DialogueContext key={taskId + ":" + focusSeq} id={taskId} seq={focusSeq} onOpen={onOpenFull}
             title={displayTitle || original?.title} cwd={original?.cwd}/>
         ) : ext ? (
-          <OutsideDetail displayTitle={displayTitle} key={taskId} refreshOutside={refreshOutside} onOpen={onOpenFull} node={ext.node} id={ext.id} listed={outside != null}
+          <OutsideDetail pageActive={pageActive} displayTitle={displayTitle} key={taskId} refreshOutside={refreshOutside} onOpen={onOpenFull} node={ext.node} id={ext.id} listed={outside != null}
             retryListing={retryListing} hubUnavailable={hubUnavailable}
             session={original} />
         ) : (
-          <TaskDetail key={taskId} summary={summary} displayTitle={displayTitle} taskId={taskId} version={version} onChanged={() => setVersion((v) => v + 1)} onOpen={onOpen} onParent={onOpenFull} agentTitles={agentTitles} />
+          <TaskDetail key={taskId} pageActive={pageActive} summary={summary} displayTitle={displayTitle} taskId={taskId} version={version} onChanged={() => setVersion((v) => v + 1)} onOpen={onOpen} onParent={onOpenFull} agentTitles={agentTitles} />
         )}
       </div>
     </>

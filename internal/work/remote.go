@@ -225,6 +225,7 @@ func (m *Manager) acceptRemote(ctx context.Context, link *remoteLink, f node.Fra
 			link.recheckInput.Store(true)
 		}
 		link.pendingSync = nil
+		link.synced.Store(true)
 		if link.syncingTasks.Swap(false) {
 			m.nodesChanged()
 		}
@@ -338,6 +339,7 @@ type remoteLink struct {
 	acked        int64
 	pendingSync  map[string]bool
 	syncingTasks atomic.Bool
+	synced       atomic.Bool // First synced received, even if no tasks were busy at hello.
 	turnInput    atomic.Bool // learned from run_turn through an older resident
 	recheckInput atomic.Bool
 	name         string

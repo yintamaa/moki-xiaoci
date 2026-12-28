@@ -1,5 +1,5 @@
 import { tr } from "@life-agent/language/locale";
-import { composerKeyDown, deliveryState, composerHints, queueKey, retryDelay, type Delivery } from "../packages/composer";
+import { composerKeyDown, watchPageWait, composerHints, queueKey, retryDelay, type Delivery } from "../packages/composer";
 import { TurnButton, TurnStop, type StopAction } from "../packages/composer/TurnStop";
 import type { SessionOrigin } from "../packages/origin";
 import { createOutbox } from "../packages/composer/outbox";
@@ -42,7 +42,8 @@ function readImage(file: File): Promise<string> {
   });
 }
 
-export function OutsideControl({ session: o, queued, opened, sequence, refreshOutside, settingsRevision, stale }: {
+export function OutsideControl({ pageActive, session: o, queued, opened, sequence, refreshOutside, settingsRevision, stale }: {
+  pageActive: boolean;
   stale?: boolean;
   settingsRevision?: number;
   opened: { current: { manual: boolean; attempts: number; channel: string } };
@@ -287,21 +288,15 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
     }, join.channel ? delay : 0);
     return () => clearTimeout(timer);
   }, [stale, manual, busy, pending, c.lease, c.reconnect, c.channel, question, retry]);
-  useEffect(() => {
-    if (!intent) return;
-    const state = deliveryState(intent, target, input, canSend);
-    if (state === "cancel" || manual || question || waiting) {
-      cancel(tr("会话状态已变化，未发送。请核对草稿。"));
-      return;
-    }
-    if (state === "send") {
+  useEffect(() => watchPageWait(intent, {
+    active: pageActive && !manual && !question && !waiting,
+    target, input, ready: canSend,
+  }, result => {
+    if (result === "send") {
       cancel();
       void send(primary);
-      return;
-    }
-    const timer = setTimeout(() => cancel(tr("连接超时，未发送。草稿已保留。")), intent.until - Date.now());
-    return () => clearTimeout(timer);
-  }, [intent, target, input, canSend, manual, waiting, question]);
+    } else cancel(result === "timeout" ? tr("连接超时，未发送。草稿已保留。") : tr("等待结束，未发送。请核对会话和草稿。"));
+  }), [intent, pageActive, target, input, canSend, manual, waiting, question]);
   const connectionHint = stale ? tr("原会话状态待更新") : pending === "detach" ? tr("正在断开…")
     : c.reconnect ? tr("连接中断，正在自动重连") : c.lease ? "" : pending ? tr("连接中，可先输入") : tr("原会话未连接");
   // An attached editor needs no separate status row. Keep the action
@@ -353,7 +348,7 @@ export function OutsideControl({ session: o, queued, opened, sequence, refreshOu
               queue: active ? enqueue : undefined,
               stop: intent ? () => cancel(tr("已取消发送")) : stopAction?.onStop,
             })} />
-          {intent && <div className="delivery-wait" role="status">{tr("3 秒内恢复将发送 · 编辑即取消")}<button type="button" onClick={() => cancel(tr("已取消发送"))}>{tr("取消发送")}</button></div>}
+          {intent && <div className="delivery-wait" role="status">{tr("3 秒内恢复将发送 · 编辑或离开即取消")}<button type="button" onClick={() => cancel(tr("已取消发送"))}>{tr("取消发送")}</button></div>}
           {c.lease && supports(c, "effort") && <OutsideEffort key={JSON.stringify([o.node, o.id, c.lease, c.turn_id, o.state])}
             session={o} revision={settingsRevision} disabled={busy || !!intent || !!pending || !!unknown}
             onPending={setAdjusting} />}

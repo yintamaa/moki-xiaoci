@@ -238,3 +238,12 @@
 | `770b5a9b0f0d` | [TASK-103](context/TASK-103.md) |
 | `15c42fc5c6fb` | [TASK-103](context/TASK-103.md) |
 | `a709f66d6f30` | [TASK-111](context/TASK-111.md) |
+
+## 2026-12-28 本地检查点补录
+
+按相对父提交的文件差异核对。两份工作中快照都包含动态页、移动端复验和切页取消等待，后一份还包含短暂唤醒的回归用例。检查点只保留在本地，交付版本见任务上下文。
+
+| 检查点 | 对应任务 |
+| --- | --- |
+| `b4e2caf98d73` | [TASK-186](context/TASK-186.md)、[TASK-121](context/TASK-121.md) |
+| `bb8b56e948ab` | [TASK-186](context/TASK-186.md)、[TASK-121](context/TASK-121.md) |

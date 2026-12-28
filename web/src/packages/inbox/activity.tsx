@@ -10,12 +10,15 @@ export interface Activity {
   summary?: string;
   preview?: string;
   time: string;
-  kind: "approval" | "question" | "plan" | "failed" | "reply" | "running";
+  kind: "approval" | "question" | "plan" | "failed" | "unconfirmed" | "reply" | "running";
+  /** A connection change can delay progress without creating a new activity. */
+  progressLabel?: string;
   automatic?: boolean;
 }
 const titles: Record<Activity["kind"], string> = {
-  approval: "待审批", question: "待回应", plan: "待确认计划", failed: "执行失败", reply: "有回复", running: "进行中",
+  approval: "待审批", question: "待回应", plan: "待确认计划", failed: "执行失败", unconfirmed: "结果待核对", reply: "有回复", running: "进行中",
 };
+const activityLabel = (row: Activity) => row.kind === "running" && row.progressLabel ? row.progressLabel : tr(titles[row.kind]);
 const needsAction = (row: Activity) => row.kind !== "running" && row.kind !== "reply";
 export function orderedActivity(items: readonly Activity[]) {
   const seen = new Set<string>();
@@ -26,7 +29,8 @@ export function orderedActivity(items: readonly Activity[]) {
 
 // Store only opaque row markers for this origin. Never store titles, replies or
 // external read receipts. Marking an item seen never dismisses an approval.
-const marker = (row: Activity) => JSON.stringify([row.id, row.kind, row.time]);
+// Keep the original read marker when clarifying a missing completion receipt.
+const marker = (row: Activity) => JSON.stringify([row.id, row.kind === "unconfirmed" ? "failed" : row.kind, row.time]);
 function loadSeen(key: string): Set<string> {
   try {
     const entries = JSON.parse(localStorage.getItem(key) || "[]");
@@ -39,7 +43,7 @@ export function filterActivity(items: readonly Activity[], filter: Filter, searc
   const needle = search.trim().toLowerCase();
   return items.filter(row => (filter === "all" || (filter === "action" && needsAction(row)) ||
     (filter === "new" && !seen.has(marker(row))) || (filter === "automatic" && row.automatic)) &&
-    (!needle || [row.title, row.source, row.summary, row.preview, tr(titles[row.kind])].join(" ").toLowerCase().includes(needle)));
+    (!needle || [row.title, row.source, row.summary, row.preview, activityLabel(row)].join(" ").toLowerCase().includes(needle)));
 }
 
 export interface ActivityProps {
@@ -113,7 +117,7 @@ export function ActivityInbox({ items, state, onOpen, onRefresh, onCreate, stora
         return <div role="listitem" key={row.id}>
           <button className="activity-item" type="button" onClick={() => { mark([row]); onOpen(row.id); }}>
             <ActivityContent
-              status={<span className="activity-kind" data-kind={row.kind}>{isNew && <i aria-label={tr("本机未读")}/>}{tr(titles[row.kind])}</span>}
+              status={<span className="activity-kind" data-kind={row.kind}>{isNew && <i aria-label={tr("本机未读")}/>}{activityLabel(row)}</span>}
               title={row.title} trailing={<ArrowUpRight size={16}/>} summary={row.summary ? row.preview ?? row.summary : undefined}
               source={(row.automatic ? tr("自动任务 ·") + " " : "") + row.source}
               time={Number.isFinite(+date) && <time dateTime={row.time}>{date.toLocaleString(locale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>}/>

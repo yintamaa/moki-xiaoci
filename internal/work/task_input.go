@@ -178,11 +178,15 @@ func (m *Manager) finishInput(id string, pending *PendingInput, state string) {
 	if state == node.StateIdle && err == nil && task.Status == store.TaskIdle && ordinaryTask(task) {
 		if task.SessionID == "" {
 			failed.Error = "没有收到会话编号，未自动发送"
-		} else if _, err := m.link(task.Node); err != nil {
+		} else if link, err := m.link(task.Node); err != nil {
 			return // A disconnect before claiming is safe to retry on reconnect.
+		} else if remote, ok := link.(*remoteLink); ok && remote.recovery && !remote.synced.Load() {
+			// An idle receipt may be replayed during a brief wake. Leave the
+			// input unclaimed until synced calls resumePendingInputs.
+			return
 		} else if err := m.claimInput(ctx, id, pending); err != nil {
 			failed.Error = "无法保存待发状态，未自动发送"
-		} else if err := m.continueLocked(ctx, id, pending.Text, pending.Text, nil, nil, pending.Effort, &pending.inherited); err == nil {
+		} else if err := m.continueLocked(ctx, id, pending.Text, pending.Text, nil, nil, pending.Effort, &pending.inherited, link); err == nil {
 			if err := m.store.SavePendingInput(context.WithoutCancel(ctx), id, nil); err != nil {
 				slog.Error("clear dispatched input", "task", id, "err", err)
 			}

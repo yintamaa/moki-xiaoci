@@ -316,7 +316,7 @@ export const chat = {
   "在原会话继续…": "Continue in the original session…",
   "已取消等待，修改后可重新发送": "Wait canceled. Edit and send again.",
   "已取消发送": "Send canceled",
-  "3 秒内恢复将发送 · 编辑即取消": "Sends if reconnected within 3 seconds · Edit to cancel",
+  "3 秒内恢复将发送 · 编辑或离开即取消": "Sends if reconnected within 3 seconds · Edit or leave to cancel",
   "取消发送": "Cancel send",
   "升级节点后可调整思考等级": "Update the node to change reasoning effort",
   "请在原窗口调整思考等级": "Change reasoning effort in the original window",

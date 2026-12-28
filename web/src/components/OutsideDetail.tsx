@@ -52,7 +52,8 @@ function ResumeLine({ command }: { command: string }) {
 /**
  * A live attachment keeps the original process. Only an explicit branch forks its history.
  */
-export function OutsideDetail({ displayTitle, refreshOutside, node, id, session, listed, retryListing, hubUnavailable, onOpen }: {
+export function OutsideDetail({ pageActive, displayTitle, refreshOutside, node, id, session, listed, retryListing, hubUnavailable, onOpen }: {
+  pageActive: boolean;
   onOpen: (id: string) => void;
   displayTitle?: string;
   refreshOutside: () => Promise<void>;
@@ -187,7 +188,7 @@ export function OutsideDetail({ displayTitle, refreshOutside, node, id, session,
           {o.turn_at && <span className="run-bar-time">{tr("已运行")} {elapsed(o.turn_at, now)}</span>}
         </div>
       )}
-      {showControls && <OutsideControl stale={hubUnavailable || failed}
+      {showControls && <OutsideControl pageActive={pageActive} stale={hubUnavailable || failed}
         settingsRevision={native?.settings_revision} sequence={lastEvent?.seq ?? 0} opened={opened} queued={native?.queued} session={session} refreshOutside={refreshOutside} />}
       {session && !agyACP && <BranchOrResume session={session} onOpen={onOpen} />}
       {hubUnavailable ? null

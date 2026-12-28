@@ -324,6 +324,66 @@ test("工作台只显示真实动态，待处理优先，手动和自动任务�
   assert.doesNotMatch(render(rows),/ignore/);
 });
 
+test("会话动态按原电脑区分同名会话，掉线和核对时不把旧进度显示成正在执行", async t => {
+  const v = await server(t);
+  const { ActivityInbox, filterActivity } = await v.ssrLoadModule("/src/packages/inbox/activity.tsx");
+  const { workMessages } = await v.ssrLoadModule("/src/lib/workMessages.ts");
+  const { computerNames } = await v.ssrLoadModule("/src/packages/workspace-picker/computer.ts");
+  const { computerProgress } = await v.ssrLoadModule("/src/packages/workspace-picker/progress.ts");
+  const at = "2026-12-20T10:00:00Z";
+  const task = { title:"同一个标题", runtime:"codex", workspace:"sample", updated_at:at, status:"running", activity:"两小时前开始读取" };
+  const laptop = { name:"node-7f33beef", paired:true, display_name:"笔记本", online:false };
+  const load = (node, extra = []) => {
+    const computers = [{ name:"local", workspace_host:true, online:true }, node];
+    const name = computerNames(computers);
+    return workMessages([{ ...task, id:"a", node:"local" }, { ...task, id:"b", node:node.name }, ...extra],
+      [{ state:"working", id:"window", node:node.name, where:"终端", runtime:"agy", updated_at:at, activity:"旧终端活动" }],
+      name, computerProgress(computers, name));
+  };
+  const render = items => renderToStaticMarkup(createElement(ActivityInbox, {items, state:"ok", onOpen(){}, onRefresh(){}, onCreate(){}}));
+  const match = (rows, term) => filterActivity(rows,"all",term,new Set()).map(row => row.id);
+  const rows = load(laptop);
+  assert.deepEqual(match(rows,"主电脑"), ["a"]);
+  assert.deepEqual(match(rows,"笔记本"), ["b","x:node-7f33beef:window"]);
+  assert.deepEqual(match(rows,"进行中"), ["a"]);
+  assert.deepEqual(match(rows,"等待连接"), ["b","x:node-7f33beef:window"]);
+  assert.match(render(rows.slice(1)), /「笔记本」未连接/);
+  assert.doesNotMatch(render(rows.slice(1)), /进行中|旧终端活动|两小时前开始读取|node-7f33beef/);
+  const syncing = load({ ...laptop, online:true, syncing_tasks:true });
+  assert.match(render(syncing.slice(1)), /核对进度中/);
+  assert.doesNotMatch(render(syncing.slice(1)), /进行中|等待连接|旧终端活动/);
+  const seen = new Set(rows.map(row => JSON.stringify([row.id,row.kind,row.time])));
+  assert.deepEqual(filterActivity(syncing,"new","",seen), []);
+  const restored = load({ ...laptop, online:true, display_name:"书房" });
+  assert.deepEqual(match(restored,"笔记本"), []);
+  assert.match(render(restored.slice(1)), /两小时前开始读取/);
+  assert.match(render(restored), /旧终端活动/);
+  const hidden = load({ ...laptop, display_name:"" });
+  assert.match(render(hidden), /电脑 7F33/);
+  assert.doesNotMatch(render(hidden), /笔记本/);
+  const details = load(laptop, [
+    { ...task, id:"approve", node:laptop.name, status:"waiting_approval", pending_approvals:1 },
+    { ...task, id:"finished", node:laptop.name, status:"idle", result:"已经完成的答复" },
+  ]);
+  assert.deepEqual(filterActivity(details,"action","",seen).map(row => row.id), ["approve"]);
+  assert.match(render(details.slice(2,3)), /待审批/);
+  assert.match(render(details.slice(2,3)), /「笔记本」未连接/);
+  assert.match(render(details.slice(3,4)), /已经完成的答复/);
+  assert.doesNotMatch(render(details.slice(3,4)), /等待连接|未连接/);
+  const uncertain = load(laptop, [
+    { ...task, id:"unknown", node:laptop.name, status:"failed",
+      error:"节点重连后未找到运行中的任务，也没有收到结束回执，请检查已有产物后决定是否重试" },
+    { ...task, id:"failure", node:laptop.name, status:"failed", error:"构建未通过" },
+  ]).slice(2,4);
+  assert.deepEqual(match(uncertain,"结果待核对"), ["unknown"]);
+  assert.deepEqual(match(uncertain,"执行失败"), ["failure"]);
+  assert.deepEqual(filterActivity(uncertain,"action","",seen).map(row => row.id), ["unknown","failure"]);
+  const prior = new Set([JSON.stringify(["unknown","failed",at])]);
+  assert.deepEqual(filterActivity(uncertain,"new","",prior).map(row => row.id), ["failure"]);
+  assert.match(render(uncertain.slice(0,1)), /请先核对结果/);
+  assert.doesNotMatch(render(uncertain.slice(0,1)), /执行失败|节点重连后未找到/);
+});
+
 test("手机消息区分未开启、等待首条、权限不足和状态读取失败", async t => {
   const v = await server(t);
   const { awaitingFirstMessage, ReceiverHelp } = await v.ssrLoadModule("/src/packages/inbox/receiver.tsx");
