@@ -180,6 +180,9 @@ func (m *Manager) openRemote(ctx context.Context, link *remoteLink, hello node.F
 		if err != nil {
 			return nil, err
 		}
+		// Nodes may be read by OnNodes under remoteMu. Publish a separate
+		// flag through replay, until the node confirms its inventory.
+		link.syncingTasks.Store(len(link.pendingSync) != 0)
 	}
 	if err := link.conn.send(node.Frame{Type: "welcome", Acked: link.acked}); err != nil {
 		return nil, err
@@ -217,6 +220,9 @@ func (m *Manager) acceptRemote(ctx context.Context, link *remoteLink, f node.Fra
 		}
 
 		link.pendingSync = nil
+		if link.syncingTasks.Swap(false) {
+			m.nodesChanged()
+		}
 		if link.local {
 			m.localSynced(link, interrupted)
 		} else {
@@ -326,6 +332,7 @@ type remoteLink struct {
 	cursor       string
 	acked        int64
 	pendingSync  map[string]bool
+	syncingTasks atomic.Bool
 	name         string
 	info         node.Info
 	infoRevision uint64

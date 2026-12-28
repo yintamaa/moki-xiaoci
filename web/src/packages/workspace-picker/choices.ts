@@ -8,7 +8,7 @@ export type ComputerIdentity = {
   name: string; display_name?: string; this_computer?: boolean; workspace_host?: boolean; paired?: boolean;
 };
 export type Computer = ComputerIdentity & {
-  online: boolean; workspace_access?: Access; project_access?: ProjectAccess;
+  online: boolean; syncing_tasks?: boolean; workspace_access?: Access; project_access?: ProjectAccess;
   workspace_restart?: boolean; pending_workspaces?: readonly Project[];
   info?: { workspaces?: readonly Project[] | null };
 };

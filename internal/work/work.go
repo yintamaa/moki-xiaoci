@@ -205,6 +205,7 @@ type NodeStatus struct {
 	DisplayName       string              `json:"display_name,omitempty"`
 	WorkspaceHost     bool                `json:"workspace_host,omitempty"`
 	ThisComputer      bool                `json:"this_computer,omitempty"`
+	SyncingTasks      bool                `json:"syncing_tasks,omitempty"`
 	ProjectAccess     string              `json:"project_access,omitempty"`
 	ProjectTools      bool                `json:"project_tools,omitempty"`
 	WorkspaceAccess   string              `json:"workspace_access,omitempty"`
@@ -281,6 +282,9 @@ func (m *Manager) Nodes(ctx context.Context) []NodeStatus {
 		if l, ok := links[name]; ok {
 			info := l.Info(ctx)
 			ns.Online, ns.Info = true, &info
+			if remote, ok := l.(*remoteLink); ok {
+				ns.SyncingTasks = remote.syncingTasks.Load()
+			}
 			_, ns.Local = localNode(l)
 			ns.ProjectAccess = projectAccess(l, info)
 		}

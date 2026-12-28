@@ -37,8 +37,10 @@ export function computerNames(nodes: readonly ComputerIdentity[]) {
   }
   return (id: string, snapshot?: Omit<ComputerIdentity, "name">, showID = false) => {
     const known = names.get(id);
+    // Without the list there is no way to disambiguate a short prefix.
+    const unknown = !known && /^node-[0-9a-f]{8}$/.test(id) ? tr("电脑 {0}", id.slice(5).toUpperCase()) : id;
     const name = snapshot && (snapshot.display_name || snapshot.this_computer || snapshot.workspace_host)
-      ? label({ ...snapshot, name: id }) : known?.name ?? id;
+      ? label({ ...snapshot, name: id }) : known?.name ?? unknown;
     const ambiguous = (counts.get(name) ?? 0) > (known ? 1 : 0);
     const display = snapshot?.display_name?.trim() || known?.display;
     return (ambiguous || showID && display && display !== id) && name !== id ? name + " · " + id : name;

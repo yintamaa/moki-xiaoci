@@ -2,6 +2,7 @@ package io.github.yintamaa.lifeagent
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
@@ -33,6 +34,7 @@ class NativeApprovalsActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var status: TextView
     private lateinit var refresh: Button
+    private lateinit var openTask: Button
     private val handler = Handler(Looper.getMainLooper())
     private var inbox: ApprovalInbox? = null
     private var restoreWarning = false
@@ -59,11 +61,16 @@ class NativeApprovalsActivity : Activity() {
         restoreWarning = inbox == null && savedInstanceState?.getBoolean(VERIFY_DELIVERY) == true
         status = label("", 15f).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         refresh = button("刷新") { load() }
+        openTask = button("查看原会话", ::returnToTask).apply { visibility = View.GONE }
         setContentView(column().apply {
             addView(LinearLayout(context).apply {
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 addView(status, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                addView(refresh)
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(refresh)
+                    addView(openTask)
+                })
             })
             addView(ListView(context).apply {
                 itemsCanFocus = true
@@ -129,13 +136,28 @@ class NativeApprovalsActivity : Activity() {
             rows.size == 200 -> "显示最近 200 条待审批操作"
             else -> "${rows.size} 条待审批操作"
         }
-        status.text = listOf(state.notice, summary).filter { it.isNotEmpty() }.joinToString("\n")
+        val origin = state.review?.let { "原任务 · ${it.taskId}\n${it.execution}".trimEnd() }.orEmpty()
+        status.text = listOf(origin, state.notice, summary).filter { it.isNotEmpty() }.joinToString("\n")
+        openTask.visibility = if (state.review != null && !state.busy &&
+            intent.getIntExtra(MainActivity.EXTRA_GENERATION, -1) == prefs.hub.gen) View.VISIBLE else View.GONE
         refresh.isEnabled = !state.busy
         refresh.text = if (state.error.isEmpty()) "刷新" else "重新加载"
         handler.removeCallbacks(deadline)
         rows.minOfOrNull { it.expires }?.let {
             handler.postDelayed(deadline, Duration.between(Instant.now(), it).toMillis().coerceAtLeast(1))
         }
+    }
+
+    private fun returnToTask() {
+        val current = inbox ?: return
+        val task = current.screen.review?.taskId ?: return
+        val generation = intent.getIntExtra(MainActivity.EXTRA_GENERATION, -1)
+        if (current.screen.busy || !current.isCurrent() || generation != prefs.hub.gen) {
+            load(resuming = true)
+            return
+        }
+        setResult(RESULT_OK, Intent().putExtra(REVIEW_TASK, task).putExtra(MainActivity.EXTRA_GENERATION, generation))
+        finish()
     }
 
     private fun row(item: Item) = column().apply {
@@ -228,6 +250,7 @@ class NativeApprovalsActivity : Activity() {
     }
 
     companion object {
+        const val REVIEW_TASK = "approval_review_task"
         private const val VERIFY_DELIVERY = "approval_verify_delivery"
         // A newly opened page reads after any previously confirmed write finishes.
         private val worker = Executors.newSingleThreadExecutor()

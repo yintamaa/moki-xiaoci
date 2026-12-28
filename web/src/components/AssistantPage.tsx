@@ -13,7 +13,7 @@ import { TurnButton, TurnOptions } from "../packages/composer/TurnStop";
 import { drafts, useHasDraft, useSessionDraft } from "../lib/useSessionDraft";
 import { ApprovalCard, UnconfirmedTurn } from "./TaskDetail";
 import { needsTurnNotice, unconfirmedTurn } from "../packages/session-sync";
-import { useDecisions, type Decision } from "./useDecisions";
+import { decisionAttention, useDecisions, type Decision } from "./useDecisions";
 import { RUNTIME_LABEL, sessionHref } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { Contribute, TurnMemory } from "./Knowledge";
@@ -22,7 +22,9 @@ import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, Clipboar
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, req, subscribe, taskReadIssue } from "../api";
 import { Hedgehog, type HedgehogMood } from "../hedgehog/Hedgehog";
-import { activityLine, elapsed, isLiveAgent, noteAgentState, AGENT_STATE } from "../lib/agents";
+import { activityLine, elapsed, isLiveAgent, noteAgentState, noteExecutor, taskExecutor, AGENT_STATE } from "../lib/agents";
+import { useComputerName } from "../packages/workspace-picker/computer";
+import { useComputerProgress, type ProgressLookup } from "../packages/workspace-picker/progress";
 import { Md } from "../lib/md";
 import { relTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
@@ -43,19 +45,24 @@ function column(n: Note): "needs" | "review" | "running" | "closed" {
   return "running";
 }
 
-function mood(s: AssistantState | null): { mood: HedgehogMood; line: string } {
+function mood(s: AssistantState | null, progress: ProgressLookup, checks: number): { mood: HedgehogMood; line: string } {
   if (!s) return { mood: "idle", line: "" };
   const needs = s.notes.filter((n) => column(n) === "needs").length;
   const running = s.notes.filter((n) => column(n) === "running").length;
   const review = s.notes.filter((n) => column(n) === "review").length;
   if (!s.main) return { mood: "happy", line: tr("还没开始，跟小刺说说今天要办什么") };
   const questions = s.main.team?.retired ? 0 : Object.keys(s.main.team?.questions ?? {}).length;
+  if (checks) return { mood: "waiting", line: decisionAttention(checks, (s.approvals?.length ?? 0) + questions) };
   if (s.approvals?.length) return { mood: "waiting", line: tr("{0} 个操作等你批准", s.approvals.length) };
   if (questions) return { mood: "waiting", line: tr("{0} 个问题等你回复", questions) };
+  const wait = progress(taskExecutor(s.main));
+  if (wait) return { mood: "waiting", line: wait.line };
   if (s.busy) return { mood: "busy", line: s.queued ? tr("还有 {0} 条消息在排队", s.queued)
     : s.main.status === "queued" ? tr("正在排队") : s.preview ? tr("正在回答") : tr("正在处理") };
   if (needs) return { mood: "waiting", line: tr("{0} 项任务等你确认", needs) };
   if (review) return { mood: "thinking", line: tr("{0} 项任务等小刺验收", review) };
+  const delayed = s.notes.filter(n => column(n) === "running" && progress(noteExecutor(n))).length;
+  if (delayed) return { mood: "waiting", line: tr("{0} 项进度待更新", delayed) };
   if (running) return { mood: "busy", line: tr("{0} 项任务进行中", running) };
   if (s.main.status === "failed") return { mood: "worried", line: unconfirmedTurn(s.main.status, s.main.error) ? tr("结果待核对") : tr("上次对话中断了") };
   if (s.main.team?.goal?.state === "paused") return { mood: "idle", line: tr("目标已暂停") };
@@ -64,13 +71,13 @@ function mood(s: AssistantState | null): { mood: HedgehogMood; line: string } {
 
 const STATE_LABEL: Record<ReturnType<typeof column>, string> = { needs: "待你处理", review: "待验收", running: "进行中", closed: "已完成" };
 
-function noteItem(n: Note): AgentItem {
+function noteItem(n: Note, computer: string): AgentItem {
   const state = noteAgentState(n);
   return {
     id: n.task_id, title: n.title, state, activity: n.activity,
     fallback: state === "needs" ? n.reason || (n.pending_approvals ? tr("{0} 个操作等你批准", n.pending_approvals) : tr("需要你决定"))
       : state === "review" ? tr("做完了，等小刺验收") : n.state === "closed" ? (n.outcome === "accepted" ? tr("已验收") : tr("已取消")) : undefined,
-    meta: [n.agent_title || n.agent, n.node].filter(Boolean).join(" · "),
+    meta: [n.agent_title || n.agent, computer].filter(Boolean).join(" · "), executor: noteExecutor(n),
     turnAt: n.turn_at, inTurn: n.state !== "closed" && inTurn(n.task_status), updatedAt: n.closed_at || n.updated_at,
   };
 }
@@ -79,14 +86,15 @@ function noteItem(n: Note): AgentItem {
 function NoteLive({ n }: { n: Note }) {
   const st = noteAgentState(n);
   const live = isLiveAgent(st);
-  const timing = !!n.turn_at && inTurn(n.task_status);
+  const wait = useComputerProgress()(noteExecutor(n));
+  const timing = !wait && !!n.turn_at && inTurn(n.task_status);
   const now = useNow(timing);
   // "needs you" already has its own reason line on the card.
-  if ((!live && st !== "review") || st === "needs") return null;
+  if ((!live && st !== "review") || (st === "needs" && !wait)) return null;
   return (
-    <div className={`note-live is-${st}`}>
-      <StatusMark state={st} size={12} />
-      <span className="note-live-what">{activityLine(st, n.activity, st === "review" ? tr("做完了，等小刺验收") : undefined)}</span>
+    <div className={`note-live is-${wait ? "queued" : st}`}>
+      <StatusMark state={wait ? "queued" : st} label={wait?.label} size={12} />
+      <span className="note-live-what">{wait?.line ?? activityLine(st, n.activity, st === "review" ? tr("做完了，等小刺验收") : undefined)}</span>
       {timing && <span className="note-live-time">{elapsed(n.turn_at, now)}</span>}
     </div>
   );
@@ -94,18 +102,20 @@ function NoteLive({ n }: { n: Note }) {
 
 /** One card per note 小刺 dispatched, live: where it is and what it is doing. */
 function HandoffCard({ n, onPeek, selected }: { n: Note; onPeek: (id: string) => void; selected: boolean }) {
-  const st = noteAgentState(n);
-  const timing = n.state !== "closed" && !!n.turn_at && inTurn(n.task_status);
+  const item = noteItem(n, useComputerName()(n.node));
+  const wait = useComputerProgress()(item.executor);
+  const st = wait && item.state !== "needs" ? "queued" : item.state;
+  const timing = !wait && !!item.inTurn && !!n.turn_at;
   const now = useNow(timing);
-  const line = activityLine(st, n.activity, noteItem(n).fallback);
+  const line = wait?.line ?? activityLine(st, n.activity, item.fallback);
   return (
     <button className={`handoff-card is-${st}${selected ? " is-selected" : ""}`} onClick={() => n.task_id && onPeek(n.task_id)} disabled={!n.task_id}>
-      <span className="handoff-mark"><StatusMark state={st} /></span>
+      <span className="handoff-mark"><StatusMark state={st} label={st === "needs" ? undefined : wait?.label}/></span>
       <span className="handoff-main">
         <span className="handoff-title">{n.title}</span>
         <span className="handoff-sub">{line}</span>
         <span className="handoff-meta">
-          {n.agent_title || n.agent}{n.node ? ` · ${n.node}` : ""} · {AGENT_STATE[st].label}
+          {item.meta} · {st === "needs" ? AGENT_STATE[st].label : wait?.label ?? AGENT_STATE[st].label}
           {timing ? ` · ${elapsed(n.turn_at, now)}` : ""}
         </span>
       </span>
@@ -115,6 +125,7 @@ function HandoffCard({ n, onPeek, selected }: { n: Note; onPeek: (id: string) =>
 }
 
 function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => void; onChanged: () => void }) {
+  const computerName = useComputerName();
   const col = column(n);
   const [busy, setBusy] = useState(false);
   const [reply, setReply] = useState<string | null>(null);
@@ -134,7 +145,7 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
         {n.round > 0 && <span className="note-chip">{tr("返工")} {n.round}</span>}
       </div>
       <div className="note-meta">
-        {n.agent_title || n.agent}{n.node ? ` · ${n.node}` : ""} · {relTime(n.closed_at || n.updated_at)}
+        {n.agent_title || n.agent}{n.node ? ` · ${computerName(n.node)}` : ""} · {relTime(n.closed_at || n.updated_at)}
         {n.outcome === "cancelled" && " " + tr("· 已取消")}
       </div>
       <NoteLive n={n} />
@@ -188,7 +199,9 @@ function NoteCard({ n, onPeek, onChanged }: { n: Note; onPeek: (id: string) => v
 
 function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string) => void; onChanged: () => void }) {
   const [showClosed, setShowClosed] = useState(false);
-  const groups = (["needs", "review", "running", "closed"] as const).map((k) => ({ k, list: notes.filter((n) => column(n) === k) }));
+  const progress = useComputerProgress();
+  const groups = (["needs", "review", "delayed", "running", "closed"] as const).map(k => ({ k, list: notes.filter(n =>
+    (column(n) === "running" && progress(noteExecutor(n)) ? "delayed" : column(n)) === k) }));
   if (!notes.length) return <div className="wall-empty">{tr("小刺分派的任务会显示在这里。")}</div>;
   return (
     <div className="wall">
@@ -203,7 +216,7 @@ function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string
                 {showClosed ? <ChevronDown size={13} /> : <ChevronRight size={13} />} {tr(STATE_LABEL[k])} <span>{list.length}</span>
               </button>
             ) : (
-              <h3 className="wall-title">{tr(STATE_LABEL[k])} <span>{list.length}</span></h3>
+              <h3 className="wall-title">{k === "delayed" ? tr("进度待更新") : tr(STATE_LABEL[k])} <span>{list.length}</span></h3>
             )}
             <ul className="note-list">
               {shown.map((n) => <NoteCard key={n.id} n={n} onPeek={onPeek} onChanged={onChanged} />)}
@@ -215,16 +228,19 @@ function Wall({ notes, onPeek, onChanged }: { notes: Note[]; onPeek: (id: string
   );
 }
 
-function ReplyProgress({ events, state }: { events: TaskEvent[]; state: AssistantState }) {
-  const now = useNow(true);
+function ReplyProgress({ events, state, checks }: { checks: number; events: TaskEvent[]; state: AssistantState }) {
+  const wait = useComputerProgress()(taskExecutor(state.main));
+  const now = useNow(!wait && !checks);
   const { text, label, count } = turnProgress(events, state.preview);
   const waiting = !!state.approvals?.length;
   const queued = state.main?.status === "queued";
-  const line = waiting ? tr("等你批准操作") : queued ? tr("正在排队") : tr(label);
-  const duration = queued ? "" : elapsed(state.main?.turn_at, now);
+  const line = checks ? [decisionAttention(checks, 0), wait?.line].filter(Boolean).join(" · ")
+    : wait ? waiting ? tr("等待审批 · {0}", wait.line) : wait.line
+    : waiting ? tr("等你批准操作") : queued ? tr("正在排队") : tr(label);
+  const duration = queued || wait || checks ? "" : elapsed(state.main?.turn_at, now);
   return <div className="chat-bubble reply-progress">
     {text && <Md text={text}/>}
-    <small role="status">{line}{count > 0 && " " + tr("· 已调用工具 {0} 次", count)}{duration && <span aria-hidden="true"> · {duration}</span>}</small>
+    <small role="status">{line}{wait ? " · " + wait.hint : !checks && count > 0 && " " + tr("· 已调用工具 {0} 次", count)}{duration && <span aria-hidden="true"> · {duration}</span>}</small>
   </div>;
 }
 
@@ -254,14 +270,14 @@ const watchTopics: WatchTopics = show => {
   return () => { clearTimeout(pending); unsubscribe(); request?.abort(); };
 };
 
-function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[]; state: AssistantState; notes: Note[]; onPeek: (id: string) => void; peek: string | null }) {
+function Timeline({ events, state, notes, onPeek, peek, checks }: { checks: number; events: TaskEvent[]; state: AssistantState; notes: Note[]; onPeek: (id: string) => void; peek: string | null }) {
   const byId = new Map(notes.map((n) => [n.id, n]));
   const [open, setOpen] = useState<Record<number, boolean>>({});
   const handled = memoryReplies(events);
   const items = events.filter((e) => e.type === "state" ? unconfirmedTurn(e.payload.text, e.payload.input)
     : ["user", "result", "assistant_actions", "supervision", "error", "memory_context", "today_context"].includes(e.type));
   const latest = latestCheckIn(items);
-  const waiting = state.busy && state.main?.status === "running" && !state.preview && !state.queued && !state.approvals?.length
+  const waiting = !checks && state.busy && state.main?.status === "running" && !state.preview && !state.queued && !state.approvals?.length
     ? waitingReview(events) : undefined;
   return (
     <div className="chat">
@@ -341,8 +357,8 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
       })}
       {state.busy && (
         <div className="chat-row is-xiaoci">
-          <Hedgehog mood="thinking" size={32} className="chat-avatar" />
-          <ReplyProgress events={events} state={state} />
+          <Hedgehog mood={checks ? "waiting" : "thinking"} size={32} className="chat-avatar" />
+          <ReplyProgress events={events} state={state} checks={checks} />
         </div>
       )}
     </div>
@@ -356,18 +372,22 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
 /** "3 项进行中 · 1 项待你处理" above the composer; opens into the list of live agents. */
 function RunningTray({ notes, onPeek, peek }: { notes: Note[]; onPeek: (id: string) => void; peek: string | null }) {
   const [open, setOpen] = useState(false);
-  const live = notes.filter((n) => n.state !== "closed" && n.task_id).map(noteItem)
+  const computerName = useComputerName();
+  const progress = useComputerProgress();
+  const live = notes.filter((n) => n.state !== "closed" && n.task_id).map(n => noteItem(n, computerName(n.node)))
     .filter((a) => isLiveAgent(a.state) || a.state === "review")
     .sort((a, b) => Number(b.state === "needs") - Number(a.state === "needs"));
   if (!live.length) return null;
   const needs = live.filter((a) => a.state === "needs").length;
-  const working = live.filter((a) => a.state === "working" || a.state === "queued").length;
-  const review = live.length - needs - working;
-  const head = [working && tr("{0} 项进行中", working), needs && tr("{0} 项待你处理", needs), review && tr("{0} 项待验收", review)].filter(Boolean).join(" · ");
+  const review = live.filter(a => a.state === "review").length;
+  const delayed = live.filter(a => a.state !== "needs" && progress(a.executor)).length;
+  const working = live.length - needs - review - delayed;
+  const head = [working && tr("{0} 项进行中", working), needs && tr("{0} 项待你处理", needs), delayed && tr("{0} 项进度待更新", delayed), review && tr("{0} 项待验收", review)].filter(Boolean).join(" · ");
   return (
     <div className={`run-tray${open ? " is-open" : ""}`}>
       <button className="run-tray-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <StatusMark state={needs ? "needs" : working ? "working" : "review"} />
+        <StatusMark state={needs ? "needs" : working ? "working" : delayed ? "queued" : "review"}
+          label={!needs && !working && delayed ? tr("进度待更新") : undefined}/>
         <span>{head}</span>
         {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
       </button>
@@ -408,7 +428,8 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
   peek: string | null;
 }) {
   const [state, setState] = useState<AssistantState | null>(null);
-  const { reads, finish, notices, verified } = useDecisions();
+  const progress = useComputerProgress();
+  const { reads, finish, notices, verified, checks } = useDecisions(state?.main?.id);
   const [disabled, setDisabled] = useState("");
   const [denied, setDenied] = useState("");
   const [view, setView] = useState<"current" | "new" | null>(resume ? "current" : null);
@@ -552,7 +573,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
     </div>
   </div>;
 
-  const m = mood(state);
+  const m = mood(state, progress, checks);
   const notes = state?.notes ?? [];
   const needs = notes.filter((n) => column(n) === "needs").length;
   function showCurrent() {
@@ -610,7 +631,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
           <div className="assistant-scroll" ref={scroller} role="region" aria-label={tr("小刺对话")} tabIndex={0}
             aria-busy={!!topic && !loaded && !syncError}>
             {!!syncError && <div className="tl-error" role="status">{tr("进度更新中断，正在自动重试。")}</div>}
-            {!state ? null : !blank ? <Timeline key={state.main?.id} events={events} state={state} notes={state.notes} onPeek={onPeek} peek={peek} /> : (
+            {!state ? null : !blank ? <Timeline key={state.main?.id} checks={checks} events={events} state={state} notes={state.notes} onPeek={onPeek} peek={peek} /> : (
               <div className="assistant-empty">
                 <Hedgehog mood={m.mood} size={82} />
                 <h2>{tr("有什么交给我？")}</h2>

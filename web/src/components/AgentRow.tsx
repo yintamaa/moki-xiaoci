@@ -2,7 +2,8 @@ import { tr } from "@life-agent/language/locale";
 import { ChevronRight, Pin } from "lucide-react";
 import { ActivityContent } from "../packages/inbox/activity";
 import { richPreview } from "../packages/richtext";
-import { activityLine, AGENT_STATE, branchDraftKey, elapsed, outsideDraftKey, outsideKey, taskAgentState, type AgentState } from "../lib/agents";
+import { activityLine, AGENT_STATE, branchDraftKey, elapsed, outsideDraftKey, outsideKey, taskAgentState, taskExecutor, type AgentState } from "../lib/agents";
+import { useComputerProgress } from "../packages/workspace-picker/progress";
 import { RUNTIME_LABEL, TEAM_PHASE } from "../lib/task";
 import { dirName } from "../lib/sessionList";
 import { relTime } from "../lib/time";
@@ -18,6 +19,7 @@ export interface AgentItem {
   title: string;
   draftKeys?: string[];
   state: AgentState;
+  executor?: string;
   activity?: string;
   /** shown under the title when the agent is not live */
   fallback?: string;
@@ -44,7 +46,7 @@ export function taskItem(t: Task, agentTitles: Record<string, string> = {}, comp
   const lead = leadState(t);
   return {
     id: t.id, title: t.title, state: lead?.state ?? taskAgentState(t.status, t.pending_approvals),
-    activity: lead ? lead.label : t.activity,
+    activity: lead ? lead.label : t.activity, executor: taskExecutor(t),
     meta: [t.agent ? agentTitles[t.agent] ?? t.agent : "", computer].filter(Boolean).join(" · "),
     turnAt: t.turn_at, inTurn: inTurn(t.status), updatedAt: t.updated_at,
     fallback: lead?.label ?? (unconfirmedTurn(t.status, t.error) ? tr("结果待核对") : t.status === "failed" ? t.error || undefined : undefined),
@@ -69,44 +71,49 @@ export function outsideItem(o: OutsideSession, computer = o.node): AgentItem {
  * One agent: status mark, title, what it is doing right now, and how long
  * this turn has been running (ticking) — or when it last changed.
  */
-export function AgentRow({ a, onOpen, selected, compact, subtitle, project, feed }: {
+export function AgentRow({ a, onOpen, selected, compact, dense, subtitle, project, feed }: {
   project?: string; subtitle?: string; a: AgentItem; onOpen: (id: string) => void; selected?: boolean; compact?: boolean;
+  dense?: boolean;
   feed?: { source: string; pinned: boolean; reply?: string };
 }) {
-  const timing = !!(a.inTurn && a.turnAt);
+  const wait = useComputerProgress()(a.executor);
+  const delayed = wait && a.state !== "needs";
+  const state = delayed ? "queued" : a.state;
+  const mark = <StatusMark state={state} label={delayed ? wait.label : undefined}/>;
+  const timing = !wait && !!(a.inTurn && a.turnAt);
   const hasDraft = useHasDraft(...(a.draftKeys ?? ["task:" + a.id]));
   const now = useNow(timing);
-  const line = activityLine(a.state, a.activity, a.fallback);
+  const line = wait ? a.state === "needs" ? tr("等待审批 · {0}", wait.line) : wait.line : activityLine(a.state, a.activity, a.fallback);
   const time = timing ? elapsed(a.turnAt, now) : relTime(a.updatedAt);
   const title = <span className="agent-row-title">{hasDraft && <span className="draft-tag">{tr("草稿")}</span>}{a.title}</span>;
   const button = {
-    className: `agent-row is-${a.state}${selected ? " is-selected" : ""}${compact ? " is-compact" : ""}`,
+    className: `agent-row is-${state}${selected ? " is-selected" : ""}${compact ? " is-compact" : ""}`,
     title: a.title + (a.meta ? "\n" + a.meta : ""), onClick: () => onOpen(a.id), "aria-current": selected || undefined,
   };
   if (feed) {
     const reply = feed.reply?.trim();
     const summary = reply ? richPreview(reply) ?? reply : line === AGENT_STATE[a.state].label ? undefined : line;
-    const label = a.state === "working" ? tr("进行中") : a.state === "done" ? tr("已完成") : AGENT_STATE[a.state].label;
-    return <button {...button} className={button.className + " activity-item"}>
+    const label = delayed ? wait.label : a.state === "working" ? tr("进行中") : a.state === "done" ? tr("已完成") : AGENT_STATE[a.state].label;
+    return <button {...button} className={button.className + (wait ? " activity-item with-delay" : " activity-item")}>
       <ActivityContent
-        status={<span className="activity-kind" data-kind={a.state}>
-          <span aria-hidden><StatusMark state={a.state}/></span>{label}
+        status={<span className="activity-kind" data-kind={state}>
+          <span aria-hidden>{mark}</span>{label}
         </span>}
         title={<>{feed.pinned && <Pin size={13} aria-label={tr("已置顶")}/>}{title}</>}
-        summary={summary?.slice(0, 160)} source={feed.source}
+        summary={wait ? line : summary?.slice(0, 160)} source={feed.source}
         time={<span className="agent-row-time">{time}</span>}/>
     </button>;
   }
   return (
     <button {...button}>
-      <span className="agent-row-mark"><StatusMark state={a.state} /></span>
+      <span className="agent-row-mark">{mark}</span>
       <span className="agent-row-main">
         {title}
-        <span className="agent-row-sub">{subtitle || line}</span>
+        <span className={wait ? "agent-row-sub with-delay" : "agent-row-sub"}>{subtitle || line}</span>
         {project && <span className="agent-row-meta">{project}</span>}
         {!compact && a.meta && <span className="agent-row-meta">{a.meta}</span>}
       </span>
-      <span className="agent-row-time">{time}</span>
+      <span className="agent-row-time">{dense && wait ? wait.label : time}</span>
       {!compact && <ChevronRight size={14} className="agent-row-chev" aria-hidden />}
     </button>
   );

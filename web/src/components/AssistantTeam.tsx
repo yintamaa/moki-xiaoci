@@ -1,5 +1,6 @@
 import { tr } from "@life-agent/language/locale";
-import { AGENT_STATE, noteAgentState } from "../lib/agents";
+import { AGENT_STATE, noteAgentState, noteExecutor } from "../lib/agents";
+import { useComputerProgress } from "../packages/workspace-picker/progress";
 import { RoleBoard, type Assignment, type TeamRole } from "../packages/roles";
 import type { Note } from "../types";
 
@@ -10,6 +11,7 @@ export function AssistantTeam({ roles, notes, peek, draft, disabled }: {
   draft?: () => void;
   disabled: boolean;
 }) {
+  const progress = useComputerProgress();
   const names = new Map(roles.map(role => [role.id, role.name]));
   const titles = new Map(notes.map(note => [note.id, note.title]));
   const assignments: Assignment[] = [];
@@ -20,7 +22,7 @@ export function AssistantTeam({ roles, notes, peek, draft, disabled }: {
     const target = note.review_of ? ` → ${titles.get(note.review_of) ?? note.review_of}` : "";
     assignments.push({
       id: note.id, roleId: note.role_id, title: specialty + note.title + target,
-      status: AGENT_STATE[noteAgentState(note)].label,
+      status: (noteAgentState(note) !== "needs" && progress(noteExecutor(note))?.line) || AGENT_STATE[noteAgentState(note)].label,
       open: note.task_id ? () => peek(note.task_id) : undefined,
     });
   }

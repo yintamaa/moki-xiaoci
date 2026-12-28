@@ -48,8 +48,13 @@ export function taskReadIssue(error: unknown) {
   return { hide: false, message: tr("暂时无法读取会话。请检查工作台连接后重试。") };
 }
 
-export function decisionText({ approval, conflict }: { approval: Approval; conflict?: "already" | "expired" }) {
-  if (conflict === "expired" || approval.status === "expired") return tr("Agent 已不再等待（超时自动拒绝）");
+type DecisionReceipt = { approval: Approval; conflict?: "already" | "recorded" | "pending" };
+
+export function decisionText({ approval, conflict }: DecisionReceipt) {
+  if (conflict === "pending") return tr("工作台仍显示待审批。请等执行电脑连接后重新读取，再决定是否重试。");
+  if (conflict === "recorded")
+    return tr("工作台已记录「{0}」，执行电脑尚未确认收到。请在原会话核对进度。", tr(approval.status === "allowed" ? "允许" : "拒绝"));
+  if (approval.status === "expired") return tr("Agent 已不再等待（超时自动拒绝）");
   if (conflict === "already") return tr("已在其他设备处理：{0}", tr(approval.status === "allowed" ? "允许" : "拒绝"));
   return tr(approval.status === "allowed" ? "已允许" : "已拒绝");
 }
@@ -227,7 +232,7 @@ export const api = {
     postJSON<WorkflowRun>(`/api/workflow-runs/${enc(r.id)}/${action}`, { revision: r.revision }, r.pack ? admin : {}),
 
   // ---- agent orchestration ----
-  nodes: () => req<NodeStatus[]>("/api/nodes"),
+  nodes: (signal?: AbortSignal) => req<NodeStatus[]>("/api/nodes", { signal }),
   changeTool: async (change: import("./packages/runtime-picker/choices").ToolChange | {node: string; action: "refresh"}) => {
     const info = await postJSON<import("./types").NodeInfo>("/api/nodes/tools", change, admin);
     window.dispatchEvent(new CustomEvent("lifeagent:tools", { detail: info }));
@@ -280,21 +285,24 @@ export const api = {
     post(`/api/assistant/notes/${enc(id)}`, { action, text }),
   approvals: (pendingOnly: boolean, taskId?: string, signal?: AbortSignal) =>
     req<Approval[]>(`/api/approvals?pending=${pendingOnly ? 1 : 0}${taskId ? `&task_id=${enc(taskId)}` : ""}`, { signal }),
-  /**
-   * First decision across devices wins. Resolves with the effective approval;
-   * `conflict` is "already" when another device decided first, "expired" when
-   * the agent stopped waiting.
-   */
-  decide: async (id: string, allow: boolean): Promise<{ approval: Approval; conflict?: "already" | "expired" }> => {
+  // Recording the decision and delivering it to the executor are separate.
+  // Legacy hosts could synthesize "expired" on delivery failure. Require a
+  // fresh read for those replies and never repeat a write on reconnect.
+  decide: async (id: string, allow: boolean): Promise<DecisionReceipt> => {
     try {
-      return { approval: checkedDecision(id, await postJSON<Approval>(`/api/approvals/${enc(id)}`, { allow })) };
+      const row = checkedDecision(id, await postJSON<Approval>(`/api/approvals/${enc(id)}`, { allow }));
+      if (row.status === (allow ? "allowed" : "denied")) return { approval: row };
     } catch (e) {
-      if (e instanceof ApiError && (e.status === 409 || e.status === 410)) {
-        const a = (e.body as { approval?: Approval } | undefined)?.approval;
-        if (a) return { approval: checkedDecision(id, a), conflict: e.status === 409 ? "already" as const : "expired" as const };
+      if (!(e instanceof ApiError) || (e.status !== 409 && e.status !== 410)) throw e;
+      const body = e.body as { approval?: Approval; error?: unknown } | undefined;
+      const a = body?.approval;
+      if (e.status === 409) return { approval: checkedDecision(id, a), conflict: "already" };
+      if (a?.id === id && typeof body?.error === "string" && body.error.trim()) {
+        if (a.status === "pending") return { approval: a, conflict: "pending" };
+        if (a.status === "allowed" || a.status === "denied") return { approval: a, conflict: "recorded" };
       }
-      throw e;
     }
+    throw new Error(tr("审批结果未确认，请在原会话核对。不会自动重发。"));
   },
 };
 
@@ -378,7 +386,7 @@ function restorePage(event: PageTransitionEvent) {
 
 // The native iOS bridge and reconnects send an unscoped change. Coalesce
 // bursts there, and allow one trailing read if a node changes during a fetch.
-export function watchNodes(read: () => Promise<void>) {
+export function watchNodes(read: () => Promise<void>, needsPolling = () => true) {
   let pending: ReturnType<typeof setTimeout> | undefined;
   let running = false, again = false, closed = false;
   async function refresh() {
@@ -397,9 +405,9 @@ export function watchNodes(read: () => Promise<void>) {
     else if (!source && pending === undefined) pending = setTimeout(refresh, 1000);
   });
   // Android WebView can keep an intercepted stream open without delivering
-  // a small change to the page. Only recheck foreground target pickers.
+  // a small change to the page. Poll only when a foreground view needs it.
   const poll = pairedPhone() && !nativeEvents() ? setInterval(() => {
-    if (!document.hidden && !running && pending === undefined) void refresh();
+    if (!document.hidden && !running && pending === undefined && needsPolling()) void refresh();
   }, 5000) : undefined;
   return () => { closed = true; clearInterval(poll); clearTimeout(pending); stop(); };
 }

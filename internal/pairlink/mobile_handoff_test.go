@@ -3,6 +3,7 @@
 package pairlink
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -278,8 +279,8 @@ func checkMobileHandoff(t *testing.T, desktop *api.Server, panel *mobilePanel, i
 	return task.ID
 }
 
-// Both task records already exist and use the same project name. Only
-// previews and cancellations are exercised. Nothing can run from this list.
+// Both task records already exist and use the same project name. Neither
+// has a waiting tool. Only a test of explicit rejection can submit a reply.
 func seedMobileApprovals(t *testing.T, db *store.Store, remote string) {
 	t.Helper()
 	for _, id := range []string{"simulator", remote} {
@@ -288,4 +289,38 @@ func seedMobileApprovals(t *testing.T, db *store.Store, remote string) {
 			ExpiresAt: time.Now().Add(10 * time.Minute),
 		}))
 	}
+}
+
+// Test real 410 responses on the local and remote approval paths. With no
+// link the approval stays pending. A connected executor with no waiting
+// process must leave the rejection final.
+func checkMobileDenial(t *testing.T, app *api.Server, db *store.Store, link work.LocalLink,
+	restore func(string), id string, disconnect bool, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	var body struct{ Allow *bool }
+	if json.NewDecoder(r.Body).Decode(&body) != nil || body.Allow == nil || *body.Allow {
+		t.Error("expected one manual rejection per confirmation")
+		http.Error(w, "invalid test decision", http.StatusForbidden)
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewBufferString(`{"allow":false}`))
+	want := "denied"
+	if disconnect {
+		want = "pending"
+		app.Work.Detach(link)
+		defer func() {
+			app.Work.Attach(link)
+			restore("")
+		}()
+	}
+	reply := httptest.NewRecorder()
+	app.PhoneHandler()(true, reply, r)
+	row, err := db.GetApproval(r.Context(), id)
+	if err != nil || row.Status != want || reply.Code != http.StatusGone {
+		t.Errorf("mobile rejection %s: approval %q, HTTP %d, err %v", id, row.Status, reply.Code, err)
+	}
+	fmt.Println("Phone rejection 410 recorded status", row.Status)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(reply.Code)
+	_, _ = w.Write(reply.Body.Bytes())
 }

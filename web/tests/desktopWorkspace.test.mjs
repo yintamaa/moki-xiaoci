@@ -543,6 +543,68 @@ test("same-title approvals identify the machine and project and never borrow unr
   assert.doesNotMatch(show({...explicit,node:"studio",display_name:"studio"}),/studio.*studio/);
 });
 
+test("a disconnected task never borrows progress from an online namesake", async t => {
+  const load = await app(t);
+  const { ComputerProgress, computerProgress, computerNames } = await load("packages/workspace-picker/index.tsx");
+  const { AgentRow, taskItem } = await load("components/AgentRow.tsx");
+  const { noteExecutor } = await load("lib/agents.ts");
+  const remote = { name:"node-4567cdef", display_name:"笔记本", online:false, paired:true };
+  const other = { ...remote, name:"node-4567cccc", online:true };
+  const now = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+  const task = { id:"src", node:remote.name, status:"running", turn_at:now, updated_at:now, activity:"旧工具动作", title:"读书", workspace:"repo" };
+  const row = (list, change = {}, feed, dense = false) => {
+    const name = computerNames(list ?? []);
+    const work = { ...task, ...change };
+    return render(h(ComputerProgress.Provider, { value: computerProgress(list, name) },
+      h(AgentRow, { a:taskItem(work, {}, name(work.node)), feed, dense, onOpen:assert.fail })));
+  };
+  const long = [remote, other].map(n => ({...n, display_name:"很长的电脑名称".repeat(8)}));
+  assert.match(row(long), /agent-row-sub with-delay">.*node-4567cdef」未连接/);
+  const delayedApproval = row(long, {status:"waiting_approval", pending_approvals:1}, {source:"repo", reply:"上轮的旧回复"});
+  assert.match(delayedApproval, /activity-item with-delay/);
+  assert.match(delayedApproval, /activity-summary">等待审批 · .*node-4567cdef」未连接/);
+  assert.doesNotMatch(delayedApproval, /上轮的旧回复/);
+  assert.match(row(long, {}, undefined, true), /agent-row-time">等待连接</);
+  assert.match(row([{...remote, online:true, syncing_tasks:true}], {}, undefined, true), /agent-row-time">核对进度中</);
+  for (const feed of [undefined, { source:"repo", pinned:false }]) {
+    const waiting = row([remote, other], {}, feed);
+    assert.match(waiting, /笔记本 · node-4567cdef」未连接/);
+    assert.doesNotMatch(waiting, /旧工具动作|smark-working|2 小时 0 分|进行中/);
+    const syncing = row([{ ...remote,online:true,syncing_tasks:true },other], {}, feed);
+    assert.match(syncing, /已连接，正在核对进度/);
+    assert.doesNotMatch(syncing, /旧工具动作|smark-working/);
+    for (const list of [null, [], [other]]) {
+      const missing = row(list, {}, feed);
+      assert.match(missing, /暂时无法确认执行电脑的连接/);
+      assert.doesNotMatch(missing, /旧工具动作|未连接|笔记本|smark-working/);
+    }
+    assert.match(row([{ ...remote, online:true }, other], {}, feed), /旧工具动作/);
+    assert.match(row([remote, other], { node:other.name }, feed), /旧工具动作/);
+    assert.match(row([remote], { status:"queued" }, feed), /笔记本」未连接/);
+    assert.match(row([remote], { status:"waiting_approval", pending_approvals:1 }, feed), /等待审批 · 「笔记本」未连接/);
+    for (const status of ["idle","done","failed","cancelled"]) {
+      assert.doesNotMatch(row([remote], { status }, feed), /旧工具动作|未连接|进度待更新/);
+    }
+  }
+  const self = computerProgress([{ ...remote, this_computer:true }])(remote.name);
+  assert.match(self.hint, /本机恢复连接/);
+  assert.doesNotMatch(self.hint, /打开小刺/);
+  assert.equal(computerNames([])(remote.name), "电脑 4567CDEF");
+  const note = { node:remote.name, state:"running", task_status:"running" };
+  assert.equal(noteExecutor(note), remote.name);
+  for (const state of ["closed","review","needs_user"]) assert.equal(noteExecutor({ ...note, state }), undefined);
+});
+
+test("the phone distinguishes a page-only wait from a saved follow-up before tapping", async t => {
+  const load = await app(t);
+  const { TurnOptions } = await load("packages/composer/TurnStop.tsx");
+  const options = pageWait => render(h(TurnOptions, {pageWait, onQueue:assert.fail}));
+  assert.match(options(true), /本页等待，离开会取消待发/);
+  assert.doesNotMatch(options(true), /排到下一轮/);
+  assert.match(options(false), /排到下一轮/);
+  assert.doesNotMatch(options(false), /本页等待/);
+});
+
 test("project groups retain node IDs and mobile continuation skips closed, hidden and unresumable tasks", async t => {
   const load = await app(t);
   const { recentConversation, sessionProjects } = await load("lib/sessionList.ts");

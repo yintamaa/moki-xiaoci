@@ -8,6 +8,7 @@ export interface HubPulse {
   notes?: number;         // 小刺's notes waiting for you
   failed: number;         // tasks that failed and were not looked at
   running: number;        // tasks working right now
+  delayed?: number;       // waiting for progress from the original computer
   needs: number;          // conversations in 需要看
   mentions: number;
   sourceErrors: string[]; // names of sources in error
@@ -39,6 +40,7 @@ export function readMood(p: HubPulse): MoodRead {
     const parts = [p.failed ? tr("{0} 个任务失败了", p.failed) : "", p.sourceErrors.length ? tr("{0}连不上", p.sourceErrors.join(isEnglish() ? ", " : "、")) : ""].filter(Boolean);
     return { mood: "worried", label: tr("小刺有点慌"), headline: parts.join(isEnglish() ? ", " : "，") };
   }
+  if (p.delayed) return { mood: "waiting", label: tr("进度待更新"), headline: tr("{0} 项进度待更新", p.delayed) };
   if (p.running > 0) {
     return { mood: "busy", label: tr("小刺在干活"), headline: tr("{0} 个任务在跑", p.running) + (asks ? tr("，{0} 条消息等你看", asks) : tr("，你先忙别的")) };
   }

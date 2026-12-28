@@ -88,10 +88,37 @@ public extension HubClient {
     }
 }
 
+/// A matching workbench record can settle this request without proving delivery.
+public enum ApprovalDeliveryIssue: Error, Equatable {
+    case recorded(allowed: Bool)
+    case pending
+
+    public var message: String {
+        switch self {
+        case .recorded(let allowed):
+            return "工作台已记录" + (allowed ? "批准" : "拒绝") + "。执行电脑尚未确认收到。请在原会话核对，不要重复提交。"
+        case .pending:
+            return "工作台仍显示待审批。本次决定未确认。等执行电脑连接后，请刷新再决定。"
+        }
+    }
+}
+
 func approvalReceipt(_ reply: Reply, id: String, allow: Bool) throws -> String {
     struct Record: Decodable { let id: String; let status: String }
     struct Conflict: Decodable { let approval: Record }
+    struct DeliveryFailure: Decodable { let approval: Record; let error: String }
     let decoder = JSONDecoder()
+    if reply.status == 410 {
+        guard let result = try? decoder.decode(DeliveryFailure.self, from: reply.data),
+              !result.error.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !id.isEmpty, result.approval.id.utf8.elementsEqual(id.utf8) else { throw PhoneError.malformed }
+        switch result.approval.status {
+        case "allowed": throw ApprovalDeliveryIssue.recorded(allowed: true)
+        case "denied": throw ApprovalDeliveryIssue.recorded(allowed: false)
+        case "pending": throw ApprovalDeliveryIssue.pending
+        default: throw PhoneError.malformed  // Older workbenches could synthesize "expired".
+        }
+    }
     if reply.status == 409, let prior = try? decoder.decode(Conflict.self, from: reply.data).approval, prior.id == id,
        let label = ["allowed": "已批准", "denied": "已拒绝", "expired": "已过期"][prior.status] {
         return "其他设备已处理或请求已过期。工作台记录为" + label + "，本次决定未写入。"

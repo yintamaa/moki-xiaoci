@@ -10,6 +10,49 @@ final class WorkbenchNoticeTests: XCTestCase {
                                        "data": ["task_id": task, "approval_id": "review-2"]])
     }
 
+    private func receipt(_ id: String, node: String? = "simulator") -> WorkbenchNotice {
+        WorkbenchNotice(approval: PendingApproval(id: "review-private", task_id: id, task_title: "private title",
+            tool: "Bash", input: "echo private", reason: "private context", status: "pending",
+            expires_at: "2030-01-01T00:00:00Z", node: node, workspace: "sample", display_name: "书房电脑",
+            workspace_host: true))
+    }
+
+    func testApprovalReceiptKeepsOnlyTheReviewedTaskAndComputer() throws {
+        let first = receipt("simulator")
+        let remaining = receipt("other", node: "studio")
+        XCTAssertEqual(first.title, "原任务 · simulator\n执行电脑 · 书房电脑（主电脑） · simulator\n工作区 · sample")
+        XCTAssertFalse(first.title.contains("private"))
+        XCTAssertNotEqual(first.title, remaining.title)
+        let book = try HubBook(data: JSONEncoder().encode(hub), legacyRevision: 2)
+        XCTAssertEqual(first.route(in: book, for: hub, revision: 2), "#/todo?t=simulator")
+        XCTAssertEqual(remaining.route(in: book, for: hub, revision: 2), "#/todo?t=other")
+        for node in [nil, "", "name\u{202e}"] {
+            let legacy = receipt("task", node: node)
+            XCTAssertEqual(legacy.title, "原任务 · task\n执行电脑 · 未提供\n工作区 · sample")
+        }
+        for id in ["", "../other", "a/b", "a%2fb", "a&agent=other", "a\n", String(repeating: "a", count: 129)] {
+            let invalid = receipt(id)
+            XCTAssertNil(invalid.route(in: book, for: hub, revision: 2))
+            XCTAssertEqual(invalid.title, "原任务 · 编号不可用\n执行电脑 · 书房电脑（主电脑） · simulator\n工作区 · sample")
+        }
+    }
+
+    func testApprovalReceiptCannotOpenOnAnotherAuthorization() throws {
+        let target = receipt("simulator")
+        var book = try HubBook(data: JSONEncoder().encode(hub), legacyRevision: 2)
+        XCTAssertNil(target.route(in: book, for: hub, revision: 1))
+        let other = Hub(origin: hub.origin, pin: String(repeating: "c", count: 64), name: hub.name, token: hub.token)
+        try book.select(other, fromSaved: false)
+        XCTAssertNil(target.route(in: book, for: hub, revision: 2))
+        try book.select(hub, fromSaved: true)
+        let replacement = Hub(origin: hub.origin, pin: hub.pin, name: hub.name, token: String(repeating: "d", count: 64))
+        try book.select(replacement, fromSaved: false)
+        XCTAssertNil(target.route(in: book, for: hub, revision: book.draftGeneration))
+        XCTAssertNil(target.route(in: book, for: replacement, revision: 2))
+        book.forget(replacement)
+        XCTAssertNil(target.route(in: book, for: hub, revision: 2))
+    }
+
     func testTaskAndApprovalOpenOnlyTheMatchingTask() throws {
         let book = try HubBook(data: JSONEncoder().encode(hub), legacyRevision: 2)
         for kind in ["task", "task_done", "task_failed", "team_plan", "approval"] {

@@ -343,6 +343,115 @@ class ApprovalInboxTest {
         assertTrue(fake.posts.isEmpty())
     }
 
+    @Test fun onlyTheOriginalTaskInAnApprovalNoticeIsAnOpenTarget() {
+        val task = "t261228-abc_123"
+        val route = "#/todo?t=$task"
+        assertEquals(route, approvalNoticeRoute(task, route))
+        assertEquals(route, approvalNoticeRoute(task, "#/session?id=$task"))
+        assertNull(approvalNoticeRoute(null, route))
+        for (url in listOf("", "#/messages", "#/todo?t=other", "$route&agent=other",
+            "lifeagent://approval/allow", "https://example.com/$route", "#/session?id=other")) {
+            assertNull(approvalNoticeRoute(task, url))
+        }
+        for (id in listOf("", "a/b", "../a", "a%2fb", "a&b", "a\n", "a".repeat(129))) {
+            assertNull(approvalNoticeRoute(id, "#/todo?t=$id"))
+        }
+    }
+
+    @Test fun recordedButUnconfirmedShowsActualDecisionAndCannotBeChangedFromAStaleRead() {
+        for ((status, label) in listOf("allowed" to "批准", "denied" to "拒绝")) {
+            load(row(status))
+            val old = screen.items.single()
+            val body = """{"error":"private","approval":{"id":"$status","status":"$status"}}"""
+            val allow = status == "denied" // The stored decision can differ from this phone's request.
+            val receipt = approvalReceipt(410, body, old.id, allow)
+            assertEquals("工作台已记录$label", receipt.title)
+            assertTrue(receipt.detail.contains("执行电脑尚未确认收到") && receipt.detail.contains("原会话"))
+            assertTrue(receipt.terminal && receipt.verifyDelivery)
+            fake.submit = { Reply(410, body) }
+            decide(allow)
+            assertTrue(screen.busy && screen.notice.startsWith(receipt.title) && screen.notice.contains(receipt.detail))
+            assertFalse(screen.notice.contains("private"))
+            runNext() // Still pending in the stale list.
+            assertTrue(screen.items.isEmpty() && screen.verifyDelivery)
+            assertNull(inbox.review(old, !allow))
+            assertTrue(work.isEmpty())
+        }
+        assertEquals(2, fake.posts.size)
+    }
+
+    @Test fun pendingAfterDeliveryFailureRequiresManualReadAndAnotherConfirmation() {
+        load(row())
+        val old = screen.items.single()
+        fake.submit = { Reply(410, """{"error":"private","approval":{"id":"a","status":"pending"}}""") }
+        decide(false)
+        assertTrue(screen.error.contains("仍显示待审批") && screen.error.contains("未确认"))
+        assertTrue(screen.error.contains("执行电脑连接") && screen.error.contains("刷新"))
+        assertFalse(screen.error.contains("private"))
+        assertNull(inbox.review(old, true))
+        inbox.refresh(resuming = true)
+        assertTrue(work.isEmpty() && screen.verifyDelivery)
+        load(row())
+        assertNull(inbox.review(old, true))
+        inbox.cancel(inbox.review(screen.items.single(), true)!!)
+        assertEquals(1, fake.posts.size)
+        assertTrue(work.isEmpty())
+    }
+
+    @Test fun receiptNamesTheOriginalTaskEvenWhenTheOtherComputerIsTheOnlyRemainingRow() {
+        val request = row().put("node", "studio").put("display_name", "主机").put("workspace", "sample")
+            .put("task_title", "private-title").put("input", "echo private-command")
+        val other = row("b").put("task_id", "t2").put("node", "laptop").put("workspace", "sample")
+        val target = ApprovalInbox.ReviewTarget("t1", "执行电脑 · 主机 · studio\n工作区 · sample")
+        for (status in listOf("pending", "denied")) {
+            load(request, other)
+            fake.submit = {
+                Reply(410, """{"error":"private","approval":{"id":"a","task_id":"t2","status":"$status"}}""")
+            }
+            inbox.confirm(inbox.review(screen.items.first(), false)!!)
+            runNext()
+            if (screen.busy) runNext()
+            assertEquals(target, screen.review)
+            assertFalse(screen.notice.contains("此前决定"))
+        }
+        assertEquals("t2", screen.items.single().taskId)
+        inbox.refresh(resuming = true)
+        runNext()
+        assertEquals(target, screen.review)
+        fake.current = false
+        inbox.refresh()
+        runNext()
+        assertNull(screen.review)
+        assertEquals(2, fake.posts.size)
+    }
+
+    @Test fun incompleteReceiptNeverInventsANavigationTarget() {
+        load(row().put("task_id", "t1&approval=b"))
+        fake.submit = { Reply(503, "no reply") }
+        decide(false)
+        assertTrue(screen.verifyDelivery)
+        assertNull(screen.review)
+    }
+
+    @Test fun incompleteLegacyOrMismatchedDeliveryReceiptsStayUnconfirmed() {
+        for (body in listOf(
+            """{"error":"private","approval":{"id":"a","status":"expired"}}""",
+            """{"error":"private","approval":{"id":"a ","status":"allowed"}}""",
+            """{"error":"private","approval":{"id":"other","status":"pending"}}""",
+            """{"error":"private","approval":{"status":"allowed"}}""",
+            """{"error":"private","approval":{"id":"a"}}""",
+            """{"error":"private","approval":{"id":"a","status":"allowed"}}extra""",
+            """{"error":" ","approval":{"id":"a","status":"denied"}}""",
+            """{"error":1,"approval":{"id":"a","status":"allowed"}}""",
+            """{"approval":{"id":"a","status":"allowed"}}"""
+        )) {
+            val receipt = approvalReceipt(410, body, "a", true)
+            assertEquals(body, "送达结果不明", receipt.title)
+            assertTrue(receipt.verifyDelivery && !receipt.terminal)
+            assertFalse(receipt.detail.contains("private"))
+        }
+    }
+
     @Test fun deliveryFailureAfterRecordIsNotProofThatNodeStopped() {
         load(row())
         fake.submit = { Reply(410, """{"approval":{"id":"a","status":"expired"}}""") }

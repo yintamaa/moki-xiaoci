@@ -262,7 +262,9 @@ def check_phone_actions():
 def verify_approval_sources():
     find("更多页面", tap=True)
     # Tap the link after the two approvals arrive, not its moving text child.
-    find("待我审批 2", tap=True, clickable=True)
+    start = time.monotonic()
+    find("待我审批 2", tap=True, clickable=True, timeout=15)
+    print(f"Phone menu refreshed both pending approvals in {time.monotonic() - start:.1f}s", flush=True)
     find("2 条待审批操作", match="contains")
     targets = ("执行电脑 · 书房电脑（主电脑） · simulator", "执行电脑 · 笔记本 · studio")
     sources = [find(targets, match="contains", occurrence=i) for i in range(2)]
@@ -280,10 +282,50 @@ def verify_approval_sources():
                 raise RuntimeError("Command approval is enabled before confirmation")
         find("取消", tap=True)
         find("2 条待审批操作", match="contains")
-    shell("input", "keyevent", "KEYCODE_BACK")
-    find("切换工作台，当前为书房电脑", match="contains")
-    find("关闭", tap=True)
     print("Both approval confirmations retained the selected computer and were cancelled", flush=True)
+    # Only deny the disposable primary's request. Never assume row order
+    # across a refresh. The other computer's same-title request stays open.
+    marker = sys.argv[3] + ".denial"
+    try:
+        with open(marker, "x", encoding="utf-8"):
+            for attempt in range(2):
+                # The previous receipt can mention the original computer.
+                # Only a complete row label identifies an actionable card.
+                labels = tuple(target + "\n工作区 · sample" for target in targets)
+                current = [find(labels, occurrence=i) for i in range(2)]
+                original = targets[0] + "\n工作区 · sample"
+                find("拒绝…", tap=True, occurrence=current.index(original))
+                find("确认拒绝这次操作？")
+                if original not in find("仅拒绝本次操作", match="contains"):
+                    raise RuntimeError("Rejection changed the original computer")
+                find("确认拒绝", tap=True, clickable=True)
+                if not attempt:
+                    find("工作台仍显示待审批", match="contains")
+                    find("查看原会话", clickable=True)
+                    if any(can_tap(n, "拒绝…") for n in snapshot(reader)):
+                        raise RuntimeError("A pending decision was offered again before rechecking")
+                    find("重新加载", tap=True, clickable=True)
+                    find("2 条待审批操作", match="contains")
+                else:
+                    find("工作台已记录拒绝", match="contains")
+                    find("执行电脑尚未确认收到", match="contains")
+                    find("1 条待审批操作", match="contains")
+                    find(targets[1], match="contains")
+                    receipt = find("原任务 · simulator", match="contains")
+                    if original not in receipt or "此前决定" in receipt or "echo sample" in receipt:
+                        raise RuntimeError("The receipt no longer identifies the original request alone")
+                    if any(original == n.get("text", "") for n in snapshot(reader)):
+                        raise RuntimeError("A recorded rejection can be changed again")
+    finally:
+        if os.path.exists(marker):
+            os.unlink(marker)
+    find("查看原会话", tap=True, clickable=True)
+    check_unconfirmed_turn()
+    find("返回", tap=True, clickable=True)
+    find("会话", tap=True, clickable=True)
+    find("全部项目", clickable=True)
+    print("Native approval receipt opened the primary's original task, not the remaining laptop request", flush=True)
+    print("Phone distinguished pending and recorded decisions on the same computer after two HTTP 410 replies", flush=True)
 
 
 def verify_task_reminder():
@@ -322,6 +364,58 @@ def verify_task_reminder():
     find("会话", tap=True, clickable=True)
     find("全部项目", clickable=True)
     print("Task notification reopened the four-turn conversation on the paired phone", flush=True)
+
+
+def verify_approval_reminder():
+    """Reject only the disposable laptop request and follow its 410 receipt."""
+    # Start on the *other* computer's thread. Merely resuming the last
+    # activity must not satisfy the check for a task-specific deep link.
+    find("模拟器会话", tap=True, match="contains")
+    check_unconfirmed_turn()
+    shell("input", "keyevent", "KEYCODE_HOME")
+    marker = sys.argv[3] + ".approval-reminder"
+    with open(marker, "x", encoding="utf-8"):
+        try:
+            shell("cmd", "statusbar", "expand-notifications")
+            title = find("需要审批 · 跨端接力", bounds=True)
+            # Android can collapse the approval below the service status.
+            nodes = snapshot(reader)
+            if not any(can_tap(n, "拒绝") for n in nodes):
+                def center(bounds):
+                    left, top, right, bottom = map(int, re.findall(r"-?\d+", bounds))
+                    return (left + right) // 2, (top + bottom) // 2
+                buttons = [center(n["bounds"]) for n in nodes if n.get("resource-id", "").endswith("/expand_button")]
+                if buttons:
+                    x, y = min(buttons, key=lambda pos: abs(pos[1] - center(title)[1]))
+                    shell("input", "tap", str(x), str(y))
+            find("拒绝", tap=True, clickable=True, alongside="允许", timeout=15)
+            # Android may finish closing the shade *after* the action returns.
+            # Reopen the shade when the launcher reappears. Never tap a
+            # decision twice, even if the response has not arrived yet.
+            shell("cmd", "statusbar", "expand-notifications")
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                visible = snapshot(reader)
+                if any(n.get("text") == "工作台已记录拒绝" for n in visible):
+                    break
+                if any(n.get("resource-id", "").startswith("com.android.launcher") for n in visible):
+                    shell("cmd", "statusbar", "expand-notifications")
+                time.sleep(0.35)
+            find("工作台已记录拒绝")
+            find("执行电脑尚未确认收到", match="contains")
+            if any(can_tap(n, name) for n in snapshot(reader) for name in ("允许", "拒绝")):
+                raise RuntimeError("The recorded notification decision is still actionable")
+            find("工作台已记录拒绝", tap=True)
+        finally:
+            os.unlink(marker)
+    find("phone-replied")
+    find("desktop-replied")
+    find("笔记本", match="contains")
+    find("android.widget.EditText", clickable=True)
+    find("返回", tap=True)
+    find("会话", tap=True, clickable=True)
+    find("全部项目", clickable=True)
+    print("Approval notification kept the uncertain delivery receipt and reopened the laptop conversation", flush=True)
 
 
 def check_project_filter(computer, conversation):
@@ -424,6 +518,7 @@ def verify_remote_project():
     verify_approval_sources()
     verify_task_reminder()
     check_project_filter("书房电脑（主电脑）", "模拟器会话")
+    verify_approval_reminder()
     check_project_filter("笔记本", "hello182")
     find("全部项目", tap=True, clickable=True)
     # The tab's accessible label now also contains its approval count.
@@ -778,6 +873,13 @@ try:
 except RuntimeError:
     print("Draft bounds before and after stop:", editor_before_stop, find("draft131", bounds=True, timeout=8), flush=True)
     raise
+for stage in ("「simulator」未连接", "「simulator」已连接，正在核对进度"):
+    find(stage, match="contains", timeout=17)
+    find("draft131")
+    if any("已运行" in n.get("text", "") or "检查样例中的图片" in n.get("text", "") for n in snapshot(reader)):
+        raise RuntimeError("A disconnected or recovering computer still shows a running clock")
+find("运行中", match="contains", timeout=17)
+find("检查样例中的图片", match="contains")
 find("draft131")
 find("停止本轮", tap=True, clickable=True, match="contains")
 find("已取消", match="contains")

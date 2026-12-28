@@ -10,7 +10,7 @@ type Receipt = { id: string; task: string; source: string; text: string; uncerta
 
 // Keep unresolved receipts visible when other computers update this list.
 // Only a fresh read can make a pending action available after a lost reply.
-export function useDecisions() {
+export function useDecisions(task?: string) {
   const [reads] = useState(createDecisionReads);
   const computerName = useComputerName();
   const [receipts, setReceipts] = useState<Receipt[]>([]);
@@ -24,14 +24,15 @@ export function useDecisions() {
   }, [reads]);
 
   function finish(a: Approval, reply?: Decision) {
-    reads.submitted(a.id, !!reply);
+    const uncertain = !reply || reply.conflict === "pending";
+    reads.submitted(a.id, !uncertain);
     // Several computers can ask for the same tool. Keep the displayed
     // source without caching command arguments, paths or a chat preview.
     const source = [a.node && computerName(a.node, a, true), a.workspace, a.tool].filter(Boolean).join(" · ");
-    const text = reply ? decisionText(reply) : tr("审批结果未确认，请在原会话核对。不会自动重发。");
+    const text = reply ? decisionText(reply) : tr("未收到可靠的审批回执，请在原会话核对。不会自动重发。");
     setReceipts(previous => [
       ...previous.filter(r => r.id !== a.id && r.uncertain),
-      { id: a.id, task: a.task_id, source, text, uncertain: !reply },
+      { id: a.id, task: a.task_id, source, text, uncertain },
     ]);
   }
 
@@ -49,5 +50,13 @@ export function useDecisions() {
       </div>
     ))}</div>;
   }
-  return { reads, finish, notices, verified, awaitingDecision: receipts.some(r => r.uncertain) };
+  // A held card is not actionable, but it still needs attention. Only
+  // include this topic's receipts in the assistant's live status.
+  const checks = receipts.filter(r => r.uncertain && (!task || r.task === task)).length;
+  return { reads, finish, notices, verified, checks };
+}
+
+export function decisionAttention(checks: number, other: number) {
+  if (!checks) return "";
+  return other ? tr("{0} 项审批待核对，另有 {1} 件待处理", checks, other) : tr("{0} 项审批待核对", checks);
 }

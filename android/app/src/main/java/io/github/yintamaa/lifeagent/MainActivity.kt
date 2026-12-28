@@ -22,9 +22,11 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import io.github.yintamaa.lifeagent.approvals.approvalTaskRoute
 import io.github.yintamaa.lifeagent.mobile.ConnectionIssue
 import io.github.yintamaa.lifeagent.mobile.NearbyHub
 import org.json.JSONObject
@@ -344,6 +346,14 @@ class MainActivity : Activity() {
 
     @Deprecated("Activity result callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REVIEW_APPROVAL) {
+            if (resultCode == RESULT_OK && data != null) {
+                val route = approvalTaskRoute(data.getStringExtra(NativeApprovalsActivity.REVIEW_TASK)) ?: return
+                val generation = data.getIntExtra(EXTRA_GENERATION, -1)
+                web.post { reviewApproval(route, generation) }
+            }
+            return
+        }
         if (requestCode != 420) { super.onActivityResult(requestCode, resultCode, data); return }
         val uris = mutableListOf<Uri>()
         if (resultCode == RESULT_OK) {
@@ -511,7 +521,49 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun openApprovals() = startActivity(Intent(this, NativeApprovalsActivity::class.java).putExtra(EXTRA_DARK, dark))
+    @Suppress("DEPRECATION")
+    private fun openApprovals() {
+        val intent = Intent(this, NativeApprovalsActivity::class.java).putExtra(EXTRA_DARK, dark)
+        val hub = loadedHub
+        if (hub != null && hub == prefs.hub && paired != null && menuReady && issue == null) {
+            intent.putExtra(EXTRA_GENERATION, hub.gen)
+        }
+        startActivityForResult(intent, REVIEW_APPROVAL)
+    }
+
+    // Keep the live WebView and drafts. A receipt can open the task the
+    // user just reviewed, never a server-supplied location or a new pairing.
+    private fun reviewApproval(route: String, generation: Int) {
+        if (isFinishing || isDestroyed) return
+        val hub = loadedHub
+        val target = paired?.origin
+        if (hub == null || generation != hub.gen || hub != prefs.hub) {
+            Toast.makeText(this, "工作台已改变，请在原工作台核对任务。", Toast.LENGTH_LONG).show()
+            return
+        }
+        fun unavailable() {
+            Toast.makeText(this, "暂时无法打开原会话，请回到工作台的会话列表核对。", Toast.LENGTH_LONG).show()
+        }
+        if (target == null || !menuReady || !foreground || issue != null || workspaceOffline ||
+            !sameOrigin(Uri.parse(web.url.orEmpty()))) return unavailable()
+        web.evaluateJavascript("""
+            (() => {
+                if (location.origin !== ${JSONObject.quote(target)} || !window.LifeAgentPair ||
+                    !document.querySelector('#root > *') || document.querySelector('.new-session[aria-busy="true"]')) return false;
+                const more = !!history.state?.morePages;
+                if (document.querySelector('dialog[open]:not(.more-pages)') && !history.state?.workbenchTab) return false;
+                const route = ${JSONObject.quote(route)};
+                if (location.hash === route && !more && !history.state?.workbenchTab) return true;
+                const oldURL = location.href;
+                const state = { sessionFrom: location.hash };
+                if (more) history.replaceState(state, '', route);
+                else history.pushState(state, '', route);
+                window.dispatchEvent(new PopStateEvent('popstate', { state }));
+                window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: location.href }));
+                return true;
+            })()
+        """.trimIndent()) { result -> if (result != "true" && !isDestroyed && foreground) unavailable() }
+    }
 
     private fun confirmRefresh() {
         android.app.AlertDialog.Builder(this, if (dark) android.R.style.Theme_Material_Dialog_Alert
@@ -535,6 +587,7 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val REVIEW_APPROVAL = 421
         const val EXTRA_ROUTE = "route"
         const val EXTRA_GENERATION = "hub_generation"
 

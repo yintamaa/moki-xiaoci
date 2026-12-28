@@ -29,17 +29,23 @@ test("only the requested approval's terminal state can confirm a decision", asyn
   for (const [status, body, label] of [
     [200, denied, /已拒绝/],
     [409, { approval:denied }, /已在其他设备处理.*拒绝/],
-    [410, { approval:{ ...denied, status:"expired" } }, /不再等待/],
+    [409, { approval:{ ...denied, status:"expired" } }, /不再等待/],
+    [410, { error:"no link", approval:{ ...denied, status:"pending" } }, /仍显示待审批.*重新读取/],
+    [410, { error:"delivery uncertain", approval:denied }, /已记录「拒绝」.*尚未确认收到/],
+    [410, { error:"delivery uncertain", approval:{ ...denied, status:"allowed" } }, /已记录「允许」.*尚未确认收到/],
   ]) {
     transport.mock.mockImplementation(async () => Response.json(body, { status }));
     assert.match(decisionText(await api.decide("one", false)), label);
   }
   for (const [status, body] of [[200, { ...denied, id:"different" }], [200, { ...denied, status:"pending" }],
-    [409, { approval:{ ...denied, id:"different" } }], [410, { approval:{ id:"one" } }]]) {
+    [409, { approval:{ ...denied, id:"different" } }], [410, { approval:{ id:"one" } }],
+    [200, denied], [410, { error:"legacy", approval:{ ...denied, status:"expired" } }],
+    [410, { approval:denied }], [410, { error:"", approval:denied }],
+    [410, { error:"no link", approval:{ id:"other", status:"pending" } }]]) {
     transport.mock.mockImplementation(async () => Response.json(body, { status }));
     await assert.rejects(api.decide("one", true), /审批结果未确认/);
   }
-  assert.equal(transport.mock.callCount(), 7);
+  assert.equal(transport.mock.callCount(), 15);
 });
 
 test("computer changes coalesce and only paired Android pickers recheck in the foreground", async t => {
@@ -88,13 +94,20 @@ test("computer changes coalesce and only paired Android pickers recheck in the f
     t.mock.timers.tick(1000);
     assert.equal(calls, 1);
     window.LifeAgentPair = {};
-    const closeAndroid = watchNodes(async () => { calls++; });
+    let live = false;
+    const closeAndroid = watchNodes(async () => { calls++; }, () => live);
+    t.mock.timers.tick(5000);
+    assert.equal(calls, 1);
+    live = true;
     document.hidden = true;
     t.mock.timers.tick(5000);
     assert.equal(calls, 1);
     document.hidden = false;
     t.mock.timers.tick(5000);
     await Promise.resolve();
+    assert.equal(calls, 2);
+    live = false;
+    t.mock.timers.tick(5000);
     assert.equal(calls, 2);
     closeAndroid();
     t.mock.timers.tick(5000);

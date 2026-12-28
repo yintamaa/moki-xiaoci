@@ -1,4 +1,5 @@
 import { locale, tr } from "@life-agent/language/locale";
+import { useComputerProgress } from "../packages/workspace-picker/progress";
 import { useNewDrafts } from "../lib/useTaskDraft";
 import { Check, ChevronRight, Ellipsis, Eye, EyeOff, Pencil, Pin, PinOff, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -90,7 +91,7 @@ function SessionRow({ sessions, item, selected, open, compact, feed }: ListProps
       }
     }}>
     {!compact && !activity && item.pinned && <Pin className="session-pinned" size={13} aria-label={tr("已置顶")}/>}
-    <AgentRow a={{ ...item, meta }} onOpen={open} compact={compact} selected={selected === item.id}
+    <AgentRow a={{ ...item, meta }} onOpen={open} compact={compact} dense={sessions.display.value.compactSessions} selected={selected === item.id}
       feed={activity ? { pinned: item.pinned, reply: item.reply,
         source: [item.automatic && tr("自动发起"), item.meta || location].filter(Boolean).join(" · ") } : undefined}
       project={compact && showActivity ? location || item.meta : undefined}
@@ -158,7 +159,9 @@ function SessionBranch({ item, nested = [], compact, expanded, toggle, ...props 
   const native = nativeChildren(item, nested);
   const children = [...nested, ...native];
   const needs = children.filter(row => row.state === "needs").length;
-  const running = children.filter(row => row.state === "working" || row.state === "queued").length;
+  const progress = useComputerProgress();
+  const delayed = nested.filter(row => row.state !== "needs" && progress(row.executor)).length;
+  const running = children.filter(row => row.state === "working" || row.state === "queued").length - delayed;
   const failed = children.filter(row => row.state === "failed").length;
   return <>
     <SessionRow {...props} item={item} compact={compact}/>
@@ -169,6 +172,7 @@ function SessionBranch({ item, nested = [], compact, expanded, toggle, ...props 
         {needs > 0 && <strong>{needs} {tr("等你")}</strong>}
         {failed > 0 && <span className="error">{failed} {tr("失败")}</span>}
         {running > 0 && <span>{running} {tr("进行中")}</span>}
+        {delayed > 0 && <span>{delayed} {tr("进度待更新")}</span>}
       </button>
       {expanded && <div id={id} className="session-children" role="group" aria-label={item.title + " " + tr("的子代理")}>
         {nested.map(child => <SessionRow key={child.id} {...props} item={child} compact={compact}/>)}
@@ -200,7 +204,9 @@ function RailGroup({ pageSize, group, first, branches, position, ...props }: Lis
     const nested = branches.children.get(item.id) ?? [];
     return [item, ...nested, ...nativeChildren(item, nested)];
   });
-  const live = members.filter(a => isLiveAgent(a.state)).length;
+  const progress = useComputerProgress();
+  const delayed = members.filter(a => "executor" in a && progress(a.executor)).length;
+  const live = members.filter(a => isLiveAgent(a.state)).length - delayed;
   const needs = members.filter(a => a.state === "needs").length;
   const owner = props.selected ? branches.owners.get(props.selected) : undefined;
   const index = items.findIndex(a => a.id === (owner ?? props.selected));
@@ -229,7 +235,7 @@ function RailGroup({ pageSize, group, first, branches, position, ...props }: Lis
       <ChevronRight size={13} className={"nav-chev" + (folded ? "" : " is-open")} aria-hidden />
       {key === "pins" && <Pin size={13}/>}<span className="session-label"><bdi>{key === "history" || key === "pins" || key.startsWith("date:") ? tr(name) : name}</bdi></span>
       <span className={"nav-group-hint" + (needs ? " waiting" : "")}>
-        {needs ? needs + " " + tr("等你") : live ? live + " " + tr("活跃") : items.length}
+        {needs ? needs + " " + tr("等你") : delayed ? delayed + " " + tr("进度待更新") : live ? live + " " + tr("活跃") : items.length}
       </span>
     </button>
     {!folded && <div className="rail-agents-list">

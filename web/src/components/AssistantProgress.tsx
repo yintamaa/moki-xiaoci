@@ -1,6 +1,7 @@
 import { tr } from "@life-agent/language/locale";
 import { api } from "../api";
-import { AGENT_STATE, noteAgentState } from "../lib/agents";
+import { AGENT_STATE, noteAgentState, noteExecutor } from "../lib/agents";
+import { useComputerProgress } from "../packages/workspace-picker/progress";
 import { GoalPanel, exportLesson, type AssistantGoal } from "../packages/goal";
 import type { Note } from "../types";
 import { Contribute } from "./Knowledge";
@@ -8,10 +9,12 @@ import { Contribute } from "./Knowledge";
 export function AssistantProgress({ goal, notes, busy, refresh, peek, learned }: {
   goal: AssistantGoal; learned?: boolean; notes: Note[]; busy?: boolean; refresh?: () => void; peek: (id: string) => void;
 }) {
+  const progress = useComputerProgress();
   const items = notes.map(note => ({
     id: note.id, title: note.title, open: note.task_id ? () => peek(note.task_id) : undefined,
     reworks: note.round,
-    status: note.outcome === "accepted" ? tr("通过") : note.outcome ? tr("取消") : AGENT_STATE[noteAgentState(note)].label,
+    status: note.outcome === "accepted" ? tr("通过") : note.outcome ? tr("取消") :
+      (noteAgentState(note) !== "needs" && progress(noteExecutor(note))?.line) || AGENT_STATE[noteAgentState(note)].label,
   }));
   const historical = goal.state === "done" && goal.target.startsWith("TASK-103 · PD RSI") && !goal.receipt;
   return <GoalPanel goal={historical ? { ...goal, state: "candidate" } : goal} items={items} openTask={peek} busy={busy}

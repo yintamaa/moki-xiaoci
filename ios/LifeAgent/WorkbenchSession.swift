@@ -263,49 +263,68 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
         if banner?.id == notice.id { banner = nil }
     }
 
-    func canOpen(_ notice: WorkbenchNotice) -> Bool {
+    func canOpen(_ notice: WorkbenchNotice, fromApproval: Bool = false) -> Bool {
         // The first paint and even didFinish can precede the workbench's
         // route listeners. Wait for its post-mount menu handshake.
-        active && menuReady && banner?.id == notice.id && notice.taskID != nil && openingNotice == nil &&
+        active && menuReady && (fromApproval ? openApprovals : banner?.id == notice.id) &&
+            notice.taskID != nil && openingNotice == nil &&
             error == nil && retryIssue == nil && !loading && !workspaceOffline && !reconnecting
     }
 
     // No navigation on receipt. A tap opens only a task in the existing
     // document, without loading a URL from the event, deciding an approval,
     // or writing a read receipt for any external conversation.
-    func open(_ notice: WorkbenchNotice) {
-        guard canOpen(notice), let web, sameOrigin(web.url) else { return }
+    func open(_ notice: WorkbenchNotice, approvalResult: ((String?) -> Void)? = nil) {
+        let fromApproval = approvalResult != nil
+        let notReady = "工作台尚未就绪，请稍后再试。"
+        guard canOpen(notice, fromApproval: fromApproval), let web, sameOrigin(web.url) else {
+            approvalResult?(notReady)
+            return
+        }
         guard let book = try? HubStore.read() else {
-            noticeHint = "请解锁手机后重试。"
+            let hint = "请解锁手机后重试。"
+            if let approvalResult { approvalResult(hint) } else { noticeHint = hint }
             return
         }
         guard let route = notice.route(in: book, for: savedHub, revision: revision) else {
-            dismiss(notice)
+            if let approvalResult { approvalResult("工作台授权已变更，请回原工作台核对。") }
+            else { dismiss(notice) }
             return
         }
         openingNotice = notice.id
-        noticeHint = nil
+        if !fromApproval { noticeHint = nil }
         web.callAsyncJavaScript("""
             if (location.protocol !== scheme || location.host !== host || !window.LifeAgentPair ||
                 document.hidden || !document.querySelector('#root > *')) return 'loading';
-            if (document.querySelector('dialog[open]') && !history.state?.workbenchTab) return 'dialog';
+            const more = fromApproval && history.state?.morePages && document.querySelector('dialog.more-pages[open]');
+            if (document.querySelector('dialog[open]') && (fromApproval
+                ? !more || document.querySelector('dialog[open]:not(.more-pages)')
+                : !history.state?.workbenchTab)) return 'dialog';
             if (document.querySelector('.new-session[aria-busy="true"]')) return 'busy';
             if (location.hash !== route || history.state?.morePages || history.state?.workbenchTab) {
                 const oldURL = location.href;
-                history.pushState({ sessionFrom: location.hash }, '', route);
+                if (more) history.replaceState({ sessionFrom: location.hash }, '', route);
+                else history.pushState({ sessionFrom: location.hash }, '', route);
                 window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
                 window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: location.href }));
             }
             return 'opened';
-        """, arguments: ["scheme": Self.scheme + ":", "host": host, "route": route], in: nil, in: .page) { [weak self, weak web] result in
+        """, arguments: ["scheme": Self.scheme + ":", "host": host, "route": route, "fromApproval": fromApproval],
+            in: nil, in: .page) { [weak self, weak web] result in
             guard let self, self.openingNotice == notice.id else { return }
             self.openingNotice = nil
-            guard self.active, self.web === web, self.banner?.id == notice.id else { return }
+            guard self.active, self.web === web else { approvalResult?(notReady); return }
+            let hint: String?
             switch try? result.get() as? String {
-            case "opened": self.dismiss(notice)
-            case "dialog": self.noticeHint = "请先关闭当前弹窗，再查看会话。"
-            case "busy": self.noticeHint = "正在创建会话，请稍后再试。"
-            default: self.noticeHint = "工作台尚未就绪，请稍后再试。"
+            case "opened": hint = nil
+            case "dialog": hint = "请先关闭当前弹窗，再查看会话。"
+            case "busy": hint = "正在创建会话，请稍后再试。"
+            default: hint = notReady
+            }
+            if let approvalResult {
+                approvalResult(hint)
+            } else if self.banner?.id == notice.id {
+                if let hint { self.noticeHint = hint } else { self.dismiss(notice) }
             }
         }
     }

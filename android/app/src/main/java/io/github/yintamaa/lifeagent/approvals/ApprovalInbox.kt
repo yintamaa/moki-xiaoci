@@ -128,13 +128,18 @@ class ApprovalInbox(
         }
     }
 
+    // Capture only a validated destination and its display labels, never
+    // a command, a title, a URL or any fields from the decision response.
+    data class ReviewTarget(val taskId: String, val execution: String)
+
     data class Screen(
         val items: List<Item> = emptyList(),
         val notice: String = "",
         val progress: String = "",
         val error: String = "",
         // Safe to save across process recreation. Never persist an action or its payload.
-        val verifyDelivery: Boolean = false
+        val verifyDelivery: Boolean = false,
+        val review: ReviewTarget? = null
     ) {
         val busy get() = progress.isNotEmpty()
     }
@@ -148,11 +153,16 @@ class ApprovalInbox(
     private var pending: Decision? = null
     // A cached list must not reopen an already settled request in this inbox.
     private val closed = mutableSetOf<String>()
+    // null represents a warning restored without a saved decision or task.
+    private val unverified = mutableSetOf<String?>()
 
     fun isCurrent() = client.isCurrent()
 
     fun restoreUncertainDelivery() {
-        if (screen == Screen() && pending == null) screen = uncertain().feedback
+        if (screen == Screen() && pending == null) {
+            unverified.add(null)
+            screen = unknownReceipt.feedback
+        }
     }
 
     fun refresh(resuming: Boolean = false) {
@@ -164,10 +174,10 @@ class ApprovalInbox(
             resuming || screen.error.isNotEmpty() -> screen.notice
             else -> ""
         }
-        load(notice, screen.verifyDelivery)
+        load(notice, screen.verifyDelivery, screen.review)
     }
 
-    private fun load(notice: String, verify: Boolean) {
+    private fun load(notice: String, verify: Boolean, review: ReviewTarget?) {
         screen = Screen(notice = notice, progress = "正在加载待审批操作…", verifyDelivery = verify)
         worker.execute {
             val result = try {
@@ -184,7 +194,8 @@ class ApprovalInbox(
             }
             ui.execute {
                 screen = if (isCurrent()) {
-                    withoutExpired(result.copy(items = result.items.filterNot { it.id in closed }, verifyDelivery = verify))
+                    withoutExpired(result.copy(items = result.items.filterNot { it.id in closed },
+                        verifyDelivery = verify, review = review))
                 } else changedHub()
             }
         }
@@ -234,75 +245,45 @@ class ApprovalInbox(
             expire()
             return
         }
-        val previousRisk = screen.verifyDelivery
         screen = Screen(progress = "正在提交${decision.verb}决定…", verifyDelivery = true)
         worker.execute {
             val result = try {
                 when {
-                    !isCurrent() -> Submission(changedHub())
-                    item.expires <= now() -> Submission(Screen(notice = "按本机时间已到期，未提交。请核对时间后刷新。",
-                        verifyDelivery = previousRisk))
+                    !isCurrent() -> ApprovalReceipt("工作台连接已改变，请重新加载", verifyDelivery = true)
+                    item.expires <= now() -> ApprovalReceipt("按本机时间已到期，未提交。请核对时间后刷新")
                     else -> {
                         val id = URLEncoder.encode(item.id, "UTF-8").replace("+", "%20")
                         val body = JSONObject().put("allow", decision.allow).toString()
-                        receipt(client.post("/api/approvals/$id", body), decision)
+                        val reply = client.post("/api/approvals/$id", body)
+                        approvalReceipt(reply.code, reply.body, item.id, decision.allow)
                     }
                 }
             } catch (_: Exception) {
-                uncertain()
+                unknownReceipt
             }
-            ui.execute {
-                when {
-                    !isCurrent() -> screen = changedHub()
-                    result.feedback.error.isNotEmpty() -> screen = result.feedback
-                    else -> {
-                        if (result.terminal) closed += item.id
-                        val reminder = "此前决定的送达结果不明，请核对原任务。"
-                        val notice = if (previousRisk && !result.feedback.notice.contains("送达结果不明"))
-                            result.feedback.notice + "\n" + reminder else result.feedback.notice
-                        load(notice, previousRisk || result.feedback.verifyDelivery)
-                    }
+            ui.execute showResult@{
+                if (!isCurrent()) {
+                    screen = changedHub()
+                    return@showResult
+                }
+                val target = if (result.verifyDelivery && approvalTaskRoute(item.taskId) != null)
+                    ReviewTarget(item.taskId, item.execution) else null
+                if (result.verifyDelivery) unverified.add(item.id)
+                else if (result.terminal) unverified.remove(item.id)
+                val feedback = result.feedback
+                if (feedback.error.isNotEmpty()) {
+                    screen = feedback.copy(review = target)
+                } else {
+                    if (result.terminal) closed += item.id
+                    val notice = if (unverified.any { it != item.id })
+                        feedback.notice + "\n此前决定的送达结果不明，请核对原任务。" else feedback.notice
+                    load(notice, unverified.isNotEmpty(), target)
                 }
             }
         }
     }
 
     private fun changedHub() = Screen(error = "工作台连接已改变，请重新加载。此前的决定请在原工作台核对。")
-    // Only a matching final hub record can suppress future snapshots. A local timeout,
-    // missing row or transport failure says nothing definitive about the pending list.
-    private data class Submission(val feedback: Screen, val terminal: Boolean = false)
-
-    private fun uncertain() = Submission(Screen(
-        error = "送达结果不明，无法确认节点是否收到决定。请在原工作台核对任务后重新加载，不会自动重发。",
-        verifyDelivery = true
-    ))
-
-    private fun receipt(reply: Reply, decision: Decision): Submission {
-        // work.Decide can return 410 with a synthetic expired status AFTER committing
-        // the decision. Neither that status nor the error text proves node delivery.
-        if (reply.code == 410) return uncertain()
-        if (reply.code == 404) return if ((parse(reply.body) as JSONObject).opt("error") == "not found") {
-            Submission(Screen(notice = "找不到这条审批，请核对任务。"))
-        } else uncertain()
-        if (reply.code != 409 && reply.code !in 200..299) return uncertain()
-        val json = parse(reply.body) as JSONObject
-        val actual = if (reply.code == 409) json.getJSONObject("approval") else json
-        if (actual.opt("id") != decision.item.id) return uncertain()
-        val status = actual.opt("status")
-        if (reply.code == 409) {
-            val recorded = when (status) {
-                "allowed" -> "已批准"
-                "denied" -> "已拒绝"
-                "expired" -> "已过期"
-                else -> return uncertain()
-            }
-            return Submission(Screen(notice = "工作台记录为$recorded。本次决定未写入，节点执行结果未知，请核对任务。",
-                verifyDelivery = true), terminal = true)
-        }
-        val expected = if (decision.allow) "allowed" else "denied"
-        if (status != expected) return uncertain()
-        return Submission(Screen(notice = "已${decision.verb}本次操作。"), terminal = true)
-    }
 
     private fun parseList(body: String): List<Item> {
         val array = parse(body) as JSONArray
@@ -327,6 +308,66 @@ class ApprovalInbox(
             }
         }
     }
+}
+
+// The inbox and the notification must interpret the same receipt. A final record
+// closes the row even if the execution computer has not acknowledged delivery.
+internal data class ApprovalReceipt(
+    val title: String, val detail: String = "", val terminal: Boolean = false, val verifyDelivery: Boolean = false
+) {
+    val feedback: ApprovalInbox.Screen
+        get() {
+            val text = "$title。$detail"
+            return if (verifyDelivery && !terminal) ApprovalInbox.Screen(error = text, verifyDelivery = true)
+            else ApprovalInbox.Screen(notice = text, verifyDelivery = verifyDelivery)
+        }
+}
+
+private val unknownReceipt = ApprovalReceipt("送达结果不明",
+    "无法确认执行电脑是否收到决定。请在原会话核对任务后重新加载，不会自动重发。", verifyDelivery = true)
+
+private val approvalTaskId = Regex("[A-Za-z0-9_-]{1,128}")
+internal fun approvalTaskRoute(task: String?): String? =
+    if (task != null && approvalTaskId.matches(task)) "#/todo?t=$task" else null
+
+/** Keep only an original task link. A decision response never supplies a destination. */
+internal fun approvalNoticeRoute(task: String?, url: String): String? =
+    approvalTaskRoute(task)?.takeIf { url == it || url == "#/session?id=$task" }
+
+internal fun approvalReceipt(code: Int, body: String, id: String, allow: Boolean): ApprovalReceipt {
+    val json = try { parse(body) as? JSONObject } catch (_: Exception) { null } ?: return unknownReceipt
+    if (code == 404 && json.opt("error") == "not found") return ApprovalReceipt("找不到这条审批，请核对任务")
+    val record = if (code == 409 || code == 410) {
+        json.optJSONObject("approval") ?: return unknownReceipt
+    } else json
+    if (id.isBlank() || record.opt("id") != id) return unknownReceipt
+    val status = record.opt("status") as? String
+    if (code == 410) {
+        // Older workbenches could synthesize "expired" after recording a decision.
+        if ((json.opt("error") as? String).isNullOrBlank()) return unknownReceipt
+        val label = when (status) {
+            "allowed" -> "批准"
+            "denied" -> "拒绝"
+            "pending" -> return ApprovalReceipt("工作台仍显示待审批",
+                "本次决定未确认。等执行电脑连接后，请刷新再决定。", verifyDelivery = true)
+            else -> return unknownReceipt
+        }
+        return ApprovalReceipt("工作台已记录$label", "执行电脑尚未确认收到。请在原会话核对，不要重复提交。",
+            terminal = true, verifyDelivery = true)
+    }
+    if (code == 409) {
+        val recorded = when (status) {
+            "allowed" -> "已批准"
+            "denied" -> "已拒绝"
+            "expired" -> "已过期"
+            else -> return unknownReceipt
+        }
+        return ApprovalReceipt("工作台记录为$recorded", "本次决定未写入，节点执行结果未知，请核对任务。",
+            terminal = true, verifyDelivery = true)
+    }
+    val expected = if (allow) "allowed" else "denied"
+    if (code !in 200..299 || status != expected) return unknownReceipt
+    return ApprovalReceipt(if (allow) "已批准本次操作" else "已拒绝本次操作", terminal = true)
 }
 
 // Show the exact computer from this approval, even if several projects

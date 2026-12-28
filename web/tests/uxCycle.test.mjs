@@ -164,7 +164,7 @@ test("a second desktop must open the original session, reopen it and recover bef
   const { verifyCandidate } = await import("../scripts/ux-integration.mjs");
   const plan = strategy(0, [], [], 5, [1, 2, 3, 4]);
   assert.deepEqual(Object.keys(plan.checkpoints),
-    ["entry", "history", "primary", "secondary", "android", "ios", "recovery", "upgrade"]);
+    ["entry", "history", "primary", "secondary", "android", "ios", "progress", "receipts", "recovery", "upgrade"]);
   const prompt = brief("head", "out", "prior", plan);
   assert.ok(prompt.includes(plan.task));
   for (const step of Object.values(plan.checkpoints)) assert.ok(prompt.includes(step));
@@ -182,6 +182,8 @@ test("a second desktop must open the original session, reopen it and recover bef
     .map(id => [id, { state: "passed", detail: "record " + id }]));
   const recovery = { state: "passed", detail: "offline, then a single send on A" };
   for (const [observations, reason] of [
+    [{ ...opened, recovery, progress: { state: "failed", detail: "timer advanced during sleep" } }, "failed"],
+    [{ ...opened, recovery, receipts: { state: "unverified", detail: "only saw the count" } }, "unverified"],
     [undefined, "incomplete"], [opened, "incomplete"], [{ ...opened, other: recovery }, "incomplete"],
     [{ ...opened, recovery: { ...recovery, detail: " " } }, "incomplete"],
     [{ ...opened, recovery: { state: "unverified", detail: "phone unavailable" } }, "unverified"],
@@ -216,7 +218,7 @@ test("a second desktop must open the original session, reopen it and recover bef
   assert.deepEqual(summary.passed, ["entry"]);
   assert.deepEqual(summary.failed, ["history"]);
   assert.deepEqual(summary.unverified, ["android"]);
-  assert.deepEqual(summary.missing, ["primary", "secondary", "ios", "recovery", "upgrade"]);
+  assert.deepEqual(summary.missing, ["primary", "secondary", "ios", "progress", "receipts", "recovery", "upgrade"]);
   assert.equal(summary.observations.android.detail, "no phone");
 
   // The same diff can show up in another round. A simpler journey does not

@@ -1,8 +1,9 @@
 import { tr } from "@life-agent/language/locale";
-import { browserAction, composerKeyDown, composerHints, deliveryState, type Delivery } from "../packages/composer";
+import { browserAction, composerKeyDown, composerHints, deliveryState, queueKey, type Delivery } from "../packages/composer";
 import { TurnButton, TurnOptions, TurnStop } from "../packages/composer/TurnStop";
 import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
 import { useComputerName } from "../packages/workspace-picker/computer";
+import { useComputerProgress, type ProgressDelay } from "../packages/workspace-picker/progress";
 import { ApprovalSource } from "./ApprovalSource";
 import { useDecisions, type Decision } from "./useDecisions";
 import { effortName, EffortPicker, nativeEffort } from "../packages/model-picker";
@@ -21,7 +22,7 @@ import {
 import { TeamPanel } from "./TeamPanel";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { api, ApiError, decisionText, missingReceipt, newOpKey, taskReadIssue } from "../api";
-import { clockTime } from "../lib/time";
+import { clockTime, relTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
 import { Md } from "../lib/md";
 import { activityLine, elapsed, taskAgentState } from "../lib/agents";
@@ -156,9 +157,17 @@ export function Steps({ tools, live }: { tools: ToolItem[]; live: boolean }) {
 }
 
 /** Current step and elapsed time above the composer while a turn runs. */
-function RunningBar({ task }: { task: Task }) {
-  const now = useNow(true);
+function RunningBar({ task, wait }: { task: Task; wait?: ProgressDelay }) {
+  const now = useNow(!wait);
   const st = taskAgentState(task.status, task.pending_approvals);
+  if (wait) return <div className="run-bar is-queued" role="status">
+    <StatusMark state="queued" label={wait.label}/>
+    <span className="run-bar-wait">
+      <strong>{wait.line}</strong>
+      {task.activity_at && <span> · {tr("上次进度在{0}", relTime(task.activity_at))}</span>}
+      <span>{wait.hint}</span>
+    </span>
+  </div>;
   return (
     <div className={`run-bar is-${st}`} role="status">
       <StatusMark state={st} />
@@ -187,6 +196,7 @@ export function ApprovalCard({ ev, approval, task, onDecided }: { ev: TaskEvent;
     let response: Decision | undefined;
     try {
       response = await api.decide(p.id, allow);
+      if (response.conflict === "pending") return;
       setLocal(response.approval);
       if (response.conflict) setNote(decisionText(response));
     } catch {
@@ -370,6 +380,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const hidden = unavailable || historyDenied || statusNeeded;
   const task = hidden ? undefined : cached;
   const computerName = useComputerName();
+  const progress = useComputerProgress();
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const { reads, finish, notices, verified } = useDecisions();
   const draftKey = "task:" + taskId;
@@ -514,12 +525,16 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   </div>;
   if (!task || task.id !== taskId) return <div className="thread-empty">{tr("加载中…")}</div>;
   const checkResult = unconfirmedTurn(task.status, task.error);
-  const st = checkResult ? { label:tr("结果待核对"), tone:"warn" } : STATUS[task.status];
+  const live = isLive(task.status);
+  const wait = live ? progress(task.node) : undefined;
+  const st = checkResult ? { label:tr("结果待核对"), tone:"warn" } :
+    wait && !task.pending_approvals && task.status !== "waiting_approval" ? { label:wait.label, tone:"warn" } : STATUS[task.status];
   const missingThread = (task.runtime === "t3" || task.runtime === "traecli") &&
     !task.session_id && canContinue(task.status);
-  const live = isLive(task.status);
+  const pageWait = canQueue && !task.controls?.queue;
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
-  const keys = ticket ? liveKeys : canQueue ? queueKeys : live ? tr("Shift+Enter 换行") : idleKeys;
+  const keys = pageWait ? tr("{0} 留在本页等待 · Shift+Enter 换行", queueKey) :
+    ticket ? liveKeys : canQueue ? queueKeys : live ? tr("Shift+Enter 换行") : idleKeys;
   const delivery = task.id.startsWith("delivery-");
   const composerError = actionErr || submission.error || (!busy && draft.retryKey ? tr("上次发送未确认，请先核对会话再重试。") : "");
   // Android WebView needs the live region before the failed request returns.
@@ -580,7 +595,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
       <div className="thread-body task-body" ref={scroller}>
         {(!!syncError || !!err) && <div className="tl-error" role="status">{tr("进度更新中断，正在自动重试。")}</div>}
         {!syncError && !loaded && <div className="thread-empty">{tr("加载中…")}</div>}
-        {!syncError && loaded && rows.length === 0 && !task.error && <div className="thread-empty">{live ? tr("等待 Agent 输出…") : tr("暂无会话记录")}</div>}
+        {!syncError && loaded && rows.length === 0 && !task.error && <div className="thread-empty">{live && !wait ? tr("等待 Agent 输出…") : tr("暂无会话记录")}</div>}
         {rows.map((r) => r.kind === "steps" ? (
           <Steps key={r.tools[0].ev.seq} tools={r.tools} live={r.tail && isLive(task.status)} />
         ) : (
@@ -596,7 +611,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
         {detail && reply && !isLive(task.status) && <ReplyCard key={task.id + ":" + task.conversation_id} task={task} reply={reply} />}
       </div>
 
-      {isLive(task.status) && <RunningBar task={task} />}
+      {live && <RunningBar task={task} wait={wait}/>}
       {delivery ? <div className="composer turn-footer">
         <span>{tr("交付步骤只供查阅。需要修改时请在飞书项目交付页退回。")}</span>
         {feedback}
@@ -619,12 +634,14 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
         {(!missingThread || input) && <textarea rows={2} aria-label={tr("继续会话")} title={keys} readOnly={missingThread || busy} enterKeyHint="send" value={input} disabled={task.status === "done"}
           aria-describedby={composerError ? feedbackId : undefined}
           placeholder={task.status === "done" ? tr("任务已关闭") : task.status === "waiting_approval" ? tr("等待审批中，可以先写草稿") :
+            pageWait ? tr("可先写草稿，仅支持留在本页等本轮结束") :
             ticket ? tr("补充本轮要求，或排到下一轮…") :
             live ? tr("当前无法插话，可以排到下一轮") : isLead(task) ? tr("和主 Agent 讨论或调整计划…") : tr("继续追问或补充要求…")}
           onChange={e => { defer(undefined); submission.dismiss(); setActionErr(""); setInput(e.target.value); }}
           onKeyDown={event => !missingThread && composerKeyDown(event, {
             submit: () => {
-              if (canQueue && !ticket) setActionErr(pending ? tr("已有待发消息，请先撤回或等待发送。") : noSteer);
+              if (canQueue && !ticket) setActionErr(pending ? tr("已有待发消息，请先撤回或等待发送。") :
+                pageWait ? tr("草稿已保留。点「本页等待」可等本轮结束后发送，离开会取消等待。") : noSteer);
               else submit(!!ticket);
             },
             queue: canQueue ? () => submit() : undefined,
@@ -637,7 +654,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
               disabled={busy} retry={retry} onChange={level => { submission.dismiss(); setActionErr(""); setPendingEffort(level === savedEffort ? "" : ":" + level); }}/>}
             <span className="key-guide">{keys}</span></>}
           <div className="composer-send">
-            {!deferred && canQueue && !!input.trim() && <TurnOptions disabled={busy} queueDisabled={!!pending}
+            {!deferred && canQueue && !!input.trim() && <TurnOptions disabled={busy} queueDisabled={!!pending} pageWait={pageWait}
               onQueue={() => submit()} onSteer={ticket ? () => submit(true) : undefined}/>}
             <TurnButton stop={stopAction} describedBy={composerError ? feedbackId : undefined}
               disabled={busy || !input.trim() || task.status === "done" || !!deferred}

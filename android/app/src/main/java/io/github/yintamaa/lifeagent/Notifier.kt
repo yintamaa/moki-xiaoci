@@ -6,7 +6,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import io.github.yintamaa.lifeagent.approvals.ApprovalReceipt
+import io.github.yintamaa.lifeagent.approvals.approvalNoticeRoute
 import io.github.yintamaa.lifeagent.mobile.ReminderCheck
 import org.json.JSONObject
 
@@ -33,12 +36,17 @@ object Notifier {
     }
 
     /** Intent that opens the app at a hub route such as "#/todo?t=…". */
-    fun openIntent(context: Context, route: String, req: Int, gen: Int = Prefs(context).hub.gen): PendingIntent {
+    fun openIntent(context: Context, route: String, req: Int, gen: Int = Prefs(context).hub.gen,
+                   approval: Boolean = false): PendingIntent {
         val i = Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
             .putExtra(MainActivity.EXTRA_ROUTE, route)
             .putExtra(MainActivity.EXTRA_GENERATION, gen)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        // Extras alone do not distinguish PendingIntents. Never let a new binding
+        // or a colliding notification ID retarget an old approval's task link.
+        if (approval) i.data = Uri.Builder().scheme("lifeagent").authority("approval-review")
+            .appendPath(gen.toString()).appendPath(route).build()
         return PendingIntent.getActivity(context, req, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
@@ -67,13 +75,18 @@ object Notifier {
         val approvalId = data?.optString("approval_id").orEmpty()
         val channel = if (kind == "approval") CH_APPROVAL else CH_TASK
 
+        val open = if (kind == "approval") {
+            approvalNoticeRoute(data?.opt("task_id") as? String, route)?.let {
+                openIntent(context, it, id, gen, approval = true)
+            }
+        } else openIntent(context, route, id, gen)
         val b = Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(o.optString("title"))
             .setContentText(o.optString("body"))
             .setStyle(Notification.BigTextStyle().bigText(o.optString("body")))
             .setAutoCancel(true)
-            .setContentIntent(openIntent(context, route, id, gen))
+            .setContentIntent(open)
         if (kind == "approval") b.setCategory(Notification.CATEGORY_REMINDER)
         if (kind == "test") {
             b.addExtras(Bundle().apply { putString(TEST_ID, data?.optString("test_id")) })
@@ -83,8 +96,8 @@ object Notifier {
         // Allow / deny straight from the notification only where the system can
         // require unlock first (API 31+); older phones approve inside the app.
         if (kind == "approval" && approvalId.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= 31) {
-            b.addAction(approvalAction(context, "允许", approvalId, true, id, gen))
-            b.addAction(approvalAction(context, "拒绝", approvalId, false, id, gen))
+            b.addAction(approvalAction(context, "允许", approvalId, true, id, gen, open))
+            b.addAction(approvalAction(context, "拒绝", approvalId, false, id, gen, open))
         }
         context.getSystemService(NotificationManager::class.java).notify(id, b.build())
     }
@@ -96,8 +109,9 @@ object Notifier {
 
     /** Approving must not work from a locked phone. */
     @android.annotation.TargetApi(31)
-    private fun approvalAction(context: Context, label: String, approvalId: String, allow: Boolean, id: Int, gen: Int): Notification.Action {
-        return Notification.Action.Builder(null, label, ActionReceiver.intent(context, approvalId, allow, id, gen))
+    private fun approvalAction(context: Context, label: String, approvalId: String, allow: Boolean,
+                               id: Int, gen: Int, open: PendingIntent?): Notification.Action {
+        return Notification.Action.Builder(null, label, ActionReceiver.intent(context, approvalId, allow, id, gen, open))
             .setAuthenticationRequired(true)
             .build()
     }
@@ -105,13 +119,19 @@ object Notifier {
     /** Stable id per tag, so a newer notice for the same task replaces the older one. */
     fun idFor(tag: String): Int = (tag.hashCode() and 0x7fffffff).let { if (it == STATUS_ID) it + 1 else it }
 
-    fun replace(context: Context, id: Int, title: String, text: String) {
-        val n = Notification.Builder(context, CH_TASK)
+    internal fun replace(context: Context, id: Int, receipt: ApprovalReceipt, open: PendingIntent? = null) {
+        // The user may have turned off unrelated task updates. This is
+        // still the same approval, and must not sound the alert a second time.
+        val n = Notification.Builder(context, CH_APPROVAL)
+            .setOnlyAlertOnce(true)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle(title)
-            .setContentText(text)
+            .setContentTitle(receipt.title)
+            .setContentText(receipt.detail)
+            .setStyle(Notification.BigTextStyle().bigText(receipt.detail))
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setContentIntent(open.takeIf { receipt.verifyDelivery })
             .setAutoCancel(true)
-            .setTimeoutAfter(10_000)
+            .setTimeoutAfter(if (receipt.verifyDelivery) 0 else 10_000)
             .build()
         context.getSystemService(NotificationManager::class.java).notify(id, n)
     }

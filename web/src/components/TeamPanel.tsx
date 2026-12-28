@@ -1,4 +1,6 @@
 import { useComputerName } from "../packages/workspace-picker/computer";
+import { useComputerProgress } from "../packages/workspace-picker/progress";
+import { taskExecutor } from "../lib/agents";
 import { tr } from "@life-agent/language/locale";
 import { ChevronRight, CircleAlert, Play, ShieldAlert, Sigma, Users } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -19,6 +21,7 @@ export function TeamPanel({ task, version, onOpen, onChanged, agentTitles }: {
   agentTitles: Record<string, string>;
 }) {
   const computerName = useComputerName();
+  const progress = useComputerProgress();
   const team = task.team!;
   const [kids, setKids] = useState<Task[]>([]);
   const [busy, setBusy] = useState(false);
@@ -102,7 +105,9 @@ export function TeamPanel({ task, version, onOpen, onChanged, agentTitles }: {
           <div className="team-round-label">{tr("第 {0} 轮", r)}</div>
           <ul className="team-kids">
             {list.map((k) => {
-              const st = STATUS[k.status];
+              const wait = progress(taskExecutor(k));
+              const st = wait && !k.pending_approvals && k.status !== "waiting_approval"
+                ? { label: wait.label, tone: "warn" } : STATUS[k.status];
               return (
                 <li key={k.id}>
                   <button className="team-kid" onClick={() => onOpen(k.id)} title={k.error || k.instruction}>

@@ -1,5 +1,6 @@
 import { tr } from "@life-agent/language/locale";
 import type { Note, OutsideSession, Task, TaskStatus } from "../types";
+import { isLive } from "./task";
 
 /**
  * One status vocabulary for every place an agent shows up (rail list, home,
@@ -54,6 +55,16 @@ export function noteAgentState(n: Note): AgentState {
 }
 
 export const isLiveAgent = (s: AgentState) => s === "working" || s === "queued" || s === "needs";
+
+// A previous executor going offline must not change a finished result, a
+// plan waiting for review, or a separate terminal's own connection status.
+export function taskExecutor(task?: Pick<Task, "node" | "status"> | null) {
+  return task && isLive(task.status) ? task.node : undefined;
+}
+
+export function noteExecutor(note: Note) {
+  return note.state === "running" && note.task_status && isLive(note.task_status) ? note.node : undefined;
+}
 
 /** Tasks that are agents doing work for you (小刺 itself is not one of them). */
 export const isAgentTask = (t: Task) => t.team?.role !== "main";

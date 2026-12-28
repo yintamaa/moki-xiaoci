@@ -1,6 +1,6 @@
 import { Workspace, WorkspaceSwitch, homeConnection } from "../packages/workspaces";
 import { ApprovalSource } from "./ApprovalSource";
-import { useDecisions } from "./useDecisions";
+import { decisionAttention, useDecisions } from "./useDecisions";
 import { unconfirmedTurn } from "../packages/session-sync";
 import { tr, locale } from "@life-agent/language/locale";
 import { isAndroidApp, isIOSApp } from "../lib/push";
@@ -27,6 +27,8 @@ import { countdown, needsPlanReview, receiptHref } from "../lib/task";
 import { messagePreview } from "./FeishuContent";
 import { Avatar } from "./Avatar";
 import { AgentRow } from "./AgentRow";
+import { noteExecutor, taskExecutor } from "../lib/agents";
+import { useComputerProgress } from "../packages/workspace-picker/progress";
 import type { Sessions } from "./useSessions";
 import { recentConversation, type SessionFilter } from "../lib/sessionList";
 import { PushControl } from "./PushControl";
@@ -58,7 +60,7 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
   onNavigate: (route: string) => void;
 }) {
   const [approvals, setApprovals] = useState<Approval[]>([]);
-  const { reads, finish, notices, verified, awaitingDecision } = useDecisions();
+  const { reads, finish, notices, verified, checks } = useDecisions();
   const [notes, setNotes] = useState<Note[]>([]); // 小刺's notes waiting for the user
   const [ask, setAsk, message] = useSessionDraft("today-ask");
   const hasDraft = useNewDrafts().length > 0;
@@ -175,17 +177,24 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
   const ongoing = brief?.items.filter(item => item.handoff && ["working", "queued"].includes(item.handoff.state)) ?? [];
   const hasMain = !!(assistant?.busy && !assistant.main?.pending_approvals && !activeNotes.length && !ongoing.length);
   const delegated = ongoing.length + activeNotes.length + Number(hasMain);
-  const running = working.filter(a => a.state !== "needs").length + delegated;
+  const progress = useComputerProgress();
+  const mainWait = hasMain && progress(taskExecutor(assistant?.main));
+  const handoffWait = (id: string) => progress(taskExecutor(assistant?.main?.id === id ? assistant.main : tasks.find(t => t.id === id)));
+  const delayed = working.filter(a => a.state !== "needs" && progress(a.executor)).length +
+    activeNotes.filter(n => progress(noteExecutor(n))).length + Number(!!mainWait) +
+    ongoing.filter(i => i.handoff && handoffWait(i.handoff.task)).length;
+  const running = working.filter(a => a.state !== "needs").length + delegated - delayed;
   const tracking = !!ongoing.length;
   useEffect(() => {
     if (tracking) setRefreshBrief(n => n + 1);
   }, [tracking, assistant?.main?.updated_at, assistant?.busy]);
   const read = readMood({
-    approvals: approvals.length,
+    approvals: approvals.length + checks,
     plans: planReady.length,
     notes: notes.length + questions.length,
     failed: failed.length,
     running,
+    delayed,
     needs: counts?.needs ?? needs.length,
     mentions: counts?.mention ?? 0,
     sourceErrors: errors.map((s) => s.name),
@@ -232,18 +241,18 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
         <ul className="work-list">
           {ongoing.map(item => item.handoff && <li key={item.handoff.task + "-" + item.handoff.request}>
             <a className="ask ask-row" href={receiptHref(item.handoff)} onClick={close}>
-              <span className="ask-title"><b className="ask-kind">{handoffLabel(item.handoff, item.revision)}</b> · {item.title}</span>
+              <span className="ask-title"><b className="ask-kind">{handoffWait(item.handoff.task)?.line ?? handoffLabel(item.handoff, item.revision)}</b> · {item.title}</span>
               <ChevronRight size={14}/>
             </a>
           </li>)}
           {activeNotes.map(n => <li key={n.id}>
             <button className="ask ask-row" onClick={() => { close(); onPreview(n.task_id); }}>
-              <span className="ask-title"><b className="ask-kind">{n.state === "review" ? tr("等待验收") : tr("进行中")}</b> · {n.title}</span>
+              <span className="ask-title"><b className="ask-kind">{n.state === "review" ? tr("等待验收") : progress(noteExecutor(n))?.line ?? tr("进行中")}</b> · {n.title}</span>
               <ChevronRight size={14}/>
             </button>
           </li>)}
           {hasMain && <li><button className="ask ask-row" onClick={() => { close(); onNavigate("xiaoci?topic=current"); }}>
-            {tr("回到小刺对话")} <ChevronRight size={14}/></button></li>}
+            {mainWait && mainWait.line + " · "}{tr("回到小刺对话")} <ChevronRight size={14}/></button></li>}
         </ul>
       </section>}
       <section aria-labelledby="h-work">
@@ -298,7 +307,7 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
     </aside>
   );
   const onboarding = loaded && approvalState !== "loading" && !failedFeeds.sources && !loadFailed && !tasks.length &&
-    !askCount && !sources.some(s => s.state !== "disabled") && (emptyNodes || agentOff);
+    !askCount && !checks && !sources.some(s => s.state !== "disabled") && (emptyNodes || agentOff);
   const live = assistant?.busy && !assistant.can_start_topic && !models.switching;
   const steer = live && !!assistant?.ticket;
   const { stopAction, stopping } = useAssistantStop(live && peek !== assistant?.main?.id ? assistant?.main : null, pending || asking, load, setNote);
@@ -339,7 +348,7 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
   const recovery = homeConnection(workspace, nodes, useContext(PairingURL));
   const elsewhere = workspace?.native && !!recovery;
   const resume = !elsewhere && (workspace?.shared || workspace?.native) && tasksState === "ok" &&
-    !approvals.length && approvalState === "ready" && recentConversation(manual, tasks);
+    !approvals.length && !checks && approvalState === "ready" && recentConversation(manual, tasks);
   const highlights = (
     <InboxPriorities home sources={sources} version={refreshBrief} onBrief={setBrief} onDelegate={agentOff ? undefined : delegate}
       highlight={params.get("highlight") || undefined} revision={Number(params.get("revision"))}
@@ -366,7 +375,8 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
       <div className="home-scroll">
         <Overview meta={<>{date} · {greeting(hour)}</>}
           mascot={<Hedgehog mood={read.mood} size={90}/>}
-          title={!loaded ? tr("正在更新…") : askCount && delegated ? tr("{0} 件等你决定，{1} 件小刺在办", askCount, delegated)
+          title={!loaded ? tr("正在更新…") : checks ? decisionAttention(checks, askCount)
+            : askCount && delegated ? tr("{0} 件等你决定，{1} 件小刺在办", askCount, delegated)
             : askCount ? tr("有 {0} 件事等你处理", askCount) : summary || (loadFailed ? tr("部分数据未加载") : tr("暂无待决事项"))}>
           <div className="desk-summary">
             {!onboarding && !elsewhere && recovery && <a href={recovery.href} title={recovery.hint}>
@@ -375,6 +385,7 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
             {phoneMenu() && approvals.length > 0 && <a href="life-agent://phone/approvals">{tr("待我审批")} {approvals.length}</a>}
             <button onClick={() => setSection("messages")}>{counts?.needs ?? needs.length} {tr("条消息待看")}</button>
             {!!running && <><span>·</span><button aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}>{running} {tr("个任务进行中")}</button></>}
+            {!!delayed && <><span>·</span><button aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}>{tr("{0} 项进度待更新", delayed)}</button></>}
           </div>
         </Overview>
         {resume && <button type="button" className="desk-resume" onClick={() => onPeek(resume.id)}>
@@ -437,7 +448,7 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
         {notices(loadApprovals, onPreview)}
 
         <div className="desk-switch">
-          <button ref={decisionTab} aria-pressed={section === "decisions"} onClick={() => setSection("decisions")}>{tr("待处理")} <span>{askCount}</span></button>
+          <button ref={decisionTab} aria-pressed={section === "decisions"} onClick={() => setSection("decisions")}>{tr("待处理")} <span>{askCount + checks}</span></button>
           <button aria-pressed={section === "messages"} onClick={() => setSection("messages")}>{tr("消息")} <span>{counts?.needs ?? needs.length}</span></button>
           {failed.length > 0 && <button aria-pressed={section === "failures"} onClick={() => setSection("failures")}>{tr("失败任务")} <span>{failed.length}</span></button>}
         </div>
@@ -446,7 +457,7 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
             {approvalState === "failed" && <div className="home-empty is-error" role="alert">{tr("审批状态未确认")} <button className="btn btn-quiet" onClick={loadApprovals}>{tr("重试")}</button></div>}
             {(failedFeeds.needs || workFailed) && <div className="home-empty is-error">{failedFeeds.needs ? tr("消息") : tr("Agent 任务")}{tr("没加载出来，下面的列表可能不全")}</div>}
             {askCount === 0 ? (
-              !workFailed && !awaitingDecision && approvalState !== "failed" && <div className="home-empty">{loaded && approvalState !== "loading" ? tr("暂无需要你决定的事项") : tr("加载中…")}</div>
+              !workFailed && !checks && approvalState !== "failed" && <div className="home-empty">{loaded && approvalState !== "loading" ? tr("暂无需要你决定的事项") : tr("加载中…")}</div>
             ) : (
               <ul className="ask-list">
                 {approvals.map((a) => (

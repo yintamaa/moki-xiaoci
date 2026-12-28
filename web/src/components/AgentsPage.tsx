@@ -1,4 +1,6 @@
 import { useComputerName } from "../packages/workspace-picker/computer";
+import { useComputerProgress } from "../packages/workspace-picker/progress";
+import { taskExecutor } from "../lib/agents";
 import { tr } from "@life-agent/language/locale";
 import { messageText } from "../packages/message-display";
 import { pairedPhone } from "../packages/phone";
@@ -51,6 +53,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
   const tab = tabs.find((t) => t.key === (runID ? "runs" : section)) ?? tabs[0];
   const showingUsage = tab.key === "usage";
   const computerName = useComputerName();
+  const progress = useComputerProgress();
   const [data, setData] = useState<{ templates: Template[]; presets: AgentPreset[]; runs: WorkflowRun[]; rules: MessageRule[] }>();
   const [edit, setEdit] = useState<{ kind: TemplateKind; initial?: Template }>();
   const [pendingOnly, setPendingOnly] = useState(false);
@@ -145,7 +148,9 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
         {templates.map((t) => {
           const task = tasks.find((x) => x.id === t.task_id);
           const agent = data.presets.find((p) => p.name === t.agent);
-          const status = task && STATUS[task.status];
+          const wait = progress(taskExecutor(task));
+          const status = task && (wait && !task.pending_approvals && task.status !== "waiting_approval"
+            ? { label: wait.label, tone: "warn" } : STATUS[task.status]);
           return <article className={`library-item library-${t.kind}`} key={t.id}>
             <div className="library-heading">
               <span className="library-symbol" aria-hidden="true"><tab.icon size={20} /></span>
@@ -171,7 +176,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
                 {t.usage && t.usage.results > t.usage.priced && " " + tr("· {0} 次未上报费用", t.usage.results - t.usage.priced)}
                 {!!t.cost_limit_usd && " " + tr("· 阈值 ${0}", t.cost_limit_usd)}
               </p>}
-              {task?.activity && <p>{task.activity}</p>}
+              {wait ? <p>{wait.line}</p> : task?.activity && <p>{task.activity}</p>}
             </>}
             {!!t.interval_minutes && <>
               <div className="library-timer"><Clock3 size={14} />{tr("每")} {t.interval_minutes} {tr("分钟")}

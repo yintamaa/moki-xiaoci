@@ -175,6 +175,29 @@ func TestRemoteTeamCompletesOfflineOnce(t *testing.T) {
 func TestRemoteDispatchAckLost(t *testing.T) {
 	m, _ := automationTest(t)
 	ctx := t.Context()
+	// Read the published list inside the invalidation, including during
+	// handshakes. Neither the private inventory nor its lock is needed here.
+	changes := make(chan NodeStatus, 32)
+	m.OnNodes = func() {
+		for _, status := range m.Nodes(ctx) {
+			if status.Name == "remote" {
+				changes <- status
+			}
+		}
+	}
+	expectChange := func(online, syncing bool) {
+		t.Helper()
+		select {
+		case got := <-changes:
+			data, err := json.Marshal(got)
+			if err != nil || got.Online != online || got.SyncingTasks != syncing ||
+				strings.Contains(string(data), `"syncing_tasks":`) != syncing {
+				t.Fatalf("want online=%t syncing=%t, got %s (%v)", online, syncing, data, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("missing node change: online=%t syncing=%t", online, syncing)
+		}
+	}
 	ts := httptest.NewServer(http.HandlerFunc(m.ServeNode))
 	defer ts.Close()
 	connect := func(modern bool, stream string) (*websocket.Conn, int64) {
@@ -202,6 +225,7 @@ func TestRemoteDispatchAckLost(t *testing.T) {
 		awaitInventory(t, m, "remote")
 	}
 	c, _ := connect(true, "original")
+	expectChange(true, false) // no old tasks
 	syncNow(c)
 	type created struct {
 		task store.Task
@@ -226,23 +250,45 @@ func TestRemoteDispatchAckLost(t *testing.T) {
 		t.Fatal(started)
 	}
 	waitOnline(t, m, "remote", false)
+	expectChange(false, false)
 	c, _ = connect(true, "original")
-	for i, event := range []agent.Event{{Type: agent.EvResult, Text: "durable"}, {Type: node.EvState, Text: node.StateIdle}} {
-		event.At = time.Now()
-		if err := c.WriteJSON(node.Frame{Type: "event", Kind: "session_event", TaskID: turn.TaskID, Seq: int64(i + 1), Event: &event}); err != nil {
+	expectChange(true, true)
+	c.Close() // drop again before the inventory arrives
+	expectChange(false, false)
+	if task, err := m.store.GetTask(ctx, turn.TaskID); err != nil || task.Status != store.TaskQueued {
+		t.Fatal(task, err)
+	}
+	c, _ = connect(true, "original")
+	expectChange(true, true)
+	replay := func(seq int64, event agent.Event) {
+		t.Helper()
+		if err := c.WriteJSON(node.Frame{Type: "event", Kind: "session_event", TaskID: turn.TaskID, Seq: seq, Event: &event}); err != nil {
 			t.Fatal(err)
 		}
 		var ack node.Frame
-		if err := c.ReadJSON(&ack); err != nil || ack.Type != "ack" || ack.Seq != int64(i+1) {
+		if err := c.ReadJSON(&ack); err != nil || ack.Type != "ack" || ack.Seq != seq {
 			t.Fatal(ack, err)
 		}
 	}
+	replay(1, agent.Event{Type: agent.EvResult, Text: "durable", At: time.Now()})
+	end := agent.Event{Type: node.EvState, Text: node.StateIdle, At: time.Now()}
+	replay(2, end)
+	// Terminal replay may empty the old task set before the node's inventory.
+	for _, status := range m.Nodes(ctx) {
+		if status.Name == "remote" && !status.SyncingTasks {
+			t.Fatal("replay alone should not end inventory sync")
+		}
+	}
 	syncNow(c)
+	expectChange(true, false)
+	syncNow(c)     // duplicate inventory must not publish a second change
+	replay(2, end) // the ACK also proves the preceding duplicate was read
 	if task, err := m.store.GetTask(ctx, turn.TaskID); err != nil || task.Status != store.TaskIdle || task.Error != "" || task.Result != "durable" {
 		t.Fatal(task, err)
 	}
 	c.Close()
 	waitOnline(t, m, "remote", false)
+	expectChange(false, false)
 	for _, name := range []string{"remote", "other"} {
 		if err := m.store.CreateTask(ctx, store.Task{ID: "lost-" + name, Node: name, Status: store.TaskWaiting}); err != nil {
 			t.Fatal(err)
@@ -252,16 +298,19 @@ func TestRemoteDispatchAckLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, cursor := connect(false, "original")
+	expectChange(true, false) // legacy clients never send a usable inventory
 	if cursor != 2 {
 		t.Fatal(cursor)
 	}
 	syncNow(c) // ignored without capability
 	c.Close()
 	waitOnline(t, m, "remote", false)
+	expectChange(false, false)
 	if task, err := m.store.GetTask(ctx, "lost-remote"); err != nil || task.Status != store.TaskWaiting {
 		t.Fatal(task, err)
 	}
 	c, cursor = connect(true, "new-install")
+	expectChange(true, true)
 	if cursor != 0 {
 		t.Fatal("new outbox inherited old cursor")
 	}
@@ -269,6 +318,7 @@ func TestRemoteDispatchAckLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	syncNow(c)
+	expectChange(true, false)
 	if task, err := m.store.GetTask(ctx, "lost-remote"); err != nil || task.Status != store.TaskFailed || task.PendingApprovals != 0 ||
 		!strings.Contains(task.Error, "无法确认") || !strings.Contains(task.Error, "先核对结果") {
 		t.Fatal(task, err)
@@ -280,4 +330,5 @@ func TestRemoteDispatchAckLost(t *testing.T) {
 	}
 	c.Close()
 	waitOnline(t, m, "remote", false)
+	expectChange(false, false)
 }

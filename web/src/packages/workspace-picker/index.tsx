@@ -8,6 +8,7 @@ import "./picker.css";
 
 export * from "./choices";
 export * from "./computer";
+export * from "./progress";
 
 export type DialogComponent = ComponentType<{
   title: string; busy: boolean; className: string; onDismiss: () => void; children: ReactNode;

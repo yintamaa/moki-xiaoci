@@ -129,12 +129,13 @@ test("两台电脑上同名项目的审批回执分开核对，不把命令和�
   const { useDecisions } = await v.ssrLoadModule("/src/components/useDecisions.tsx");
   function Inbox() {
     const inbox = useDecisions();
-    if (!inbox.awaitingDecision) {
+    if (!inbox.checks) {
       for (const node of ["书房电脑", "笔记本"]) {
         inbox.finish({ id:node, task_id:"private-" + node, task_title:"不可展示的标题", node,
           workspace:"sample", status:"pending", tool:"Bash", input:"private-preview" });
       }
     }
+    if (inbox.checks) assert.equal(inbox.checks, 2);
     return inbox.notices(assert.fail, assert.fail);
   }
   const html = renderToStaticMarkup(createElement(Inbox));
@@ -143,6 +144,24 @@ test("两台电脑上同名项目的审批回执分开核对，不把命令和�
   assert.equal(html.match(/重新读取/g)?.length, 2);
   assert.equal(html.match(/查看会话/g)?.length, 2);
   assert.doesNotMatch(html, /private-|不可展示|btn-allow/);
+});
+
+test("丢失回执后只统计原会话待核对的审批，其他待办单独显示", async t => {
+  const v = await server(t);
+  const { useDecisions, decisionAttention } = await v.ssrLoadModule("/src/components/useDecisions.tsx");
+  assert.equal(decisionAttention(0, 1), "");
+  function Inbox() {
+    const inbox = useDecisions("current");
+    if (!inbox.checks) {
+      const one = { id:"one", task_id:"current", tool:"Bash" };
+      inbox.finish(one, { conflict:"pending" });
+      inbox.finish({ ...one, id:"two", task_id:"other" });
+      inbox.finish(one);
+    }
+    return decisionAttention(inbox.checks, 2);
+  }
+  assert.equal(renderToStaticMarkup(createElement(Inbox)), "1 项审批待核对，另有 2 件待处理");
+  assert.equal(decisionAttention(1, 0), "1 项审批待核对");
 });
 
 test("五个工具入口的草稿都能从普通入口找回，列表不暴露正文或本机目录", async t => {

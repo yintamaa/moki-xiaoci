@@ -76,6 +76,7 @@ export interface NodeInfo {
 }
 
 export interface NodeStatus extends ComputerIdentity {
+  syncing_tasks?: boolean;
   project_access?: import("./packages/workspace-picker/choices").ProjectAccess;
   project_tools?: boolean;
   workspace_access?: import("./packages/workspace-picker/choices").Access;

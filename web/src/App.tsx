@@ -1,12 +1,13 @@
 import { Workspace, WorkspaceSwitch } from "./packages/workspaces";
 import { ComputerNames, computerNames } from "./packages/workspace-picker/computer";
+import { ComputerProgress, computerProgress } from "./packages/workspace-picker/progress";
 import { localComputer, type DesktopWorkspace } from "./packages/workspaces/desktop";
 import { desk } from "./lib/desktop";
 import { ConnectionNotice, DeskActions, PairingURL } from "./packages/desk";
 import { LanguageNotice, useLanguage, tr } from "@life-agent/language";
 import { isAndroidApp, isIOSApp } from "./lib/push";
 import { workMessages } from "./lib/workMessages";
-import { nativeEvents, pairedPhone, phoneWorkspaces, phoneSettings, syncPhoneAppearance, syncPhoneConnection } from "./packages/phone";
+import { nativeEvents, pairedPhone, phoneMenu, phoneWorkspaces, phoneSettings, syncPhoneAppearance, syncPhoneConnection } from "./packages/phone";
 import { fitKeyboard } from "./packages/phone/keyboard";
 import { PhoneActions } from "./components/PhoneActions";
 import { useDraftWarning } from "./lib/useSessionDraft";
@@ -34,7 +35,7 @@ import type { PickerPosition } from "./components/SessionList";
 import { SearchModal, type SearchMode } from "./components/SearchModal";
 import { Sidebar } from "./components/Sidebar";
 import { UsagePanel } from "./packages/usage";
-import { needsPlanReview, RUNTIME_LABEL } from "./lib/task";
+import { isLive, needsPlanReview, RUNTIME_LABEL } from "./lib/task";
 import { Hedgehog } from "./hedgehog/Hedgehog";
 import { readMood } from "./hedgehog/mood";
 import { useSessions } from "./components/useSessions";
@@ -234,14 +235,16 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
   }, [hubError]);
   useEffect(() => { setNativeRecovery(syncPhoneConnection(unreachable)); }, [unreachable]);
   const [checkingHub, setCheckingHub] = useState(false);
-  const retryHub = useRef<() => void>();
+  const refreshCounts = useRef<(force?: boolean) => Promise<void>>();
   const [counts, setCounts] = useState<Counts | null>(null);
   const [jumpTo, setJumpTo] = useState<{ id: string; nonce: number; conv?: Conversation }>();
   // conv set = "交给 Agent" from a conversation; conv undefined = standalone 新建任务
   const [handoff, setHandoff] = useState<{ personalID?: string; conv?: Conversation; template?: Template; instruction?: string } | null>(null);
   const [emptyNodes, setEmptyNodes] = useState(false);
-  const [nodes, setNodes] = useState<NodeStatus[]>([]);
+  const [nodeList, setNodes] = useState<NodeStatus[] | null>();
+  const nodes = useMemo(() => nodeList ?? [], [nodeList]);
   const computerName = useMemo(() => computerNames(nodes), [nodes, language]);
+  const progress = useMemo(() => computerProgress(nodeList, computerName), [nodeList, computerName]);
   const agentReady = inspectAgent(nodes).state === "ready";
   const [sourceErrors, setSourceErrors] = useState<string[]>([]);
   const session = hash.route === "session" ? hash.params.get("id") : null;
@@ -252,6 +255,8 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
   // One fetch of the open tasks feeds both the rail's mood and the home page.
   // (tasks_active counts every open task, idle and failed too, so it can't tell "running".)
   const [taskFeed, setTaskFeed] = useState<{ tasks: Task[]; state: "loading" | "ok" | "off" | "error" }>({ tasks: [], state: "loading" });
+  const hasActiveTasks = useRef(false);
+  hasActiveTasks.current = taskFeed.tasks.some(t => isLive(t.status));
   // Sessions you run yourself on each machine (null until the first answer).
   const [outside, setOutside] = useState<OutsideSession[] | null>(null);
   // An older periodic request must not overwrite a newly confirmed connection.
@@ -294,6 +299,20 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
     await outside;
   });
 
+  // A detach can arrive in the middle of the previous read. Finish with
+  // one fresh snapshot and never let a late response undo a reconnect.
+  const loadNodes = useStatusRead(async signal => {
+    try {
+      const list = await api.nodes(signal);
+      if (signal.aborted) return;
+      setNodes(list); setEmptyNodes(inspectAgent(list).state !== "ready");
+    } catch {
+      if (!signal.aborted || signal.reason?.name === "TimeoutError") {
+        setNodes(null); setEmptyNodes(false);
+      }
+    }
+  });
+
   // Keep sidebar badges fresh on every page (one shared SSE connection).
   useEffect(() => {
     // Bound the existing read, including on a Wi-Fi to VPN handoff. Recheck
@@ -334,19 +353,18 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
         }
       }
     };
-    const loadNodes = () => api.nodes().then(list => {
-      setNodes(list); setEmptyNodes(inspectAgent(list).state !== "ready");
-    }).catch(() => { setNodes([]); setEmptyNodes(false); });
     const loadSources = () => api.sources()
       .then((ss: Source[]) => setSourceErrors(ss.filter((x) => x.state === "error").map((x) => x.name)))
       .catch(() => {});
-    const recheck = retryHub.current = () => void load(true);
+    refreshCounts.current = load;
+    const recheck = () => void load(true);
     window.addEventListener("online", recheck);
     window.addEventListener("offline", recheck);
     load(); loadNodes(); loadSources(); loadWork();
     window.addEventListener("lifeagent:tools", loadNodes);
     api.agents().then((as) => setAgentTitles(Object.fromEntries(as.map((a) => [a.name, a.title || a.name])))).catch(() => {});
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const stopNodes = watchNodes(loadNodes, () => hasActiveTasks.current);
     const unsub = subscribe(() => {
       if (!timer) timer = setTimeout(() => { timer = undefined; load(); loadWork(); }, 600);
     });
@@ -357,11 +375,22 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
       window.removeEventListener("lifeagent:tools", loadNodes);
       window.removeEventListener("online", recheck);
       window.removeEventListener("offline", recheck);
-      retryHub.current = undefined;
+      refreshCounts.current = undefined;
       active?.abort(); active = undefined;
-      clearTimeout(retry); clearTimeout(timer); unsub(); clearInterval(t); clearInterval(o);
+      clearTimeout(retry); clearTimeout(timer); stopNodes(); unsub(); clearInterval(t); clearInterval(o);
     };
-  }, [loadWork, refreshOutside, preferences.refreshSeconds]);
+  }, [loadNodes, loadWork, refreshOutside, preferences.refreshSeconds]);
+
+  // The other computer may have submitted a decision since the last
+  // badge refresh. Don't make the phone wait for the next full refresh.
+  useEffect(() => {
+    if (!more || !phoneMenu()) return;
+    const check = () => { if (!document.hidden) void refreshCounts.current?.(); };
+    check();
+    if (nativeEvents()) return;
+    const timer = setInterval(check, 5000);
+    return () => clearInterval(timer);
+  }, [more]);
 
   useEffect(() => {
     const onHash = () => setHash(parseHash());
@@ -525,6 +554,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
   return (
     <Workspace.Provider value={workspace}>
     <ComputerNames.Provider value={computerName}>
+    <ComputerProgress.Provider value={progress}>
     <PairingURL.Provider value={pairing}>
     {(hubError || desktopOffline) && !(unreachable && nativeRecovery) && <ConnectionNotice message={unreachable ? desk.scope && workspace?.name
       ? tr("暂时连不上「{0}」", workspace.name) : tr("暂时连不上工作台") :
@@ -532,7 +562,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
       settings={phoneSettings()} computer={desk.scope ? localComputer : undefined}
       checking={checkingHub} retry={() => {
         if (desk.scope) window.dispatchEvent(new Event("lifeagent:desktop-check"));
-        retryHub.current?.();
+        void refreshCounts.current?.(true);
       }}/>}
     <div data-tab-page={tabPage || undefined} className={peek ? "app has-panel" : "app"}
       onClick={event => {
@@ -691,6 +721,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
       )}
     </div>
     </PairingURL.Provider>
+    </ComputerProgress.Provider>
     </ComputerNames.Provider>
     </Workspace.Provider>
   );

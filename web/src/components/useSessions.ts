@@ -4,7 +4,7 @@ import { byOrigin, isAutomaticSession, type OriginFilter, type SessionOrigin } f
 import { useProjectTabs } from "../packages/project-tabs";
 import type { NodeStatus, OutsideSession, Task } from "../types";
 import type { PreferenceEditor } from "../packages/preferences";
-import { isAgentTask, taskAgentState } from "../lib/agents";
+import { isAgentTask, taskAgentState, taskExecutor } from "../lib/agents";
 import { byPriority, organize, sessionProjects, sessionView, type Preference, type SessionEntry, type SessionView } from "../lib/sessionList";
 import { RUNTIME_LABEL } from "../lib/task";
 import { useNow } from "../lib/useNow";
@@ -87,7 +87,7 @@ export function useSessions(tasks: Task[], outside: (OutsideSession & SessionOri
     });
     const extra = agents.flatMap(parent => (parent.children ?? []).filter(child => !parents.has(child.id)).map(child => {
       const item = organize({
-        id: child.id, title: child.title, updatedAt: child.updated_at, meta: [names(child.node), child.workspace].join(" · "),
+        id: child.id, title: child.title, executor: taskExecutor(child), updatedAt: child.updated_at, meta: [names(child.node), child.workspace].join(" · "),
         state: child.status === "done" ? "stopped" : taskAgentState(child.status, child.pending_approvals),
       }, child.node, child.workspace, child.runtime, child.session_id, prefs[child.id]);
       item.automatic = true;

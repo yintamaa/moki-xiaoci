@@ -6,8 +6,7 @@ import { AGENT_STATE, type AgentState } from "../lib/agents";
  * review = half-filled dot, done = solid dot, failed = cross, stopped = hollow ring,
  * idle (a session of yours waiting for your next prompt) = small muted dot.
  */
-export function StatusMark({ state, size = 14 }: { state: AgentState; size?: number }) {
-  const label = AGENT_STATE[state].label;
+export function StatusMark({ state, size = 14, label = AGENT_STATE[state].label }: { state: AgentState; size?: number; label?: string }) {
   const c = 7;
   return (
     <svg className={`smark smark-${state}`} width={size} height={size} viewBox="0 0 14 14" role="img" aria-label={label}>

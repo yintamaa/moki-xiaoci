@@ -97,7 +97,9 @@ func TestPhoneSimulator(t *testing.T) {
 	sample, err := os.ReadFile(filepath.Join(web, "icon-192.png"))
 	must(t, err)
 	must(t, os.WriteFile(filepath.Join(preview, "sample.png"), sample, 0600))
-	must(t, db.UpdateTask(ctx, "live", store.TaskPatch{Workdir: &preview}))
+	activity := "检查样例中的图片"
+	begin := time.Now().Add(-2 * time.Hour)
+	must(t, db.UpdateTask(ctx, "live", store.TaskPatch{Workdir: &preview, Activity: &activity, TurnAt: &begin}))
 	_, err = db.AppendTaskEvent(ctx, "live", "text", map[string]string{"text": "已打开运行任务\n![配图](sample.png)"}, time.Now())
 	must(t, err)
 	mention("live", "把按钮放在右边怎么样？", 2*time.Hour)
@@ -269,15 +271,41 @@ func TestPhoneSimulator(t *testing.T) {
 	phone := app.PhoneHandler()
 	var quotaReads, undos, restores, saves, topics, retries, initialReads, stops atomic.Uint32
 	var draftChecks atomic.Uint32
+	var denials atomic.Uint32
+	var notificationApproval atomic.Pointer[string]
 	quotaAt := time.Now().Add(-5 * time.Minute).UnixMilli()
 	const freshQuota = `{"runtime":"codex","status":"ok","windows":[{"minutes":300,"remaining_percent":0},{"minutes":10080,"remaining_percent":73}]}`
 	var refreshedAt atomic.Int64
 	var progressed, imageFailed, interruptedStream, laptopOffline, childReadFailed atomic.Bool
+	// The running task and its draft stay on screen while the reported
+	// executor disconnects, compares its inventory and resumes reporting.
+	var progressStage atomic.Uint32
+	progressRead := make(chan uint32, 1)
 	var restarts, slowLoads atomic.Uint32
 	signedAndroid := platform == "android" && os.Getenv("UPGRADE_TO") != ""
 	var opened atomic.Bool
 	h.lan.app = func(manager bool, w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/approvals/") {
+			// A preview and a cancelled prompt must still produce zero writes.
+			// Enable the separate rejection test only after both have closed.
+			if manager && offline != "" && r.URL.Path == "/api/approvals/review-simulator" {
+				_, ready := os.Stat(offline + ".denial")
+				if (platform == "android" && ready == nil) || (platform == "ios" && laptopOffline.Load()) {
+					if attempt := denials.Add(1); attempt <= 2 {
+						checkMobileDenial(t, app, db, link, showWindows, "review-simulator", attempt == 1, w, r)
+						return
+					}
+				}
+			}
+			// Only the remaining laptop approval can be rejected from
+			// the Android notification, once, after the two inbox checks.
+			if manager && platform == "android" && offline != "" && denials.Load() == 2 {
+				if id := notificationApproval.Load(); id != nil && r.URL.Path == "/api/approvals/"+*id &&
+					notificationApproval.CompareAndSwap(id, nil) {
+					checkMobileDenial(t, app, db, link, showWindows, *id, false, w, r)
+					return
+				}
+			}
 			t.Error("a preview or cancelled decision submitted an approval")
 			http.Error(w, "unexpected approval", http.StatusForbidden)
 			return
@@ -356,10 +384,15 @@ func TestPhoneSimulator(t *testing.T) {
 			fmt.Println("Simulator stop request", attempt)
 			switch attempt {
 			case 1:
+				progressStage.Store(1)
+				app.Notify("nodes")
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusConflict)
 				fmt.Fprint(w, `{"error":"模拟停止失败，请重试"}`)
 			case 2:
+				if progressStage.Load() != 0 {
+					t.Error("retried before checking the running task after reconnection")
+				}
 				status := store.TaskCanceled
 				if err := db.UpdateTask(ctx, "live", store.TaskPatch{Status: &status}); err != nil {
 					t.Error(err)
@@ -558,6 +591,18 @@ func TestPhoneSimulator(t *testing.T) {
 			}
 		case "/api/nodes":
 			w.Header().Set("Content-Type", "application/json")
+			if stage := progressStage.Load(); stage > 0 {
+				if stage == 1 {
+					fmt.Fprint(w, `[{"name":"simulator","online":false,"paired":true}]`)
+				} else {
+					fmt.Fprint(w, `[{"name":"simulator","online":true,"paired":true,"syncing_tasks":true}]`)
+				}
+				select {
+				case progressRead <- stage:
+				default:
+				}
+				return
+			}
 			fmt.Fprint(w, `[{"name":"simulator","online":true,"info":{"name":"simulator","runtimes":[{"name":"codex","version":"sample"}],
 				"workspaces":[{"name":"sample","path":"/sample","worktree":false},{"name":"notes","path":"/notes","worktree":true}]}}]`)
 		case "/api/session/models":
@@ -595,12 +640,25 @@ func TestPhoneSimulator(t *testing.T) {
 	tick := time.NewTicker(300 * time.Millisecond)
 	defer tick.Stop()
 	var previous mobileTurn
-	var reminderTask string
+	var reminderTask, approvalTask string
+	var progressTimer <-chan time.Time
 	localOffline := false
 	for {
 		select {
 		case err := <-closed:
 			t.Fatal(err)
+		case stage := <-progressRead:
+			// Start each observation window only after the handset reads it.
+			if progressTimer == nil && progressStage.Load() == stage {
+				fmt.Println("Phone observed executor transition", stage)
+				progressTimer = time.After(6 * time.Second)
+			}
+		case <-progressTimer:
+			progressTimer = nil
+			if !progressStage.CompareAndSwap(1, 2) {
+				progressStage.Store(0)
+			}
+			app.Notify("nodes")
 		case input := <-phoneTurns:
 			if previous.path != "" && (previous.path != input.path || previous.key == input.key) {
 				t.Fatal("the phone continued a new task or reused the previous turn key")
@@ -610,7 +668,7 @@ func TestPhoneSimulator(t *testing.T) {
 				reconnect.interrupt.Store(true)
 			} else {
 				seedMobileApprovals(t, db, task)
-				reminderTask = task
+				reminderTask, approvalTask = task, task
 			}
 			previous = input
 		case <-tick.C:
@@ -621,6 +679,17 @@ func TestPhoneSimulator(t *testing.T) {
 					app.Feed.Publish(push.Notification{Title: "任务完成 · 跨端接力", Kind: "task_done",
 						Tag: "task-" + reminderTask, URL: "#/todo?t=" + reminderTask, Data: map[string]string{"task_id": reminderTask}})
 					reminderTask = ""
+				}
+			}
+			if platform == "android" && approvalTask != "" && offline != "" && denials.Load() == 2 {
+				if _, err := os.Stat(offline + ".approval-reminder"); err == nil && app.Feed.Subscribers() > 0 {
+					id := "review-" + approvalTask
+					notificationApproval.Store(&id)
+					app.Feed.Publish(push.Notification{Title: "需要审批 · 跨端接力", Kind: "approval", Urgent: true,
+						Body: "笔记本 · sample", Tag: "approval-" + id, URL: "#/todo?t=" + approvalTask,
+						Data:    map[string]string{"task_id": approvalTask, "approval_id": id},
+						Actions: []push.Action{{Action: "allow", Title: "允许"}, {Action: "deny", Title: "拒绝"}}})
+					approvalTask = ""
 				}
 			}
 			// Drop one or both computers while the phone keeps the project

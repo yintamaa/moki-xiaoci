@@ -27,6 +27,44 @@ final class ApprovalTests: XCTestCase {
         XCTAssertThrowsError(try approvalReceipt(incomplete, id: "first", allow: false))
     }
 
+    func testDeliveryFailureReportsOnlyTheVerifiedRecordAndNeverClaimsSuccess() {
+        for state in ["allowed", "denied", "pending"] {
+            let failure = reply(410, #"{"error":"private","approval":{"id":"first","status":"\#(state)"}}"#)
+            // The workbench record can differ from this phone's decision.
+            XCTAssertThrowsError(try approvalReceipt(failure, id: "first", allow: state == "denied")) { error in
+                guard let issue = error as? ApprovalDeliveryIssue else { return XCTFail("Unexpected \(error)") }
+                XCTAssertFalse(issue.message.contains("private"))
+                if state == "pending" {
+                    XCTAssertEqual(issue, .pending)
+                    XCTAssertTrue(issue.message.contains("仍显示待审批") && issue.message.contains("未确认"))
+                    XCTAssertTrue(issue.message.contains("执行电脑连接") && issue.message.contains("刷新"))
+                } else {
+                    XCTAssertEqual(issue, .recorded(allowed: state == "allowed"))
+                    XCTAssertTrue(issue.message.contains(state == "allowed" ? "工作台已记录批准" : "工作台已记录拒绝"))
+                    XCTAssertTrue(issue.message.contains("执行电脑尚未确认收到") && issue.message.contains("原会话"))
+                }
+            }
+        }
+    }
+
+    func testLegacyIncompleteOrMismatchedDeliveryFailuresStayUnconfirmed() {
+        for body in [
+            #"{"error":"private","approval":{"id":"first","status":"expired"}}"#,
+            #"{"error":"private","approval":{"id":"first ","status":"allowed"}}"#,
+            #"{"error":"private","approval":{"id":"other","status":"pending"}}"#,
+            #"{"error":"private","approval":{"status":"allowed"}}"#,
+            #"{"error":"private","approval":{"id":"first"}}"#,
+            #"{"error":"private","approval":{"id":"first","status":"allowed"}}extra"#,
+            #"{"error":" ","approval":{"id":"first","status":"denied"}}"#,
+            #"{"error":1,"approval":{"id":"first","status":"allowed"}}"#,
+            #"{"approval":{"id":"first","status":"allowed"}}"#
+        ] {
+            XCTAssertThrowsError(try approvalReceipt(reply(410, body), id: "first", allow: true)) {
+                XCTAssertEqual($0 as? PhoneError, .malformed, body)
+            }
+        }
+    }
+
     func testMissingAndTruncatedInputCannotBeApproved() {
         func item(_ tool: String, _ input: String) -> PendingApproval {
             PendingApproval(id: "request", task_id: "task", task_title: nil, tool: tool, input: input,

@@ -73,15 +73,18 @@ export function TurnStop({ compact, describedBy, ...stop }: StopAction & { compa
 }
 
 /** Additional ways to deliver a draft never occupy the stop target. */
-export function TurnOptions({ onQueue, onSteer, disabled, queueDisabled }: {
+export function TurnOptions({ onQueue, onSteer, disabled, queueDisabled, pageWait }: {
   onQueue: () => void;
   onSteer?: () => void;
   disabled?: boolean;
   queueDisabled?: boolean;
+  pageWait?: boolean;
 }) {
   return <>
     <button type="button" className="btn btn-quiet turn-action" disabled={disabled || queueDisabled} onClick={onQueue}
-      aria-label={tr("排到下一轮")} title={tr("排到下一轮（{0}）", queueKey)}>{tr("排队")}</button>
+      aria-label={pageWait ? tr("本页等待，离开会取消待发") : tr("排到下一轮")}
+      title={pageWait ? tr("本页等待，离开会取消待发（{0}）", queueKey) : tr("排到下一轮（{0}）", queueKey)}>
+      {pageWait ? tr("本页等待") : tr("排队")}</button>
     {onSteer && <button type="button" className="btn btn-quiet turn-action" disabled={disabled} onClick={onSteer}
       title={tr("立即插话（Enter）")}>{tr("插话")}</button>}
   </>;

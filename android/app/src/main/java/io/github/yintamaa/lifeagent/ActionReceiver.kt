@@ -5,6 +5,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.content.IntentCompat
+import io.github.yintamaa.lifeagent.approvals.ApprovalReceipt
+import io.github.yintamaa.lifeagent.approvals.approvalReceipt
 import org.json.JSONObject
 
 /** Allow / deny buttons on an approval notification. */
@@ -23,7 +26,7 @@ class ActionReceiver : BroadcastReceiver() {
                 if (hub.gen != gen) {
                     // Posted by a hub that has since been replaced: never send its
                     // approval id to the current one.
-                    Notifier.replace(app, notifId, "已切换工作台", "请回到原工作台处理这条审批")
+                    Notifier.replace(app, notifId, ApprovalReceipt("已切换工作台", "请回到原工作台处理这条审批"))
                     return@Thread
                 }
                 val r = try {
@@ -32,24 +35,10 @@ class ActionReceiver : BroadcastReceiver() {
                 } catch (e: Exception) {
                     null
                 }
-                when {
-                    r == null -> Notifier.replace(app, notifId, "审批未送达", "连不上工作台，请打开小刺重试")
-                    r.ok -> {
-                        // Only report what the hub confirms (a proxy page can answer 200 too).
-                        val status = try {
-                            JSONObject(r.body).takeIf { it.optString("id") == approvalId }?.optString("status")
-                        } catch (e: Exception) {
-                            null
-                        }
-                        when (status) {
-                            "allowed" -> Notifier.replace(app, notifId, "已允许", "")
-                            "denied" -> Notifier.replace(app, notifId, "已拒绝", "")
-                            else -> Notifier.replace(app, notifId, "审批结果无法确认", "请打开 App 查看")
-                        }
-                    }
-                    r.code == 409 -> Notifier.replace(app, notifId, "已在其他设备处理", "")
-                    else -> Notifier.replace(app, notifId, "审批失败", HubClient.errorText(r))
-                }
+                if (Prefs(app).hub.gen != gen) return@Thread
+                val receipt = approvalReceipt(r?.code ?: 0, r?.body.orEmpty(), approvalId, allow)
+                val open = IntentCompat.getParcelableExtra(intent, EXTRA_OPEN, PendingIntent::class.java)
+                Notifier.replace(app, notifId, receipt, open)
             } finally {
                 pending.finish()
             }
@@ -61,10 +50,14 @@ class ActionReceiver : BroadcastReceiver() {
         private const val EXTRA_ALLOW = "allow"
         private const val EXTRA_NOTIF = "notif_id"
         private const val EXTRA_GEN = "hub_gen"
+        private const val EXTRA_OPEN = "open_task"
 
-        fun intent(context: Context, approvalId: String, allow: Boolean, notifId: Int, gen: Int): PendingIntent {
+        fun intent(context: Context, approvalId: String, allow: Boolean, notifId: Int, gen: Int,
+                   open: PendingIntent?): PendingIntent {
             val i = Intent(context, ActionReceiver::class.java)
-                .setData(Uri.parse("lifeagent://approval/$approvalId/$allow"))
+                .setData(Uri.Builder().scheme("lifeagent").authority("approval").appendPath(gen.toString())
+                    .appendPath(approvalId).appendPath(allow.toString()).build())
+                .putExtra(EXTRA_OPEN, open)
                 .putExtra(EXTRA_APPROVAL, approvalId)
                 .putExtra(EXTRA_ALLOW, allow)
                 .putExtra(EXTRA_NOTIF, notifId)

@@ -232,6 +232,14 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(stopTurn.waitForExistence(timeout: 10))
         stopTurn.tap()
         XCTAssertTrue(control("模拟停止失败，请重试").waitForExistence(timeout: 10))
+        for stage in ["「simulator」未连接", "「simulator」已连接，正在核对进度"] {
+            XCTAssertTrue(control(stage).waitForExistence(timeout: 40), web.debugDescription)
+            XCTAssertFalse(control("已运行").exists)
+            XCTAssertFalse(control("检查样例中的图片").exists)
+            XCTAssertEqual(liveDraft.value as? String, "draft131")
+        }
+        XCTAssertTrue(control("运行中").waitForExistence(timeout: 40))
+        XCTAssertTrue(control("检查样例中的图片").waitForExistence(timeout: 10))
         XCTAssertEqual(liveDraft.value as? String, "draft131")
         let stopFrame = stopTurn.frame
         stopTurn.tap()
@@ -698,6 +706,40 @@ final class PairingTests: XCTestCase {
         app.launchEnvironment["LIFEAGENT_DOCUMENT_CASE"] = "laptop-offline"
         app.launch()
         XCTAssertTrue(create.waitForExistence(timeout: 10))
+        // The first two previews above must not submit. Only this explicit
+        // rejection test can write to the disposable workbench.
+        more.tap()
+        XCTAssertTrue(approvals.waitForExistence(timeout: 10))
+        approvals.tap()
+        let primaryTarget = "执行电脑 · 书房电脑（主电脑） · simulator\n工作区 · sample"
+        let submittedSource = app.staticTexts["approval-receipt-source"]
+        let originalTask = app.buttons["查看原会话"]
+        for attempt in 1...2 {
+            XCTAssertTrue(app.staticTexts[primaryTarget].waitForExistence(timeout: 10))
+            let rows = targets.allElementsBoundByIndex.map(\.label)
+            guard let index = rows.firstIndex(of: primaryTarget) else { return XCTFail("Primary not in approval list") }
+            app.buttons.matching(identifier: "拒绝").element(boundBy: index).tap()
+            XCTAssertTrue(app.navigationBars["确认本次操作"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts[primaryTarget].exists)
+            app.buttons["确认拒绝"].tap()
+            let message = attempt == 1 ? "工作台仍显示待审批" : "工作台已记录拒绝。执行电脑尚未确认收到"
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", message)).firstMatch.waitForExistence(timeout: 10))
+            XCTAssertEqual(submittedSource.label, "原任务 · simulator\n" + primaryTarget)
+            XCTAssertTrue(originalTask.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+            if attempt == 1 {
+                XCTAssertFalse(app.buttons["拒绝"].firstMatch.isEnabled)
+                app.buttons["刷新"].tap()
+                XCTAssertTrue(app.buttons["拒绝"].firstMatch.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+                XCTAssertEqual(submittedSource.label, "原任务 · simulator\n" + primaryTarget)
+            }
+        }
+        XCTAssertFalse(app.staticTexts[primaryTarget].exists)
+        XCTAssertTrue(app.staticTexts["执行电脑 · 笔记本 · studio\n工作区 · sample"].exists)
+        originalTask.tap()
+        XCTAssertTrue(app.navigationBars["待我审批"].waitForNonExistence(timeout: 10), app.debugDescription)
+        checkUnconfirmedTurn()
+        web.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(create.waitForExistence(timeout: 10), web.debugDescription)
         create.tap()
         XCTAssertTrue(control("「笔记本」未连接。要用「sample」").waitForExistence(timeout: 10))
         XCTAssertTrue(control("执行电脑 / 工作区，选择工作区").exists)

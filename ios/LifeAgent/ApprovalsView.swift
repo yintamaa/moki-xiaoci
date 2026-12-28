@@ -2,21 +2,40 @@ import LifeCore
 import SwiftUI
 
 struct ApprovalsView: View {
-    let client: HubClient
-    let onFailure: (Error) -> Void
+    @ObservedObject var session: WorkbenchSession
     @State private var items: [PendingApproval] = []
+    @State private var settled: Set<String> = []
     @State private var busy = false
+    @State private var receipt: WorkbenchNotice?
     @State private var notice = ""
+    @State private var hint = ""
     @State private var decision: PendingApproval?
     @State private var allow = false
     @State private var checked = false
     @State private var uncertain = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         NavigationStack {
             List {
-                if !notice.isEmpty { Text(notice).foregroundStyle(.secondary) }
+                if let receipt {
+                    Section("上次提交") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(receipt.title).font(.subheadline).accessibilityIdentifier("approval-receipt-source")
+                            Text(notice).foregroundStyle(.secondary)
+                            if receipt.taskID != nil {
+                                Button("查看原会话") { open(receipt) }
+                                    .buttonStyle(.bordered)
+                                    .disabled(busy || phase != .active || !session.canOpen(receipt, fromApproval: true))
+                                if !session.menuReady && !session.loading {
+                                    Text("请在原工作台按任务编号核对。").font(.footnote)
+                                }
+                            }
+                        }
+                    }
+                }
+                if !hint.isEmpty { Text(hint).foregroundStyle(.secondary) }
                 if busy { ProgressView("正在核对工作台…") }
                 if !busy && items.isEmpty && !uncertain { Text("暂无待审批操作") }
                 ForEach(items) { item in
@@ -71,32 +90,55 @@ struct ApprovalsView: View {
         decision = item
     }
 
+    private func open(_ target: WorkbenchNotice) {
+        guard !busy, phase == .active, receipt?.id == target.id else { return }
+        busy = true
+        session.open(target) { failure in
+            busy = false
+            if let failure { hint = failure } else { dismiss() }
+        }
+    }
+
     private func load() async {
         guard !busy, decision == nil else { return }
         busy = true
         defer { busy = false }
         do {
-            items = try await client.pendingApprovals()
-            notice = ""
+            items = try await session.client.pendingApprovals().filter { !settled.contains($0.id) }
+            hint = ""
             uncertain = false
         } catch {
-            notice = "读取失败，请检查连接后刷新。"
+            hint = "读取失败，请检查连接后刷新。"
             uncertain = true
-            onFailure(error)
+            session.stopIfInvalid(error)
         }
     }
 
     private func send(_ item: PendingApproval) async {
-        guard !busy else { return }
+        guard !busy, !uncertain, !settled.contains(item.id) else { return }
         busy = true
-        defer { busy = false }
+        let source = WorkbenchNotice(approval: item)
+        defer {
+            receipt = source
+            hint = ""
+            busy = false
+        }
         do {
-            notice = try await client.decide(item, allow: allow, commandChecked: checked)
-            items.removeAll { $0.id == item.id }
+            notice = try await session.client.decide(item, allow: allow, commandChecked: checked)
+        } catch let issue as ApprovalDeliveryIssue {
+            notice = issue.message
+            if issue == .pending {
+                uncertain = true
+                return
+            }
         } catch {
             notice = "未确认送达，请先在工作台核对任务后刷新。不会自动重发。"
             uncertain = true
-            onFailure(error)
+            session.stopIfInvalid(error)
+            return
         }
+        // A stale refresh must never offer the same decision again.
+        settled.insert(item.id)
+        items.removeAll { $0.id == item.id }
     }
 }

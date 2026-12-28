@@ -173,7 +173,7 @@ private struct WorkbenchScreen: View {
             if requested { session.openWorkspaces = false; choose() }
         }
         .sheet(isPresented: $session.openApprovals) {
-            ApprovalsView(client: session.client, onFailure: session.stopIfInvalid)
+            ApprovalsView(session: session)
         }
         .sheet(isPresented: $session.openSettings, onDismiss: {
             if chooseAfterDismiss { chooseAfterDismiss = false; choose() }
