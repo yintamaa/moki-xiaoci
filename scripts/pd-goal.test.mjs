@@ -44,6 +44,9 @@ test("不能抢占会话，也不能缺少复核角色", async () => {
   assert.equal(sent.length,0);
   await run("start",request);
   assert.match(sent[0].text, /默认入口.*隐藏前提.*紧接着的一步.*原起点复验/);
+  assert.match(sent[0].text, /选题前.*另一台已配对电脑平时的入口.*原会话.*标未测.*空工作台.*阻断/);
+  assert.ok(sent[0].text.indexOf("选题前") < sent[0].text.indexOf("自动选一项"));
+  assert.match(workbenchChecks.recovery, /只重读.*迟到的旧列表/);
   for (const step of Object.values(workbenchChecks)) assert.ok(sent[0].text.includes(step));
   assert.equal(sent[0].goal_mode,"team");
   assert.equal(sent[0].goal_limit,24);

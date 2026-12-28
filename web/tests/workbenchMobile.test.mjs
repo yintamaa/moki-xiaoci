@@ -45,6 +45,56 @@ test("停止失败区分明确拒绝和回执未知，保留服务端给出的�
   }
 });
 
+test("旧会话链接需要核对工作台，短暂离线仍可保留已加载的会话", async t => {
+  const v = await server(t);
+  const { ApiError, taskReadIssue } = await v.ssrLoadModule("/src/api.ts");
+  const issue = taskReadIssue(new ApiError(404, "not found"));
+  assert.equal(issue.hide, true);
+  assert.match(issue.message, /核对工作台.*已移除/);
+  for (const status of [401, 403]) {
+    const denied = taskReadIssue(new ApiError(status, "private error"));
+    assert.equal(denied.hide, true);
+    assert.doesNotMatch(denied.message, /private error/);
+  }
+  assert.equal(taskReadIssue(new TypeError("Failed to fetch")).hide, false);
+  const offline = taskReadIssue(new ApiError(503, "503"));
+  assert.equal(offline.hide, false);
+  assert.match(offline.message, /检查工作台连接/);
+});
+
+test("审批事件本身不能证明仍在等待，只有当前决定列表可以启用操作", async t => {
+  const v = await server(t);
+  const { ApprovalCard } = await v.ssrLoadModule("/src/components/TaskDetail.tsx");
+  const ev = { payload: { id:"one", tool:"Bash", input:"echo example" } };
+  const show = approval => renderToStaticMarkup(createElement(ApprovalCard, { ev, approval, onDecided:assert.fail }));
+  assert.match(show(), /审批状态未确认/);
+  assert.doesNotMatch(show(), /等待审批|btn-allow/);
+  const row = { id:"one", task_id:"t1", status:"pending", expires_at:new Date(Date.now() + 90000).toISOString() };
+  assert.match(show(row), /等待审批.*btn-allow/s);
+  assert.doesNotMatch(show({ ...row, status:"denied" }), /等待审批|btn-allow/);
+});
+
+test("两台电脑上同名项目的审批回执分开核对，不把命令和会话预览带进提示", async t => {
+  const v = await server(t);
+  const { useDecisions } = await v.ssrLoadModule("/src/components/useDecisions.tsx");
+  function Inbox() {
+    const inbox = useDecisions();
+    if (!inbox.awaitingDecision) {
+      for (const node of ["书房电脑", "笔记本"]) {
+        inbox.finish({ id:node, task_id:"private-" + node, task_title:"不可展示的标题", node,
+          workspace:"sample", status:"pending", tool:"Bash", input:"private-preview" });
+      }
+    }
+    return inbox.notices(assert.fail, assert.fail);
+  }
+  const html = renderToStaticMarkup(createElement(Inbox));
+  assert.match(html, /1\. 书房电脑 · sample · Bash/);
+  assert.match(html, /2\. 笔记本 · sample · Bash/);
+  assert.equal(html.match(/重新读取/g)?.length, 2);
+  assert.equal(html.match(/查看会话/g)?.length, 2);
+  assert.doesNotMatch(html, /private-|不可展示|btn-allow/);
+});
+
 test("五个工具入口的草稿都能从普通入口找回，列表不暴露正文或本机目录", async t => {
   const v = await server(t);
   const { drafts } = await v.ssrLoadModule("/src/lib/useSessionDraft.ts");

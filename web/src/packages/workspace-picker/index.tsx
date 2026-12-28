@@ -1,4 +1,4 @@
-import { tr } from "@life-agent/language/locale";
+import { isEnglish, tr } from "@life-agent/language/locale";
 import { useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
 import { FolderOpen, Plus, RefreshCw, X } from "lucide-react";
 import { compactPath, projectName, type Computer, type Project, type WorkspaceChoice, type FolderPage, type ProjectChange } from "./choices";
@@ -52,13 +52,18 @@ export function WorkspacePicker({ Menu, Dialog, nodes, options, selected, missin
   workspaceLink?: { href: string; name: string };
 }) {
   const [adding, open] = useState<string>();
-  const [computer, filter] = useState("");
+  const [filtered, filter] = useState("");
   const [changing, confirm] = useState<{node: string; ws: Project}>();
   const online = nodes.filter(n => n.online);
+  // Keep a disconnected computer selected while it is still listed. A
+  // revoked registration must not hide other choices or retarget a draft.
+  const computer = nodes.find(n => n.name === filtered)?.name ?? "";
   const active = computer ? online.find(n => n.name === computer) : online.length === 1 ? online[0] : undefined;
   const visible = computer ? options.filter(item => item.node.name === computer) : options;
   const name = computerNames(nodes);
-  const offline = nodes.filter(n => !n.online).map(n => name(n.name));
+  const offline = nodes.filter(n => !n.online && !n.paired).map(n => name(n.name));
+  const disconnected = nodes.filter(n => !n.online && n.paired);
+  const separator = isEnglish() ? ", " : "、";
   const current = !missing ? selected : undefined;
   const duplicate = current && options.some(o => o.ws.name === current.ws.name && o.node.name !== current.node.name);
   const computerLabel = current && name(current.node.name);
@@ -67,11 +72,13 @@ export function WorkspacePicker({ Menu, Dialog, nodes, options, selected, missin
     : missing ? tr("重选工作区") : loading ? tr("正在读取…") : tr("选择工作区");
   const recover = !loading && !error && !online.length ? recovery : undefined;
   const source = !loading && !error && online.length ? workspaceLink : undefined;
+  const waiting = computer ? disconnected.some(n => n.name === computer) : !online.length && !offline.length;
   const empty = !nodes.length ? tr("这个工作台还没有连接电脑")
+    : waiting ? tr("等待电脑连接")
     : !online.length || computer && !active ? tr("电脑已离线")
     : active ? tr("「{0}」已连接，还没有可用项目", name(active.name))
     : tr("已连接的电脑还没有可用项目");
-  const label = tr("节点 / 工作区");
+  const label = tr("执行电脑 / 工作区");
   function close() {
     open(undefined);
     confirm(undefined);
@@ -87,7 +94,7 @@ export function WorkspacePicker({ Menu, Dialog, nodes, options, selected, missin
       prefix={current ? tr("工作区") + " · " : undefined} summary={summary}
       badge={current?.pending ? tr("待重启") : current ? mode(current.ws) : undefined}
       title={current && [computerLabel, current.ws.path, mode(current.ws)].join(" · ")}
-      accessibleName={current ? tr("节点 / 工作区，{0} / {1}", computerLabel, current.ws.name) + " · " + (current.pending ? tr("待重启") : mode(current.ws)) : label + "，" + summary}
+      accessibleName={current ? tr("执行电脑 / 工作区，{0} / {1}", computerLabel, current.ws.name) + " · " + (current.pending ? tr("待重启") : mode(current.ws)) : label + (isEnglish() ? ", " : "，") + summary}
       beforeList={online.length > 1 || computer ? clear => <ComputerSelect nodes={nodes} value={computer} all onChange={name => { clear(); filter(name); }}/> : undefined}
       disabled={busy} searchLabel={visible.length > 3 ? tr("搜索项目、电脑或路径") : undefined}
       emptyLabel={loading ? tr("正在读取…") : error || empty}
@@ -99,7 +106,11 @@ export function WorkspacePicker({ Menu, Dialog, nodes, options, selected, missin
       }}
       footer={dismiss => <footer className="workspace-actions">
         {error && options.length > 0 && <p role="alert">{error}</p>}
-        {offline.length > 0 && <p>{tr("已离线 · {0}", offline.join("、"))}</p>}
+        {offline.length > 0 && <p>{tr("已离线 · {0}", offline.join(separator))}</p>}
+        {!loading && !error && disconnected.length > 0 && <>
+          <p>{tr("已配对，未连接 · {0}", disconnected.map(n => name(n.name)).join(separator))}</p>
+          <p>{tr("请在对应电脑上打开小刺，再刷新列表。")}</p>
+        </>}
         {source && <div className="workspace-source">
           <p>{tr("当前工作台 · {0}", source.name)}</p>
           <a href={source.href} onClick={dismiss}>{tr("切换工作台")}</a>
@@ -140,7 +151,8 @@ export function WorkspaceSetup({ Dialog, nodes, initial = "", actions, onClose, 
   Dialog: DialogComponent; nodes: readonly Computer[]; initial?: string; actions: FolderActions; onClose: () => void;
   onAdded: (node: string, project: Project) => void;
 }) {
-  const [name, setName] = useState(() => initial || (nodes.filter(n => n.online).length === 1 ? nodes.find(n => n.online)!.name : ""));
+  const [selected, setName] = useState(() => initial || (nodes.filter(n => n.online).length === 1 ? nodes.find(n => n.online)!.name : ""));
+  const name = nodes.find(n => n.name === selected)?.name ?? "";
   const [native, useNative] = useState(false);
   const computer = nodes.find(n => n.online && n.name === name);
   const legacy = computer?.workspace_access && computer.workspace_access !== "restart" && computer.project_access !== "ready";

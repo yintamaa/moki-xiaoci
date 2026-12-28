@@ -121,7 +121,7 @@ test("套餐额度按电脑、模型组与周期分别显示，已过期和未�
     {node:"three", status:"offline"}, {node:"four", runtime:"codex", status:"upgrade"},
     {node:"two", runtime:"t3", status:"unsupported"}, {node:"two", runtime:"traecli", status:"missing"},
   ]);
-  for (const text of ["/usage","重试查询 Codex · two","电脑已离线","更新执行电脑","模型的服务商","未安装"]) {
+  for (const text of ["/usage","重试查询 Codex · two","电脑已离线","请在执行电脑上更新小刺","模型的服务商","未安装"]) {
     assert.ok(unavailable.includes(text), text);
   }
   assert.doesNotMatch(unavailable, /剩余 0|quota-meter/);

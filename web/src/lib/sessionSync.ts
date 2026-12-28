@@ -44,6 +44,8 @@ export function useSessionSync(tasks: Task[], outside: OutsideSession[] | null) 
 }
 
 export const refreshTranscript = cache.refresh;
+export const taskDetailDenied = cache.detailDenied;
+export const taskDetailConfirmed = cache.detailConfirmed;
 export function useTranscript(key: string, live?: boolean, stopped = false) {
   const watch = useCallback((notify: () => void) => key ? cache.watch(key, notify) : () => {}, [key]);
   const snapshot = useSyncExternalStore(watch, () => cache.snapshot(key));

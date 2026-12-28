@@ -5,7 +5,7 @@ export type FolderPage = Folder & { parent: string; folders: Folder[]; next?: st
 export type ProjectChange = { action: "create" | "bind"; name: string; path: string; worktree: boolean };
 export type Access = "path" | "picker" | "restart";
 export type ComputerIdentity = {
-  name: string; display_name?: string; this_computer?: boolean; workspace_host?: boolean;
+  name: string; display_name?: string; this_computer?: boolean; workspace_host?: boolean; paired?: boolean;
 };
 export type Computer = ComputerIdentity & {
   online: boolean; workspace_access?: Access; project_access?: ProjectAccess;

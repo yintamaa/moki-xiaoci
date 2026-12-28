@@ -95,7 +95,7 @@ try {
     const set = mode => page.evaluate(mode => { window.projectTest.mode = mode; }, mode);
     const dismiss = async () => {
       if (platform === "android") await page.evaluate(() => history.back());
-      else if (platform === "ios") await button(menu,"关闭节点 / 工作区").click();
+      else if (platform === "ios") await button(menu,"关闭执行电脑 / 工作区").click();
       else await page.keyboard.press("Escape");
       await menu.waitFor({state:"hidden"});
       assert.equal(await input.inputValue(), draft);
@@ -119,11 +119,14 @@ try {
       assert(await page.evaluate(checkToolbar), platform + " toolbar at " + w);
     }
     await trigger.click();
+    assert.equal(await menu.getAttribute("aria-label"),"执行电脑 / 工作区");
+    assert.equal(await menu.locator("header").innerText(),"执行电脑 / 工作区");
+    assert.equal(await trigger.getAttribute("aria-label"),"执行电脑 / 工作区，desk / app · 独立副本");
     await menu.getByText("当前只接入了这一个工作区。").waitFor();
     assert(await button(menu,"添加工作区").isDisabled());
     if (!mobile) {
       await refresh("old");
-      await menu.getByText(/请在执行电脑上更新节点/).waitFor();
+      await menu.getByText(/请在执行电脑上更新小刺/).waitFor();
       assert(await button(menu,"添加工作区").isDisabled());
     }
     await refresh("multiple");
@@ -146,7 +149,8 @@ try {
         el.querySelector("[role=listbox]").clientHeight >= 44;
     });
     await item.click();
-    assert.match(await trigger.textContent(),/app.*home.*原目录/);
+    assert.match(await trigger.textContent(), /home.*app.*原目录/);
+    assert.equal(await trigger.getAttribute("aria-label"),"执行电脑 / 工作区，home / app · 原目录");
     await page.locator(".first-tools .model-trigger").nth(3).waitFor();
     assert(await page.evaluate(checkToolbar), platform + " toolbar after switching workspace");
     await trigger.click();
@@ -174,7 +178,8 @@ try {
     });
     await button(menu,"刷新列表").waitFor();
     await dismiss();
-    assert.match(await trigger.textContent(), /app.*home.*原目录/);
+    assert.match(await trigger.textContent(), /home.*app.*原目录/);
+    assert.equal(await trigger.getAttribute("aria-label"),"执行电脑 / 工作区，home / app · 原目录");
     assert.deepEqual(await page.evaluate(() => window.projectTest.attempts), []);
     for (let attempt = 1; attempt <= 2; attempt++) {
       await send.click();

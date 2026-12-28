@@ -19,6 +19,29 @@ for (const mode of ["development", "test", "production"]) test(mode + " preserve
   }
 });
 
+test("only the requested approval's terminal state can confirm a decision", async t => {
+  const server = await createServer({ configFile: false, envFile:false,
+    server:{ middlewareMode:true, hmr:false, watch:null }, optimizeDeps:{ noDiscovery:true } });
+  t.after(() => server.close());
+  const { api, decisionText } = await server.ssrLoadModule("/src/api.ts");
+  const transport = t.mock.method(globalThis, "fetch");
+  const denied = { id:"one", status:"denied" };
+  for (const [status, body, label] of [
+    [200, denied, /已拒绝/],
+    [409, { approval:denied }, /已在其他设备处理.*拒绝/],
+    [410, { approval:{ ...denied, status:"expired" } }, /不再等待/],
+  ]) {
+    transport.mock.mockImplementation(async () => Response.json(body, { status }));
+    assert.match(decisionText(await api.decide("one", false)), label);
+  }
+  for (const [status, body] of [[200, { ...denied, id:"different" }], [200, { ...denied, status:"pending" }],
+    [409, { approval:{ ...denied, id:"different" } }], [410, { approval:{ id:"one" } }]]) {
+    transport.mock.mockImplementation(async () => Response.json(body, { status }));
+    await assert.rejects(api.decide("one", true), /审批结果未确认/);
+  }
+  assert.equal(transport.mock.callCount(), 7);
+});
+
 test("computer changes coalesce and only paired Android pickers recheck in the foreground", async t => {
   const server = await createServer({ configFile: false, envFile: false,
     server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });

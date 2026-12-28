@@ -94,6 +94,7 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
   }
   const tools = agent?.tools.map(links.toolName).join("、");
   const recovery = agent?.state === "empty" || agent?.state === "offline" ? links.recovery : undefined;
+  const awaitingComputer = agent?.state === "offline" && agent.paired;
   const choices = [
     ["agent", Bot, tr("AI 工具与项目"), tools ? tr("已检测到 ·") + " " + tools : tr("用电脑上的 AI 读项目、写代码")],
     ["channels", MessageSquare, tr("消息渠道"), channels?.failed ? channels.failed + " " + tr("个连接需要处理") : channels?.connected ? channels.connected + " " + tr("个已连接") : tr("检查已有连接和同步状态")],
@@ -137,7 +138,9 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
           {recovery ? <>
             <p role="status">{recovery.hint}</p>
             <a className="setup-primary" href={recovery.href}>{recovery.label} <ArrowRight size={17}/></a>
-          </> : nodes.value?.some(n => n.online && n.project_access === "ready") ? <>
+          </> : awaitingComputer ?
+            <p role="status">{tr("请在已配对的电脑上打开小刺，再点「重新检查」。")}</p>
+          : nodes.value?.some(n => n.online && n.project_access === "ready") ? <>
             <p>{tr("在新建会话里选电脑、添加工作区，再选择运行工具。")}</p>
             <a className="setup-primary" href={links.agent}>{tr("去新建会话")} <ArrowRight size={17}/></a>
           </> : paired ? <>
@@ -165,7 +168,7 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
             <p role="status">{{offline:tr("电脑已离线。请在电脑上打开小刺，确认已连接到这个工作台。"),runtime:tr("工作区已连接。点下方的工具查看原因，安装或登录后点「重新检查」。若显示「可启用」，请确认在此项目启用。")}[agent.state]}</p>
             {agent.state !== "offline" && <a href={links.guide} target="_blank" rel="noreferrer">{tr("查看电脑设置步骤 ↗")}</a>}
           </>}
-          {!paired && links.pair && !recovery && <a href={links.pair}>{tr("用另一台电脑运行 AI →")}</a>}
+          {!paired && links.pair && !recovery && !awaitingComputer && <a href={links.pair}>{tr("用另一台电脑运行 AI →")}</a>}
           <p>{tr("还没准备好项目？")}<a href={links.personal}>{tr("先记一条待办")}</a></p>
         </>)}
       {selected === "agent" && nodes.value && renderTools?.(nodes.value, nodes.replace)}
@@ -174,7 +177,7 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
         <a className="setup-primary" href={links.channels}>{tr("渠道管理")} <ArrowRight size={16}/></a>
       </>}
       {selected === "history" && <>
-      <p>{tr("只想查看已有对话？在保存历史的电脑上，从小刺的解压目录或源码根目录运行命令。历史不会上传到 Hub，也不能在这里接管对话。")}</p>
+      <p>{tr("只想查看已有对话？在保存历史的电脑上，从小刺的解压目录或源码根目录运行命令。这些命令只读取本机历史，不会把对话上传到工作台，也不能接管对话。")}</p>
       <p><strong>T3 Code</strong> {tr("· 将路径换成在 T3 登记的项目根目录。若数据库正在写入，请使用已有的官方 JSON 导出。")}</p>
       <p>{tr("在命令末尾加")} <code>{tr("--thread 线程ID")}</code> {tr("查看最近消息。")}</p>
       <p><strong>TRAE CLI</strong> {tr("· 先检查安装。编辑器启动器和独立 CLI 是两种工具。")}</p>

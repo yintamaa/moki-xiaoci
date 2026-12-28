@@ -36,6 +36,31 @@ export function agentsDisabled(error: unknown) {
   return error instanceof ApiError && error.status === 503 && error.message.includes("未启用 Agent");
 }
 
+// A task link is meaningful only on its original workbench. If this
+// workbench rejects it, don't let a cached list row keep the thread open.
+export function taskReadIssue(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 404) return { hide: true, message: tr("当前工作台找不到这段会话。请返回核对工作台，或检查会话是否已移除。") };
+    if (error.status === 401) return { hide: true, message: tr("连接已失效，请重新连接工作台。") };
+    if (error.status === 403) return { hide: true, message: tr("当前连接无权查看这段会话。请在主电脑上核对授权。") };
+    if (error.message && error.message !== String(error.status)) return { hide: false, message: tr(error.message) };
+  }
+  return { hide: false, message: tr("暂时无法读取会话。请检查工作台连接后重试。") };
+}
+
+export function decisionText({ approval, conflict }: { approval: Approval; conflict?: "already" | "expired" }) {
+  if (conflict === "expired" || approval.status === "expired") return tr("Agent 已不再等待（超时自动拒绝）");
+  if (conflict === "already") return tr("已在其他设备处理：{0}", tr(approval.status === "allowed" ? "允许" : "拒绝"));
+  return tr(approval.status === "allowed" ? "已允许" : "已拒绝");
+}
+
+function checkedDecision(id: string, approval?: Approval) {
+  if (!approval || approval.id !== id || !["allowed", "denied", "expired"].includes(approval.status)) {
+    throw new Error(tr("审批结果未确认，请在原会话核对。不会自动重发。"));
+  }
+  return approval;
+}
+
 export function missingReceipt(error: unknown) {
   if (!(error instanceof ApiError)) return true;
   if (error.unconfirmed || error.status === 408 || error.status === 504) return true;
@@ -262,11 +287,11 @@ export const api = {
    */
   decide: async (id: string, allow: boolean): Promise<{ approval: Approval; conflict?: "already" | "expired" }> => {
     try {
-      return { approval: await postJSON<Approval>(`/api/approvals/${enc(id)}`, { allow }) };
+      return { approval: checkedDecision(id, await postJSON<Approval>(`/api/approvals/${enc(id)}`, { allow })) };
     } catch (e) {
       if (e instanceof ApiError && (e.status === 409 || e.status === 410)) {
         const a = (e.body as { approval?: Approval } | undefined)?.approval;
-        if (a) return { approval: a, conflict: e.status === 409 ? "already" as const : "expired" as const };
+        if (a) return { approval: checkedDecision(id, a), conflict: e.status === 409 ? "already" as const : "expired" as const };
       }
       throw e;
     }

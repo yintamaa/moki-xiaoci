@@ -128,13 +128,13 @@ def can_tap(node, name):
 def new_session_in_notes(first=False):
     find("新建会话", tap=True)
     if first:
-        find("节点 / 工作区，simulator / sample", tap=True, match="contains")
+        find("执行电脑 / 工作区，simulator / sample", tap=True, match="contains")
         find("notes / simulator", tap=True, match="contains")
-    find("节点 / 工作区，simulator / notes", match="contains")
+    find("执行电脑 / 工作区，simulator / notes", match="contains")
 
 
 def check_new_session_row(project):
-    toolbar = [f"节点 / 工作区，simulator / {project}", "运行工具，Codex", "模型，跟随默认", "思考等级，工作台默认（高）", "发送"]
+    toolbar = [f"执行电脑 / 工作区，simulator / {project}", "运行工具，Codex", "模型，跟随默认", "思考等级，工作台默认（高）", "发送"]
     # The IME moves the whole toolbar. Compare controls from one frame only.
     deadline = time.monotonic() + 45
     while True:
@@ -166,7 +166,7 @@ def check_new_session_row(project):
 
 def switch_workspace_with_draft(draft):
     find(draft)
-    find("节点 / 工作区，simulator / notes", tap=True, match="contains")
+    find("执行电脑 / 工作区，simulator / notes", tap=True, match="contains")
     find("sample / simulator", tap=True, match="contains")
     find(draft)
     check_new_session_row("sample")
@@ -281,6 +281,44 @@ def verify_approval_sources():
     print("Both approval confirmations retained the selected computer and were cancelled", flush=True)
 
 
+def verify_task_reminder():
+    """Open the shared task from this disposable phone's notification shade."""
+    find("更多页面", tap=True)
+    find("手机设置", tap=True)
+    find("书房电脑")
+    # Exercise the opt-in in Settings. Do not grant access to SMS or to
+    # other apps' notifications, or use a shell permission override.
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1])
+    for _ in range(3):
+        if any(can_tap(n, "允许显示通知") for n in snapshot(reader)):
+            break
+        shell("input", "swipe", str(width // 2), str(height * 3 // 4),
+              str(width // 2), str(height // 2), "350")
+        time.sleep(0.4)
+    find("允许显示通知", tap=True)
+    find("permission_allow_button", tap=True, match="contains")
+    find("测试本机提醒")
+    shell("input", "keyevent", "KEYCODE_BACK")
+    find("切换工作台，当前为书房电脑", match="contains")
+    find("关闭", tap=True)
+    shell("input", "keyevent", "KEYCODE_HOME")
+    marker = sys.argv[3] + ".reminder"
+    with open(marker, "x", encoding="utf-8"):
+        try:
+            shell("cmd", "statusbar", "expand-notifications")
+            find("任务完成 · 跨端接力", tap=True)
+        finally:
+            os.unlink(marker)
+    find("phone-replied")
+    find("desktop-replied")
+    find("返回", tap=True)
+    # An OS deep link has no in-app session list as its parent. Select
+    # the Sessions tab explicitly before continuing with project filters.
+    find("会话", tap=True, clickable=True)
+    find("全部项目", clickable=True)
+    print("Task notification reopened the four-turn conversation on the paired phone", flush=True)
+
+
 def check_project_filter(computer, conversation):
     # The two shortcuts follow recently used projects. A third project may
     # already occupy one, so exercise the same overflow menu a user sees.
@@ -298,12 +336,13 @@ def check_project_filter(computer, conversation):
 def verify_remote_project():
     """Drive the shared workbench's real paired node with a disposable T3 CLI."""
     find("新建会话", tap=True, clickable=True)
-    find("节点 / 工作区，书房电脑（主电脑） / sample", tap=True, match="contains")
+    find("执行电脑 / 工作区，书房电脑（主电脑） / sample", tap=True, match="contains")
     find("执行电脑 · 笔记本", match="contains")
     marker = sys.argv[3] + ".node"
     try:
         with open(marker, "x", encoding="utf-8"):
-            find("已离线 · 笔记本", match="contains")
+            find("已配对，未连接 · 笔记本", match="contains")
+            find("请在对应电脑上打开小刺，再刷新列表。")
     finally:
         os.unlink(marker)
     # No tap on refresh, no dismissal of the menu.
@@ -313,14 +352,14 @@ def verify_remote_project():
     find("Shared", tap=True, match="contains")
     find("existing", tap=True, match="contains")
     find("使用此文件夹", tap=True)
-    find("节点 / 工作区，笔记本 / existing", tap=True, match="contains")
+    find("执行电脑 / 工作区，笔记本 / existing", tap=True, match="contains")
     find("添加工作区", tap=True)
     find("新建项目", tap=True)
     find("项目名称", match="contains")
     # Deliberately collide with simulator/sample on the other computer.
     shell("input", "text", "sample")
     find("创建并选用", tap=True, clickable=True)
-    find("节点 / 工作区，笔记本 / sample", match="contains")
+    find("执行电脑 / 工作区，笔记本 / sample", match="contains")
     find("运行工具，选择工具", tap=True, match="contains")
     find("T3 Code / 在此项目启用", tap=True, match="contains")
     find("运行工具，T3 Code", match="contains")
@@ -373,13 +412,14 @@ def verify_remote_project():
     find("phone-replied")
     find("返回", tap=True)
     verify_approval_sources()
+    verify_task_reminder()
     check_project_filter("书房电脑（主电脑）", "模拟器会话")
     check_project_filter("笔记本", "hello182")
     find("全部项目", tap=True, clickable=True)
     # The tab's accessible label now also contains its approval count.
     find("今天", tap=True, clickable=True, match="contains")
     find("新建会话", tap=True, clickable=True)
-    find("节点 / 工作区，笔记本 / sample", tap=True, match="contains")
+    find("执行电脑 / 工作区，笔记本 / sample", tap=True, match="contains")
     # Go back to the saved workbench through the empty menu, without
     # changing where the last conversation ran or creating a new one.
     marker = sys.argv[3] + ".all"
@@ -437,7 +477,7 @@ def verify_workspaces(draft):
     find("今天", tap=True, clickable=True)
     find("新建会话", tap=True, clickable=True)
     find("请切到「书房电脑」查看共同会话", match="contains")
-    find("节点 / 工作区，选择工作区", tap=True, match="contains")
+    find("执行电脑 / 工作区，选择工作区", tap=True, match="contains")
     find("这个工作台还没有连接电脑")
     find("切换工作台", tap=True)
     find("笔记本 · 当前")
@@ -485,12 +525,12 @@ def verify_workspaces(draft):
     find("切换工作台，当前为笔记本", match="contains")
     find("请切到「书房工作台」查看共同会话", match="contains")
     find("新建会话", tap=True, clickable=True)
-    find("节点 / 工作区，资料机 / sample", tap=True, match="contains")
+    find("执行电脑 / 工作区，资料机 / sample", tap=True, match="contains")
     find("当前工作台 · 笔记本", match="contains")
     find("切换工作台", tap=True)
     find("笔记本 · 当前")
     find("保留当前连接", tap=True)
-    find("节点 / 工作区，资料机 / sample", match="contains")
+    find("执行电脑 / 工作区，资料机 / sample", match="contains")
     find("返回", tap=True)
     find("会话", tap=True, clickable=True)
     find("本机任务", match="contains")
@@ -800,7 +840,7 @@ find("思考等级，默认（低）", match="contains")
 find("返回", tap=True)
 find("继续草稿", tap=True)
 find("draft137")
-find("节点 / 工作区，simulator / sample", match="contains")
+find("执行电脑 / 工作区，simulator / sample", match="contains")
 find("思考等级，默认（低）", match="contains")
 find("返回", tap=True)
 find("会话动态")

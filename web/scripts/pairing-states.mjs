@@ -6,7 +6,7 @@ export async function checkPairingStates(context, origin, original) {
   const page = await context.newPage();
   const preset = "https://relay.example.org";
   const share = "life-agent:pair:3:MiXeD-fIXtuRe";
-  const network = { ...original.Network, TailBeacon:"", TailVisible:false, Interfaces: [], Host: "", Tailscale: "" };
+  const network = { ...original.Network, TailBeacon:"", TailVisible:false, PersonalDirect:false, Interfaces: [], Host: "", Tailscale: "" };
   const state = { ...original, Network: network, DefaultRelay: "", Address: "", Managed: false };
   const posts = [];
   const wait = text => page.getByText(text, {exact: false}).first().waitFor();
@@ -132,11 +132,12 @@ export async function checkPairingStates(context, origin, original) {
     await click("backLocal");
     await wait("已选 Tailscale");
     assert.equal(await page.locator("#network").inputValue(), network.Tailscale);
-    await wait("这台 Hub 还没有配对手机");
+    await wait("这台电脑还没有配对手机");
     assert(await page.locator("#generate").evaluate(e => e === document.activeElement));
     assert.deepEqual(posts, [{Op:"check"}]);
     assert.equal(await page.locator("#keepTail,#tailOption").count(), 0);
     Object.assign(network, {TailAvailable:true, TailVisible:true, TailBeacon:"ABCDEF"});
+    await page.locator("#nameOptions > summary").click();
     await wait("Tailscale · 小刺 ABCDEF");
     assert.deepEqual(posts, [{Op:"check"}]);
     assert(!network.Code);
@@ -155,6 +156,7 @@ export async function checkPairingStates(context, origin, original) {
     state.Peers = [];
     state.Auto = false;
     state.Role = "node";
+    state.Embedded = state.WorkbenchCapable = true;
     state.Network = undefined;
     await page.reload();
     // The empty-state help follows a five-second search and a two-second poll.

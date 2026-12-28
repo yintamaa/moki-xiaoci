@@ -1,5 +1,5 @@
 import {execFileSync} from "node:child_process";
-import {cpSync, mkdtempSync, rmSync, statSync} from "node:fs";
+import {cpSync, mkdtempSync, realpathSync, rmSync, statSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {build} from "vite";
@@ -16,7 +16,11 @@ function scratchDirectory() {
   for (const base of new Set([tmpdir(), parent])) {
     if (ambiguous.test(base) || statSync(base, {throwIfNoEntry: false})?.dev !== device) continue;
     try {
-      return mkdtempSync(join(base, "moki-web-"));
+      // An external test volume can have a short TMPDIR symlink. Vite
+      // resolves HTML inputs, so its project root must use that same path.
+      const directory = realpathSync(base);
+      if (ambiguous.test(directory)) continue;
+      return mkdtempSync(join(directory, "moki-web-"));
     } catch (error) {
       if (!["EACCES", "EPERM", "EROFS"].includes(error.code)) throw error;
     }

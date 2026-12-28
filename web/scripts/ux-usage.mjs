@@ -78,7 +78,7 @@ try {
     await click(panel.getByText("近 30 天", {exact:true}));
     assert.deepEqual(await calls(), []);
     await click(button("套餐额度"));
-    await panel.getByText(/请先更新 Hub/).waitFor();
+    await panel.getByText(/请先在主电脑上更新小刺/).waitFor();
     await click(button("重试"));
     await panel.getByText(/电脑已离线/).waitFor();
     await click(button("重试查询 Codex · test"));
@@ -99,10 +99,10 @@ try {
     assert.ok(await entry.evaluate(el => document.activeElement === el));
     await page.goto(origin + "/?sample=agent#/agents?tab=usage");
     await click(button("套餐额度"));
-    await panel.getByText(/请先更新 Hub/).waitFor();
+    await panel.getByText(/请先在主电脑上更新小刺/).waitFor();
     const toggle = page.locator(".language-toggle:visible");
     await click(toggle);
-    await panel.getByText(/Update the Hub/).waitFor();
+    await panel.getByText(/Update Moki on the host computer/).waitFor();
     assert.deepEqual(await calls(), [["GET", null]]);
     await click(toggle);
     await click(button("重试"));
@@ -124,7 +124,7 @@ try {
       await click(trigger);
       assert.deepEqual(await calls(), []);
       await click(button("套餐额度"));
-      await panel.getByText(/请先更新 Hub/).waitFor();
+      await panel.getByText(/请先在主电脑上更新小刺/).waitFor();
       await click(button("重试"));
       await panel.getByText(/工具响应超时/).waitFor();
       await click(button("重试查询 Codex · test"));

@@ -1,5 +1,6 @@
 // Opt-in only. Creates one real task and consumes two model turns on a trusted project.
 import { RUNTIME_LABEL } from "../src/lib/task.ts";
+import { computerNames } from "../src/packages/workspace-picker/computer.ts";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { setTimeout as wait } from "node:timers/promises";
@@ -19,10 +20,14 @@ try {
   const errors = [];
   page.on("response", r => { if (r.status() >= 500) errors.push(r.status()); });
   await page.goto(root + "/#/settings?setup=agent");
+  const roster = page.waitForResponse(r => r.url() === root + "/api/nodes" && r.ok());
   await page.locator(".setup-tools a").filter({ hasText: title }).click();
-  const project = page.getByRole("button", {name: /^节点 \/ 工作区/});
+  const computers = await (await roster).json();
+  assert(computers.some(c => c.name === node && c.online && c.info?.workspaces?.some(w => w.name === workspace)));
+  const label = computerNames(computers)(node);
+  const project = page.getByRole("button", {name: /^执行电脑 \/ 工作区/});
   await project.click();
-  await page.getByRole("option", {name: workspace + " / " + node, exact: true}).click();
+  await page.getByRole("option", {name: workspace + " / " + label, exact: true}).click();
   await page.getByRole("button", {name: "运行工具，" + title, exact: true}).waitFor();
   const prompt = token => "工作台接入验收。请只回复 " + token + "。不要用工具、读取或修改任何文件。";
   await page.getByLabel("第一条消息").fill(prompt("LIFE_OK"));

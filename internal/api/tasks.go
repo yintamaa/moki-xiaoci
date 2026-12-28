@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -134,6 +135,9 @@ func (s *Server) nodes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := s.Work.Nodes(r.Context())
+	if s.PairedComputers != nil {
+		out = withPairedComputers(out, s.PairedComputers())
+	}
 	for index := range out {
 		out[index] = s.browserNode(r, out[index])
 	}
@@ -141,6 +145,35 @@ func (s *Server) nodes(w http.ResponseWriter, r *http.Request) {
 		out = []work.NodeStatus{}
 	}
 	writeJSON(w, out)
+}
+
+// Merge registrations for display only. A sleeping computer has no live
+// workspace, runtime, last-seen time after restart, or dispatch permissions.
+func withPairedComputers(live []work.NodeStatus, names []string) []work.NodeStatus {
+	saved := make(map[string]bool, len(names))
+	for _, name := range names {
+		if name != "" {
+			saved[name] = true
+		}
+	}
+	out := live[:0]
+	for _, status := range live {
+		if status.Paired && !saved[status.Name] {
+			continue // this paired connection has since been revoked
+		}
+		if saved[status.Name] && !status.Online {
+			status.Paired = true
+		}
+		delete(saved, status.Name)
+		out = append(out, status)
+	}
+	for name := range saved {
+		out = append(out, work.NodeStatus{Name: name, Paired: true})
+	}
+	if len(saved) != 0 {
+		slices.SortFunc(out, func(a, b work.NodeStatus) int { return strings.Compare(a.Name, b.Name) })
+	}
+	return out
 }
 
 func (s *Server) changeTool(w http.ResponseWriter, r *http.Request) {

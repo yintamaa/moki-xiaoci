@@ -19,6 +19,49 @@ import (
 
 type desktopTransport func(*http.Request) (*http.Response, error)
 
+func TestSleepingComputerIsVisibleButHasNoExecutionAccess(t *testing.T) {
+	s, db, _ := setup(t)
+	s.Work = work.New(db)
+	s.PairedComputers = func() []string { return []string{"second"} }
+	for _, phone := range []bool{false, true} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "http://localhost/api/nodes", nil)
+		if phone {
+			s.PhoneHandler()(false, w, r)
+		} else {
+			s.DesktopHandler().ServeHTTP(w, r)
+		}
+		var nodes []map[string]any
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &nodes) != nil || len(nodes) != 1 {
+			t.Fatalf("unexpected list: %d %s", w.Code, w.Body)
+		}
+		row := nodes[0]
+		if row["name"] != "second" || row["online"] != false || row["paired"] != true {
+			t.Fatal(row)
+		}
+		for _, key := range []string{"last_seen", "info", "workspace_access", "project_access", "project_tools", "this_computer", "workspace_host"} {
+			if _, ok := row[key]; ok {
+				t.Fatalf("invented %s on a registration: %v", key, row)
+			}
+		}
+	}
+	if len(s.Work.Nodes(t.Context())) != 0 {
+		t.Fatal("display-only registration became a dispatch target")
+	}
+	live := []work.NodeStatus{
+		{Name: "connected", Online: true, Paired: true},
+		{Name: "disconnected", Paired: true, LastSeen: time.Now()},
+		{Name: "legacy"},
+		{Name: "local", Online: true, Local: true},
+		{Name: "revoked", Paired: true},
+	}
+	out := withPairedComputers(live, []string{"connected", "disconnected", "absent", "absent", ""})
+	if len(out) != 5 || out[0].Name != "absent" || !out[0].Paired || !out[1].Online ||
+		out[2].LastSeen.IsZero() || out[3].Paired || !out[4].Local {
+		t.Fatalf("new, stale or duplicate registration: %+v", out)
+	}
+}
+
 func (f desktopTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func desktopReply(status int, data any) *http.Response {

@@ -283,7 +283,7 @@ func (m *Manager) replace(l NodeLink, readings ...agent.QuotaReading) *remoteLin
 	}
 	m.nodes[l.Name()] = l
 	delete(m.outside, l.Name()) // the old connection's report; the new one sends its own
-	m.seen[l.Name()] = time.Now()
+	m.markSeenLocked(l)
 	m.mu.Unlock()
 	slog.Info("node attached", "node", l.Name())
 	m.nodesChanged()
@@ -292,7 +292,9 @@ func (m *Manager) replace(l NodeLink, readings ...agent.QuotaReading) *remoteLin
 
 func (m *Manager) touch(name string) {
 	m.mu.Lock()
-	m.seen[name] = time.Now()
+	if current := m.nodes[name]; current != nil {
+		m.markSeenLocked(current)
+	}
 	m.mu.Unlock()
 }
 

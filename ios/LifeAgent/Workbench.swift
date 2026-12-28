@@ -64,21 +64,42 @@ private struct WorkbenchScreen: View {
         }
     }
 
+    private func noticeRow(_ notice: WorkbenchNotice) -> some View {
+        let title = Text(notice.title).font(.subheadline).lineLimit(2)
+        let actions = HStack(spacing: 12) {
+            if notice.taskID != nil && session.menuReady {
+                Button { session.open(notice) } label: {
+                    Text("查看会话").frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .disabled(phase != .active || !session.canOpen(notice))
+                .accessibilityIdentifier("workbench-notice-open")
+            }
+            Button { session.dismiss(notice) } label: {
+                Text("关闭").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("workbench-notice-close")
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    title.frame(minWidth: 90, maxWidth: .infinity, alignment: .leading)
+                    actions.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    title.padding(.top, 6)
+                    actions.frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+            if let hint = session.noticeHint { Text(hint).font(.footnote).padding(.bottom, 6) }
+        }.padding(.horizontal, 12).background(.thinMaterial)
+    }
+
     var body: some View {
         let displayedIssue = session.error ?? session.retryIssue
         VStack(spacing: 0) {
             // Keep the notification's close button anchored while the
             // loading row disappears or a connection check completes.
-            if let banner = session.banner {
-                HStack {
-                    Text(banner).lineLimit(2).font(.subheadline)
-                    Spacer()
-                    Button { session.banner = nil } label: {
-                        Text("关闭").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("workbench-notice-close")
-                }.padding(.horizontal, 12).background(.thinMaterial)
-            }
+            if let banner = session.banner { noticeRow(banner) }
             // Native recovery must be available even before WebKit gets HTML.
             if displayedIssue == nil && (session.loading && !session.menuReady || disconnected) {
                 let status = Text(disconnected ? "正在重连…" : "正在连接…").font(.subheadline)
@@ -199,7 +220,7 @@ private struct WorkbenchScreen: View {
                     }
                     Section("设备提醒") {
                         Text("App 打开时显示工作台提醒。需要后台推送时，请通过 Safari 将 HTTPS 工作台添加到主屏幕。")
-                        if let banner = session.banner { Text(banner).font(.footnote) }
+                        if let banner = session.banner { Text(banner.title).font(.footnote) }
                         Button("仅测试本机提醒") { Task { await session.testReminder() } }
                             .disabled(session.testTarget == nil || !session.stream)
                     }

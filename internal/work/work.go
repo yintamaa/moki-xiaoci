@@ -86,7 +86,7 @@ type Manager struct {
 	mu        sync.RWMutex
 	reasoning reasoning.Defaults // immutable once published, protected by mu
 	nodes     map[string]NodeLink
-	seen      map[string]time.Time
+	seen      map[string]nodePresence
 	supervise *time.Timer // pending batched 督办 delivery (under mu)
 	outside   map[string]outsideSnap
 	quotas    map[QuotaTarget]quotaSnapshot
@@ -123,7 +123,17 @@ func (m *Manager) goTeam(taskID string) {
 
 // New creates a manager.
 func New(st *store.Store) *Manager {
-	return &Manager{store: st, nodes: map[string]NodeLink{}, seen: map[string]time.Time{}, outside: map[string]outsideSnap{}}
+	return &Manager{store: st, nodes: map[string]NodeLink{}, seen: map[string]nodePresence{}, outside: map[string]outsideSnap{}}
+}
+
+type nodePresence struct {
+	at     time.Time
+	paired bool
+}
+
+func (m *Manager) markSeenLocked(l NodeLink) {
+	remote, ok := l.(*remoteLink)
+	m.seen[l.Name()] = nodePresence{at: time.Now(), paired: ok && remote.paired}
 }
 
 // Attach registers a node (replacing an older link with the same name).
@@ -141,7 +151,7 @@ func (m *Manager) register(l NodeLink) {
 		m.clearQuotaLocked(l.Name())
 	}
 	m.nodes[l.Name()] = l
-	m.seen[l.Name()] = time.Now()
+	m.markSeenLocked(l)
 	m.mu.Unlock()
 	slog.Info("node attached", "node", l.Name())
 	m.nodesChanged()
@@ -168,8 +178,8 @@ func (m *Manager) Detach(l NodeLink) {
 	_, hadOutside := m.outside[l.Name()]
 	if removed {
 		delete(m.outside, l.Name()) // what an offline node reported is no longer live
+		m.markSeenLocked(l)
 	}
-	m.seen[l.Name()] = time.Now()
 	m.mu.Unlock()
 	if removed {
 		m.nodesChanged()
@@ -203,7 +213,8 @@ type NodeStatus struct {
 
 	Name     string     `json:"name"`
 	Online   bool       `json:"online"`
-	LastSeen time.Time  `json:"last_seen"`
+	Paired   bool       `json:"paired,omitempty"`
+	LastSeen time.Time  `json:"last_seen,omitzero"`
 	Info     *node.Info `json:"info,omitempty"`
 	Local    bool       `json:"local,omitempty"`
 }
@@ -259,14 +270,14 @@ func (m *Manager) Nodes(ctx context.Context) []NodeStatus {
 	for k, v := range m.nodes {
 		links[k] = v
 	}
-	seen := make(map[string]time.Time, len(m.seen))
+	seen := make(map[string]nodePresence, len(m.seen))
 	for k, v := range m.seen {
 		seen[k] = v
 	}
 	m.mu.RUnlock()
 	var out []NodeStatus
-	for name, at := range seen {
-		ns := NodeStatus{Name: name, LastSeen: at}
+	for name, presence := range seen {
+		ns := NodeStatus{Name: name, LastSeen: presence.at, Paired: presence.paired}
 		if l, ok := links[name]; ok {
 			info := l.Info(ctx)
 			ns.Online, ns.Info = true, &info

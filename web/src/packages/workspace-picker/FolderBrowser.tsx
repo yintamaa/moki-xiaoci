@@ -8,7 +8,7 @@ import { computerNames } from "./computer";
 export function projectHint(node: Computer) {
   if (node.workspace_restart) return "";
   if (node.workspace_access === "restart" || node.project_access === "update")
-    return tr("请在执行电脑上更新节点，空闲时完整重启后刷新列表");
+    return tr("请在执行电脑上更新小刺，等任务结束后完整重启小刺，再刷新列表。");
   if (node.project_access === "pair") return tr("请先将执行电脑与这个工作台配对");
   if (node.project_access === "disabled") return tr("这台电脑未开放项目目录");
   if (node.project_access === "restricted") return tr("要添加项目，请使用已有管理权限的设备。");
@@ -35,7 +35,7 @@ export function ComputerSelect({ nodes, value, onChange, all, disabled }: {
       {(all || !value) && <option value="" disabled={!all}>{all ? tr("全部电脑") : tr("选择电脑")}</option>}
       {value && !nodes.some(n => n.name === value) && <option disabled value={value}>{tr("已离线 · {0}", value)}</option>}
       {nodes.map(n => <option key={n.name} disabled={!n.online} value={n.name}>
-        {n.online ? name(n.name) : tr("已离线 · {0}", name(n.name))}
+        {n.online ? name(n.name) : n.paired ? tr("已配对，未连接 · {0}", name(n.name)) : tr("已离线 · {0}", name(n.name))}
       </option>)}
     </select>
   </label>;
@@ -140,7 +140,9 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
     {nodes.length > 1 || !computer ?
       <ComputerSelect nodes={nodes} value={value} onChange={onChange} disabled={saving}/> :
       <p className="workspace-machine"><Monitor size={16} aria-hidden/>{tr("执行电脑 · {0}", computerNames(nodes)(value))}</p>}
-    {!computer && <p>{value ? tr("电脑已离线，请刷新列表或另选电脑。") : tr("先选择项目要放在哪台电脑上。")}</p>}
+    {!computer && <p>{!value ? tr("先选择项目要放在哪台电脑上。")
+      : nodes.some(n => n.name === value && n.paired) ? tr("请在所选电脑上打开小刺，或另选电脑。")
+      : tr("电脑已离线，请刷新列表或另选电脑。")}</p>}
     {computer && !ready && <p>{projectHint(computer)}</p>}
     {ready && !creating && <>
       <div className="workspace-directory">

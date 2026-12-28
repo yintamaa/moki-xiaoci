@@ -1,6 +1,79 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createReadRecovery, createSessionCache, observeTail } from "../src/packages/session-sync/index.ts";
+import { confirmedControls, createDecisionReads, createReadRecovery, createSessionCache, observeTail } from "../src/packages/session-sync/index.ts";
+
+test("a late approvals list or failure cannot replace a newer result", () => {
+  for (const outcome of ["unavailable", "pending", "empty"]) {
+    const inbox = createDecisionReads();
+    const older = inbox.begin(), newer = inbox.begin();
+    assert.equal(newer(), true, outcome);
+    assert.equal(older(), false, outcome);
+    assert.equal(newer(), false, "each response applies once");
+    const unmounted = inbox.begin();
+    inbox.invalidate();
+    assert.equal(unmounted(), false);
+  }
+});
+
+test("a receipt received on either device closes only that request, even with older reads in flight", () => {
+  const inbox = createDecisionReads(), other = createDecisionReads();
+  const first = { id:"first", status:"pending" }, second = { id:"second", status:"pending" };
+  const beforeDecision = inbox.begin();
+  inbox.submitted(first.id, true);
+  assert.equal(beforeDecision(), false);
+  assert.equal(inbox.begin()(), true);
+  assert.deepEqual([first, second].filter(inbox.current), [second]);
+  assert.equal(inbox.current({ ...first, status:"allowed" }), true);
+  assert.equal(other.current(first), true);
+  inbox.recheck(first.id);
+  assert.equal(inbox.current(first), false);
+});
+
+test("a missing response requires a deliberate recheck, not a pending list returned by a poll", () => {
+  const inbox = createDecisionReads(), a = { id:"a", status:"pending" };
+  const beforeSubmit = inbox.begin();
+  inbox.submitted(a.id, false);
+  assert.equal(beforeSubmit(), false);
+  assert.equal(inbox.begin()(), true);
+  assert.equal(inbox.current(a), false);
+  assert.equal(inbox.current({ ...a, status:"denied" }), true);
+  const beforeRetry = inbox.begin();
+  inbox.recheck(a.id);
+  assert.equal(beforeRetry(), false);
+  assert.equal(inbox.begin()(), true);
+  assert.equal(inbox.current(a), true);
+});
+
+test("either failed read immediately invalidates pending controls while its sibling is still in flight", async () => {
+  for (const first of [0, 1]) {
+    const reads = [Promise.withResolvers(), Promise.withResolvers()];
+    let invalidations = 0, finished = false;
+    const result = confirmedControls(reads[0].promise, reads[1].promise, new AbortController().signal,
+      () => invalidations++).finally(() => { finished = true; });
+    reads[first].reject(new Error("503"));
+    await tick();
+    assert.equal(invalidations, 1);
+    assert.equal(finished, false);
+    reads[1 - first].resolve(["pending"]);
+    assert.equal(await result, undefined);
+    assert.equal(invalidations, 1);
+  }
+});
+
+test("a timeout withdraws actions immediately, unmount is silent, and two fresh reads restore controls", async () => {
+  for (const timeout of [true, false]) {
+    const controller = new AbortController(), slow = Promise.withResolvers();
+    let invalidations = 0;
+    const result = confirmedControls(slow.promise, Promise.resolve(["pending"]), controller.signal, () => invalidations++);
+    controller.abort(timeout ? new DOMException("Timeout", "TimeoutError") : undefined);
+    assert.equal(invalidations, Number(timeout));
+    slow.reject(new Error("late"));
+    assert.equal(await result, undefined);
+    assert.equal(invalidations, Number(timeout));
+  }
+  assert.deepEqual(await confirmedControls(Promise.resolve({}), Promise.resolve(["pending"]),
+    new AbortController().signal, assert.fail), ["pending"]);
+});
 
 test("only the first good read after an outage retries failed reads still on this Hub", () => {
   const hub = createReadRecovery(), other = createReadRecovery();
@@ -29,6 +102,57 @@ function cache(read, capacity) {
     append: (a, b) => a.concat(b), revoked: e => e.status === 403,
   }, capacity);
 }
+
+test("a denied detail stays hidden through remounts, stale replies, list refreshes and cache eviction", async () => {
+  const reads = [];
+  let finish;
+  const feed = cache(async (key, after) => {
+    reads.push([key, after]);
+    if (key === "a" && after) return new Promise(resolve => { finish = resolve; });
+    return [{ seq:1, text:key + reads.length }];
+  }, 1);
+  const stop = feed.watch("a", () => {});
+  await tick();
+  assert.equal(feed.snapshot("a").events[0].text, "a1");
+  const late = feed.refresh("a");
+  feed.detailDenied("a", "Check the workbench");
+  stop();
+  finish([{ seq:2, text:"late" }]);
+  await late;
+  const unwatch = feed.watch("b", () => {});
+  await tick();
+  assert.equal(feed.snapshot("b").events[0].text, "b3");
+  unwatch();
+  feed.watch("a", () => {});
+  feed.activity("a", true);
+  feed.refreshAll();
+  await tick();
+  assert.deepEqual(feed.snapshot("a").events, []);
+  assert.equal(feed.snapshot("a").unavailable, "Check the workbench");
+  assert.deepEqual(reads, [["a",0],["a",1],["b",0]]);
+  feed.detailConfirmed("a");
+  await tick();
+  assert.equal(feed.snapshot("a").unavailable, undefined);
+  assert.deepEqual(feed.snapshot("a").events, [{ seq:1, text:"a4" }]);
+});
+
+test("an old read cannot restore stale text after access was lost and immediately restored", async () => {
+  let finish;
+  let calls = 0;
+  const feed = cache(async () => {
+    if (++calls === 1) return new Promise(resolve => { finish = resolve; });
+    return events(1);
+  });
+  const frames = [];
+  feed.watch("a", () => frames.push(feed.snapshot("a").events));
+  feed.detailDenied("a", "No access");
+  feed.detailConfirmed("a");
+  finish([{ seq:1, text:"from the old connection" }]);
+  await tick();
+  assert.equal(calls, 2);
+  assert.deepEqual(frames.at(-1), events(1));
+  assert.ok(frames.flat().every(event => !event.text));
+});
 
 test("a running task catches up while viewing another session, without any return request", async () => {
   const history = {a:events(1), b:events(2)};

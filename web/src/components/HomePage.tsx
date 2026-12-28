@@ -1,5 +1,6 @@
 import { Workspace, WorkspaceSwitch, homeConnection } from "../packages/workspaces";
 import { ApprovalSource } from "./ApprovalSource";
+import { useDecisions } from "./useDecisions";
 import { tr, locale } from "@life-agent/language/locale";
 import { isAndroidApp, isIOSApp } from "../lib/push";
 import { StartHere } from "../packages/onboarding";
@@ -21,7 +22,7 @@ import { Hedgehog } from "../hedgehog/Hedgehog";
 import { greeting, readMood } from "../hedgehog/mood";
 import { PlatformMark } from "../platform";
 import { listTime, relTime } from "../lib/time";
-import { needsPlanReview, receiptHref } from "../lib/task";
+import { countdown, needsPlanReview, receiptHref } from "../lib/task";
 import { messagePreview } from "./FeishuContent";
 import { Avatar } from "./Avatar";
 import { AgentRow } from "./AgentRow";
@@ -37,7 +38,7 @@ const submission = assistantSubmissions.today;
  * 今天：打开就回答「现在有什么要我管」。
  * 待处理和消息分开查看，运行概览按需展示 Agent 动态、消息渠道和设备通知。
  */
-export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, onCounts, onOpenConversation, onPeek, onSessions, onNavigate, tasks, tasksState, onRefreshTasks, sessions }: {
+export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, onOpenConversation, onPeek, onSessions, onNavigate, tasks, tasksState, onRefreshTasks, sessions }: {
   params: URLSearchParams;
   emptyNodes: boolean;
   nodes: NodeStatus[];
@@ -50,13 +51,13 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
   sessions: Sessions;
   onSessions: (filter: SessionFilter) => void;
   onRefreshTasks: () => void;
-  onCounts: (c: Counts) => void;
   onOpenConversation: (c: Conversation) => void;
   /** open an agent's live session in the side panel */
   onPeek: (id: string) => void;
   onNavigate: (route: string) => void;
 }) {
   const [approvals, setApprovals] = useState<Approval[]>([]);
+  const { reads, finish, notices, verified, awaitingDecision } = useDecisions();
   const [notes, setNotes] = useState<Note[]>([]); // 小刺's notes waiting for the user
   const [ask, setAsk, message] = useSessionDraft("today-ask");
   const hasDraft = useNewDrafts().length > 0;
@@ -75,34 +76,62 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
   const models = useAssistantModels(assistant, pending, "today", {key:"today-ask", value:message}, !!assistant?.can_start_topic, () => void load());
   const [needs, setNeeds] = useState<Conversation[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
-  const [approvalsOff, setApprovalsOff] = useState(false);
+  const [approvalState, setApprovalState] = useState<"loading" | "ready" | "off" | "failed">("loading");
   // Which feeds failed on the last load: an empty list is only "nothing to do" when it loaded.
   const [failedFeeds, setFailedFeeds] = useState<{ needs: boolean; work: boolean; sources: boolean }>({ needs: false, work: false, sources: false });
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [note, setNote] = useState("");
   const [loaded, setLoaded] = useState(false);
 
+  const loadApprovals = useCallback(async () => {
+    const accept = reads.begin();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const rows = await api.approvals(true, undefined, controller.signal);
+      const pending = rows.filter(a => a.status === "pending" && reads.current(a) && (!a.expires_at || countdown(a.expires_at)));
+      if (!accept()) return;
+      verified();
+      setApprovals(pending);
+      setApprovalState("ready");
+    } catch (e) {
+      if (!accept()) return;
+      setApprovals([]);
+      setApprovalState(agentsDisabled(e) ? "off" : "failed");
+    } finally { clearTimeout(timer); }
+  }, [reads, verified]);
+  useEffect(() => {
+    const nearest = Math.min(...approvals.map(a => Date.parse(a.expires_at)).filter(Number.isFinite));
+    if (!Number.isFinite(nearest)) return;
+    const timer = setTimeout(() => {
+      setApprovals(rows => rows.filter(a => !a.expires_at || countdown(a.expires_at)));
+      void loadApprovals();
+    }, Math.max(0, Math.min(nearest - Date.now(), 2_147_483_647)));
+    return () => clearTimeout(timer);
+  }, [approvals, loadApprovals]);
+
   const load = useCallback(() => {
+    // App refreshes the sidebar counts. The actual pending list is the
+    // only source for the decision cards and the phone inbox count.
+    void loadApprovals();
     return Promise.allSettled([
-      api.counts().then(onCounts),
       api.conversations("needs").then(setNeeds),
       api.sources().then(setSources),
-      api.approvals(true).then((a) => setApprovals(a.filter((x) => x.status === "pending"))),
       api.assistant().then((s) => { setAssistant(s); setNotes(s.notes.filter((n) => n.state === "needs_user")); }),
     ]).then((rs) => {
-      const off = rs[3].status === "rejected" && agentsDisabled(rs[3].reason);
-      setApprovalsOff(off);
-      setFailedFeeds({ needs: rs[1].status === "rejected", work: !off && (rs[3].status === "rejected" || rs[4].status === "rejected"), sources: rs[2].status === "rejected" });
+      setFailedFeeds({ needs: rs[0].status === "rejected", work: rs[2].status === "rejected" && !agentsDisabled(rs[2].reason), sources: rs[1].status === "rejected" });
       setLoaded(true);
     });
-  }, [onCounts]);
+  }, [loadApprovals]);
 
   const refresh = useRef(load);
   refresh.current = load;
   useEffect(() => {
     load();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsub = subscribe(() => { clearTimeout(timer); timer = setTimeout(() => refresh.current(), 500); });
+    const unsub = subscribe(() => {
+      if (!timer) timer = setTimeout(() => { timer = undefined; refresh.current(); }, 500);
+    });
     const poll = setInterval(() => refresh.current(), 30_000);
     return () => { clearTimeout(timer); unsub(); clearInterval(poll); };
   }, [load]);
@@ -114,18 +143,19 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
   }, [note]);
 
   const decide = (a: Approval, allow: boolean) => {
+    if (busy[a.id] || !reads.current(a) || !approvals.includes(a)) return;
+    if (a.expires_at && !countdown(a.expires_at)) { void loadApprovals(); return; }
     setBusy((b) => ({ ...b, [a.id]: true }));
     api.decide(a.id, allow)
-      .then((r) => {
-        if (r.conflict === "already") setNote(tr("这条已在其他设备上处理了"));
-        else if (r.conflict === "expired") setNote(tr("Agent 已不再等待这条审批"));
-        else setNote(allow ? tr("已允许") : tr("已拒绝"));
-      })
-      .catch((e) => setNote(tr("操作失败：{0}", (e as Error).message)))
-      .finally(() => { setBusy((b) => ({ ...b, [a.id]: false })); refresh.current(); onRefreshTasks(); });
+      .then(r => finish(a, r), () => finish(a))
+      .finally(() => {
+        setApprovals(rows => rows.filter(reads.current));
+        setBusy(b => ({ ...b, [a.id]: false }));
+        refresh.current(); onRefreshTasks();
+      });
   };
 
-  const agentOff = approvalsOff || tasksState === "off";
+  const agentOff = approvalState === "off" || tasksState === "off";
   const workFailed = failedFeeds.work || tasksState === "error";
   const failed = tasks.filter((t) => t.status === "failed" && !t.parent_id);
   const planReady = tasks.filter(needsPlanReview);
@@ -150,7 +180,7 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
     if (tracking) setRefreshBrief(n => n + 1);
   }, [tracking, assistant?.main?.updated_at, assistant?.busy]);
   const read = readMood({
-    approvals: approvals.length || (counts?.approvals ?? 0),
+    approvals: approvals.length,
     plans: planReady.length,
     notes: notes.length + questions.length,
     failed: failed.length,
@@ -166,7 +196,7 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
     item.conversation === chat.id && item.sent === Date.parse(chat.last_message_at)));
   const remaining = Math.max(0, (counts?.needs ?? 0) - needs.length) + Math.max(0, otherChats.length - 8);
   const askCount = approvals.length + notes.length + questions.length + planReady.length;
-  const loadFailed = failedFeeds.needs || workFailed;
+  const loadFailed = failedFeeds.needs || workFailed || approvalState === "failed";
   const sh = failedFeeds.sources ? { health: "off" as const, label: tr("渠道状态未知") } : sourceHealth(sources);
   const delegate = (item: Item) => {
     setSource(item);
@@ -266,7 +296,7 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
       </section>
     </aside>
   );
-  const onboarding = loaded && !failedFeeds.sources && !loadFailed && !tasks.length &&
+  const onboarding = loaded && approvalState !== "loading" && !failedFeeds.sources && !loadFailed && !tasks.length &&
     !askCount && !sources.some(s => s.state !== "disabled") && (emptyNodes || agentOff);
   const live = assistant?.busy && !assistant.can_start_topic && !models.switching;
   const steer = live && !!assistant?.ticket;
@@ -308,7 +338,7 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
   const recovery = homeConnection(workspace, nodes, useContext(PairingURL));
   const elsewhere = workspace?.native && !!recovery;
   const resume = !elsewhere && (workspace?.shared || workspace?.native) && tasksState === "ok" &&
-    !approvals.length && !counts?.approvals && recentConversation(manual, tasks);
+    !approvals.length && approvalState === "ready" && recentConversation(manual, tasks);
   const highlights = (
     <InboxPriorities home sources={sources} version={refreshBrief} onBrief={setBrief} onDelegate={agentOff ? undefined : delegate}
       highlight={params.get("highlight") || undefined} revision={Number(params.get("revision"))}
@@ -341,7 +371,7 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
             {!onboarding && !elsewhere && recovery && <a href={recovery.href} title={recovery.hint}>
               {workspace?.desktop?.href ? tr("进入共享工作台") : recovery.label}
             </a>}
-            {phoneMenu() && !!(approvals.length || counts?.approvals) && <a href="life-agent://phone/approvals">{tr("待我审批")} {approvals.length || counts?.approvals}</a>}
+            {phoneMenu() && approvals.length > 0 && <a href="life-agent://phone/approvals">{tr("待我审批")} {approvals.length}</a>}
             <button onClick={() => setSection("messages")}>{counts?.needs ?? needs.length} {tr("条消息待看")}</button>
             {!!running && <><span>·</span><button aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}>{running} {tr("个任务进行中")}</button></>}
           </div>
@@ -403,6 +433,7 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
         {pending && <div className="notice home-note" role="status">{tr("正在交给小刺…")}</div>}
         {sendError && <div className="notice home-note" role="alert">{sendError}</div>}
         {note && <div className="notice home-note" role="status">{note}</div>}
+        {notices(loadApprovals, onPreview)}
 
         <div className="desk-switch">
           <button ref={decisionTab} aria-pressed={section === "decisions"} onClick={() => setSection("decisions")}>{tr("待处理")} <span>{askCount}</span></button>
@@ -411,9 +442,10 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
         </div>
         <section className="home-col" aria-label={section === "messages" ? tr("消息") : section === "failures" ? tr("失败任务") : tr("待你决策")}>
           <div hidden={section !== "decisions"}>
-            {loadFailed && <div className="home-empty is-error">{failedFeeds.needs ? tr("消息") : tr("Agent 任务")}{tr("没加载出来，下面的列表可能不全")}</div>}
+            {approvalState === "failed" && <div className="home-empty is-error" role="alert">{tr("审批状态未确认")} <button className="btn btn-quiet" onClick={loadApprovals}>{tr("重试")}</button></div>}
+            {(failedFeeds.needs || workFailed) && <div className="home-empty is-error">{failedFeeds.needs ? tr("消息") : tr("Agent 任务")}{tr("没加载出来，下面的列表可能不全")}</div>}
             {askCount === 0 ? (
-              !workFailed && <div className="home-empty">{loaded ? tr("暂无需要你决定的事项") : tr("加载中…")}</div>
+              !workFailed && !awaitingDecision && approvalState !== "failed" && <div className="home-empty">{loaded && approvalState !== "loading" ? tr("暂无需要你决定的事项") : tr("加载中…")}</div>
             ) : (
               <ul className="ask-list">
                 {approvals.map((a) => (

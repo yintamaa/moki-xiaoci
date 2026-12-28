@@ -74,12 +74,19 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(notice.waitForExistence(timeout: 20), app.debugDescription)
         let closeNotice = app.buttons["workbench-notice-close"]
         XCTAssertTrue(closeNotice.waitForExistence(timeout: 5), app.debugDescription)
-        closeNotice.tap()
-        XCTAssertTrue(notice.waitForNonExistence(timeout: 10), app.debugDescription)
+        let openNotice = app.buttons["workbench-notice-open"]
         let overview = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "运行概览")).firstMatch
         // If the document stalls, include the native connection controls
         // and any error above the WebView in the failure report.
         XCTAssertTrue(overview.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(openNotice.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(openNotice.wait(for: \.isEnabled, toEqual: true, timeout: 10), app.debugDescription)
+        openNotice.tap()
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 10), app.debugDescription)
+        let progress = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "已收到第二页进度")).firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 15), web.debugDescription)
+        web.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(overview.waitForExistence(timeout: 10), app.debugDescription)
         overview.tap()
         let closeOverview = web.buttons["关闭概览"].firstMatch
         XCTAssertTrue(closeOverview.waitForExistence(timeout: 10), web.debugDescription)
@@ -140,8 +147,8 @@ final class PairingTests: XCTestCase {
         web.buttons["返回"].firstMatch.tap()
         XCTAssertTrue(activity.waitForExistence(timeout: 10))
         let create = web.buttons["新建会话"].firstMatch
-        let sampleWorkspace = control("节点 / 工作区，simulator / sample")
-        let notes = control("节点 / 工作区，simulator / notes")
+        let sampleWorkspace = control("执行电脑 / 工作区，simulator / sample")
+        let notes = control("执行电脑 / 工作区，simulator / notes")
         let following = control("思考等级，工作台默认（高）")
         let model = control("模型，跟随默认")
         func chooseNotes(first: Bool = false) {
@@ -537,6 +544,13 @@ final class PairingTests: XCTestCase {
         app.buttons["请求配对"].tap()
         let studio = control("切换工作台，当前为书房电脑")
         XCTAssertTrue(studio.waitForExistence(timeout: 40), app.debugDescription)
+        // The second, independently paired workbench uses the same task ID.
+        // Closing only this banner must leave the phone on its current page.
+        XCTAssertTrue(notice.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(closeNotice.waitForExistence(timeout: 5))
+        closeNotice.tap()
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(studio.exists)
         XCTAssertFalse(resume.exists)
         web.buttons["小刺"].firstMatch.tap()
         XCTAssertTrue(control("近 7 天常提").waitForExistence(timeout: 10))
@@ -555,7 +569,7 @@ final class PairingTests: XCTestCase {
         web.buttons["今天"].firstMatch.tap()
         XCTAssertTrue(create.waitForExistence(timeout: 10))
         create.tap()
-        let primaryProject = control("节点 / 工作区，书房电脑（主电脑） / sample")
+        let primaryProject = control("执行电脑 / 工作区，书房电脑（主电脑） / sample")
         XCTAssertTrue(primaryProject.waitForExistence(timeout: 10))
         primaryProject.tap()
         let remote = control("执行电脑 · 笔记本")
@@ -568,7 +582,7 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(control("existing").waitForExistence(timeout: 10))
         control("existing").tap()
         exact("使用此文件夹").tap()
-        let bound = control("节点 / 工作区，笔记本 / existing")
+        let bound = control("执行电脑 / 工作区，笔记本 / existing")
         XCTAssertTrue(bound.waitForExistence(timeout: 10))
         bound.tap()
         exact("添加工作区").tap()
@@ -579,7 +593,7 @@ final class PairingTests: XCTestCase {
         projectField.tap()
         projectField.typeText("sample")
         exact("创建并选用").tap()
-        XCTAssertTrue(control("节点 / 工作区，笔记本 / sample").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("执行电脑 / 工作区，笔记本 / sample").waitForExistence(timeout: 10))
         control("运行工具，选择工具").tap()
         control("T3 Code / 在此项目启用").tap()
         XCTAssertTrue(control("运行工具，T3 Code").waitForExistence(timeout: 10))
@@ -667,7 +681,7 @@ final class PairingTests: XCTestCase {
         web.buttons.matching(NSPredicate(format: "label CONTAINS %@", "今天")).firstMatch.tap()
         XCTAssertTrue(create.waitForExistence(timeout: 10))
         create.tap()
-        XCTAssertTrue(control("节点 / 工作区，笔记本 / sample").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("执行电脑 / 工作区，笔记本 / sample").waitForExistence(timeout: 10))
         web.buttons["返回"].firstMatch.tap()
         XCTAssertTrue(studio.waitForExistence(timeout: 10))
         studio.tap()

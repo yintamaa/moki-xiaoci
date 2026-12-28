@@ -202,7 +202,7 @@ try {
     await panel.locator("#generate").filter({hasText:"生成配对码"}).waitFor();
   }
   const label = await panel.locator("#identity").innerText();
-  assert.match(label, /^Hub 标识 [a-f0-9]{10}$/);
+  assert.match(label, /^工作台标识 [a-f0-9]{10}$/);
   // The pending confirmation is a browser fixture. No invitation or grant
   // exists on the Hub, and the context guard rejects all writes.
   await page.route("**/api/pairing", async route => {
@@ -242,8 +242,11 @@ try {
     return route.fulfill({ response, json: data });
   });
   await panel.locator("#node-tab").click();
+  await panel.locator("#addSource > summary").click();
   await panel.locator("#digits").waitFor();
-  await panel.locator("#found").getByText("小刺 ABCDEF · 局域网").waitFor();
+  await panel.locator("#found").getByRole("button", { name:"配对 电脑 192.168.1.8:32160 局域网", exact:true }).waitFor();
+  await panel.locator("#found details > summary").click();
+  await panel.locator("#found").getByText(/标记 ABCDEF/).waitFor();
   await panel.locator("#digits").fill("CODE");
   await toolbar.locator(".language-toggle").click();
   assert.equal(await panel.locator("#digits").inputValue(), "CODE");
@@ -259,13 +262,13 @@ try {
   await panel.locator("#digits").clear();
   for (const [i, id] of ids.entries()) {
     await page.setViewportSize({ width: i ? 1024 : 320, height: 720 });
-    const identity = "Hub 标识 " + id.slice(0, 10);
+    const identity = "工作台标识 " + id.slice(0, 10);
     const row = panel.locator("#list .line").filter({ hasText: identity });
     const confirmation = page.waitForEvent("dialog").then(async dialog => {
       await dialog.dismiss();
       return dialog.message();
     });
-    await row.getByRole("button", { name: "连接", exact: true }).click();
+    await row.getByRole("button", { name: "加入工作台 工作电脑 · " + identity, exact: true }).click();
     assert((await confirmation).includes(identity));
     assert(await page.locator(".settings-page").evaluate(el => el.scrollWidth <= el.clientWidth));
   }
@@ -340,7 +343,7 @@ try {
   await toolbar.locator(".settings-return").click();
   await page.locator(".pref-index").waitFor();
   const state = await fetch(origin + "/api/pairing", {headers: {"X-Lifeagent-Admin":"1"}}).then(r => r.json());
-  assert.equal(label, "Hub 标识 " + state.ShortID);
+  assert.equal(label, "工作台标识 " + state.ShortID);
   assert(!state.Network.Code && !state.Network.Host && !state.Requests?.length && !state.Peers?.length);
   await checkLanguage(context, origin);
   for (const type of ["android", "ios", "forwarded"]) {

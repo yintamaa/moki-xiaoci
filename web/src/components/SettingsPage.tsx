@@ -147,7 +147,8 @@ export function SettingsPage({ pages, value, onChange, params, settings, checkin
   connection.push(
     { title:tr("AI 工具与项目"), icon:<Bot/>, href:agentLink, keywords:tr("让 AI 帮我做事 模型 设置工具") + " " + (agent?.tools.map(setupLinks.toolName).join(" ") || ""),
       hint:agentError ? tr("未能检查，点此重试") : !agent ? tr("正在检查…") : agent.state === "ready"
-        ? tr("已检测到 {0} 个工具", agent.tools.length) : agent.state === "offline" ? tr("运行工具的电脑已离线") : tr("连接电脑上的 AI 工具") },
+        ? tr("已检测到 {0} 个工具", agent.tools.length) : agent.state === "offline"
+        ? agent.paired ? tr("等待电脑连接") : tr("运行工具的电脑已离线") : tr("连接电脑上的 AI 工具") },
     { title:tr("消息渠道"), icon:<MessageSquare/>, href:setupLinks.step("channels"), keywords:"飞书 微信 同步 登录 Feishu WeChat sync login",
       hint:channelError ? tr("未能检查，点此重试") : !channels ? tr("正在检查…") : channels.failed ? channels.failed + " " + tr("个连接异常") :
         channels.login ? tr("{0} 个渠道待登录", channels.login) : channels.connected ? tr("已连接 {0} 个渠道", channels.connected) :

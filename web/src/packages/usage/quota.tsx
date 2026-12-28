@@ -65,7 +65,7 @@ export function useQuota(source: QuotaSource | undefined) {
         if (!active.current.size && before === reads.current) setRows(list);
         setError("");
       } catch (failure: any) {
-        if (!request.signal.aborted) setError(failure?.status === 404 ? "当前工作台不支持查询套餐额度，请先更新 Hub。"
+        if (!request.signal.aborted) setError(failure?.status === 404 ? "当前工作台不支持查询套餐额度。请先在主电脑上更新小刺。"
           : failure?.status === 503 && failure.message?.includes("未启用 Agent") ? "尚未启用 Agent 协同，请先连接执行电脑。"
           : "无法获取工具列表，请检查工作台连接后重试。");
       } finally {
@@ -127,7 +127,7 @@ function statusText({ runtime, status }: Row) {
     case "detected": return tr("尚未启用。请在执行电脑上确认工具授权。");
     case "unavailable": return tr("未发现可用工具。请在执行电脑重新检查。");
     case "unverified": return tr("工具或登录检查未通过。请在执行电脑确认登录，再到「AI 工具与项目」重新检查。");
-    case "upgrade": return tr("请更新执行电脑的节点后刷新。");
+    case "upgrade": return tr("请在执行电脑上更新小刺后刷新。");
     case "unsupported": return runtime === "t3" ? tr("暂不能查询，请到所用模型的服务商查看。")
       : runtime === "traecli" ? tr("暂不能查询，请在 TRAE 中查看账号权益。") : tr("当前工具版本不支持查询，请在原工具中查看。");
     case "unreported": return runtime === "claude-code" ? tr("当前登录未提供额度，可在 Claude Code 输入 /usage 核对。")

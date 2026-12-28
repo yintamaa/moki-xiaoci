@@ -16,6 +16,60 @@ export function coalesce(read: () => Promise<void>) {
   };
 }
 
+// Either read can invalidate a button before the slower request finishes.
+// Keep both in the same refresh so a late reply cannot restore it.
+export async function confirmedControls<T>(
+  detail: Promise<unknown>, controls: Promise<T>, signal: AbortSignal, invalidate: () => void,
+) {
+  let failed = false;
+  const fail = () => {
+    if (failed) return;
+    failed = true;
+    if (!signal.aborted || signal.reason?.name === "TimeoutError") invalidate();
+  };
+  if (signal.aborted) fail();
+  else signal.addEventListener("abort", fail, { once: true });
+  try {
+    const [, rows] = await Promise.all([detail.catch(fail), controls.catch(fail)]);
+    if (!failed && !signal.aborted) return rows;
+  } finally {
+    signal.removeEventListener("abort", fail);
+  }
+}
+
+// A list may arrive after a newer list, or after the decision it preceded.
+// Confirmed decisions stay closed. A missing receipt requires a deliberate
+// recheck before another pending row can be used. Store no approval content.
+export function createDecisionReads() {
+  let issued = 0, applied = 0;
+  const closed = new Set<string>();
+  const uncertain = new Set<string>();
+  return {
+    begin() {
+      const read = ++issued;
+      return () => {
+        if (read <= applied) return false;
+        applied = read;
+        return true;
+      };
+    },
+    invalidate() { applied = ++issued; },
+    submitted(id: string, confirmed: boolean) {
+      applied = ++issued;
+      if (confirmed) closed.add(id);
+      else uncertain.add(id);
+    },
+    recheck(id: string) {
+      applied = ++issued;
+      uncertain.delete(id);
+    },
+    awaitingCheck(id: string) { return uncertain.has(id); },
+    current(row: { id: string; status: string }) {
+      return row.status !== "pending" || !(closed.has(row.id) || uncertain.has(row.id));
+    },
+  };
+}
+
 // Report the result of an actual read, not just a change of network.
 // Only mounted views with a failed read should subscribe. Never replay writes.
 export function createReadRecovery() {
@@ -35,7 +89,7 @@ export function createReadRecovery() {
   };
 }
 
-type Snapshot<E> = { events: E[]; loaded: boolean; error?: unknown };
+type Snapshot<E> = { events: E[]; loaded: boolean; error?: unknown; unavailable?: string };
 type Source<E> = {
   read: (key: string, after: number, signal: AbortSignal) => Promise<E[]>;
   pageSize: (key: string) => number;
@@ -50,11 +104,14 @@ type Source<E> = {
 export function createSessionCache<E extends { seq: number }>(source: Source<E>, capacity = 6) {
   const empty: Snapshot<E> = { events: [], loaded: false };
   const sessions = new Map<string, ReturnType<typeof create>>();
+  // A list row, a successful events query or reopening the same panel
+  // cannot overrule an explicit denial from this workbench's detail API.
+  const unavailable = new Map<string, Snapshot<E>>();
 
   function create(key: string) {
     const listeners = new Set<() => void>();
     const entry = {
-      data: empty, listeners, live: false, stopped: false, recheck: false, controller: new AbortController(),
+      data: empty, listeners, live: false, stopped: false, recheck: false, access: 0, controller: new AbortController(),
       mask() {
         if (!source.mask) return;
         const events = source.mask(entry.data.events);
@@ -64,8 +121,9 @@ export function createSessionCache<E extends { seq: number }>(source: Source<E>,
         listeners.forEach(notify => notify());
       },
       refresh: coalesce(async () => {
-        if (sessions.get(key) !== entry) return;
+        if (sessions.get(key) !== entry || unavailable.has(key)) return;
         const original = entry.data;
+        const access = entry.access;
         const recheck = entry.recheck && listeners.size > 0;
         const previous = recheck ? [] : original.events;
         let after = previous[previous.length - 1]?.seq ?? 0;
@@ -78,7 +136,7 @@ export function createSessionCache<E extends { seq: number }>(source: Source<E>,
             let page: E[];
             try { page = await source.read(key, after, controller.signal); }
             finally { clearTimeout(timer); }
-            if (sessions.get(key) !== entry) return;
+            if (sessions.get(key) !== entry || entry.access !== access) return;
             const cursor = after;
             for (const event of page) {
               if (event.seq <= after) continue;
@@ -89,7 +147,7 @@ export function createSessionCache<E extends { seq: number }>(source: Source<E>,
           }
         } catch (reason) { error = reason; }
 
-        if (sessions.get(key) !== entry) return;
+        if (sessions.get(key) !== entry || entry.access !== access) return;
         if (error && source.revoked(error)) {
           entry.live = false;
           entry.recheck = false;
@@ -122,7 +180,25 @@ export function createSessionCache<E extends { seq: number }>(source: Source<E>,
   }
 
   return {
-    snapshot: (key: string) => sessions.get(key)?.data ?? empty,
+    snapshot: (key: string) => unavailable.get(key) ?? sessions.get(key)?.data ?? empty,
+    detailDenied(key: string, message: string) {
+      if (unavailable.get(key)?.unavailable === message) return;
+      unavailable.set(key, { events: [], loaded: false, unavailable: message });
+      const entry = sessions.get(key);
+      if (!entry) return;
+      entry.access++;
+      entry.controller.abort();
+      entry.live = entry.recheck = false;
+      entry.data = { events: [], loaded: false };
+      entry.listeners.forEach(notify => notify());
+    },
+    detailConfirmed(key: string) {
+      if (!unavailable.delete(key)) return;
+      const entry = sessions.get(key);
+      if (!entry) return;
+      entry.listeners.forEach(notify => notify());
+      if (entry.listeners.size) void entry.refresh();
+    },
     watch(key: string, notify: () => void) {
       const entry = sessions.get(key) ?? create(key);
       sessions.delete(key);

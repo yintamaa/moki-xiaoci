@@ -296,8 +296,12 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
     // in place: reloading the document would drop drafts and attachments.
     let active: AbortController | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    let pending = false;
     const load = async (force = false) => {
-      if (active && !force) return;
+      // A decision on a different device can arrive mid-read. Recheck the
+      // phone menu badge once after this read, even without another event.
+      if (active && !force) { pending = true; return; }
+      pending = false;
       clearTimeout(retry);
       active?.abort();
       const controller = active = new AbortController();
@@ -322,6 +326,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
         if (active === controller) {
           active = undefined;
           setCheckingHub(false);
+          if (pending) void load();
         }
       }
     };
@@ -567,7 +572,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
             setHash(parseHash());
           }} />
         ) : route === "today" ? (
-          <HomePage params={hash.params} nodes={nodes} emptyNodes={emptyNodes} peek={peek} onPreview={openPreview} counts={counts} onCounts={onCounts} onOpenConversation={openConversation}
+          <HomePage params={hash.params} nodes={nodes} emptyNodes={emptyNodes} peek={peek} onPreview={openPreview} counts={counts} onOpenConversation={openConversation}
             tasks={taskFeed.tasks} tasksState={taskFeed.state} onRefreshTasks={loadWork} sessions={sessions} onSessions={setSearch}
             onPeek={openRow} onNavigate={navigate} />
         ) : contentRoute === "personal" ? (

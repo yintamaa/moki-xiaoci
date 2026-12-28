@@ -52,6 +52,7 @@ type Server struct {
 	WorkspaceName    func() string
 	WorkspaceScope   func() string
 	ComputerLabel    func(string) (string, bool)
+	PairedComputers  func() []string
 	HostsDesktops    func() bool
 	desktopPanel     http.RoundTripper
 	writes           sync.RWMutex

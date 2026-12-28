@@ -43,18 +43,19 @@ type Hub struct {
 	embedded  bool
 	localName string
 	*state
-	ctx        context.Context
-	name       string
-	serve      NodeHandler
-	desktop    http.Handler
-	usesShared func(context.Context) (bool, error)
-	sessions   map[*stream]Peer
-	computers  map[string]string // last public labels by pinned peer, never persisted
-	reset      context.CancelFunc
-	ready      map[string]bool
-	problems   map[string]string
-	slots      chan struct{}
-	last       time.Time
+	ctx              context.Context
+	name             string
+	serve            NodeHandler
+	desktop          http.Handler
+	usesShared       func(context.Context) (bool, error)
+	sessions         map[*stream]Peer
+	computers        map[string]string // last public labels by pinned peer, never persisted
+	computersChanged func()
+	reset            context.CancelFunc
+	ready            map[string]bool
+	problems         map[string]string
+	slots            chan struct{}
+	last             time.Time
 }
 
 // WorkspaceName is a label for local and paired clients, never an identity.
@@ -331,8 +332,13 @@ func (h *Hub) act(a Action) error {
 	default:
 		return errors.New("无效操作")
 	}
+	changed := (a.Op == "approve" || a.Op == "approve-personal") && !h.pending[a.ID].Mobile ||
+		a.Op == "revoke" && !h.data.Peers[a.ID].Mobile
 	if err := h.save(next); err != nil {
 		return err
+	}
+	if changed && h.computersChanged != nil {
+		h.computersChanged()
 	}
 	switch a.Op {
 	case "relay", "rotate":

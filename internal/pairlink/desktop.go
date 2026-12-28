@@ -57,6 +57,26 @@ func (h *Hub) HostsDesktops() bool {
 	return false
 }
 
+// WatchComputers returns only registered execution names. The client must
+// never learn phone names, pairing IDs, routes or grants from this list.
+// The invalidation callback runs under the Hub lock and must not block.
+func (h *Hub) WatchComputers(changed func()) func() []string {
+	h.Lock()
+	h.computersChanged = changed
+	h.Unlock()
+	return func() []string {
+		h.Lock()
+		defer h.Unlock()
+		names := make([]string, 0, len(h.data.Peers))
+		for _, peer := range h.data.Peers {
+			if !peer.Mobile && peer.Name != "" && peer.Name != h.localName {
+				names = append(names, peer.Name)
+			}
+		}
+		return names
+	}
+}
+
 // ComputerLabel looks up an existing registration, including this Hub's
 // reserved local executor while offline. Labels never select an executor.
 func (h *Hub) ComputerLabel(name string) (label string, host bool) {

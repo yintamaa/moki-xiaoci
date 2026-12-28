@@ -305,6 +305,11 @@ func TestDesktopUsesPinnedPublicNameThroughSleepAndRename(t *testing.T) {
 	must(t, err)
 	f := personalClientFixture(t, home)
 	h, n := f.h, f.n
+	var changes atomic.Int32
+	names := h.WatchComputers(func() { changes.Add(1) })
+	if len(names()) != 0 {
+		t.Fatal("new installation already advertises a paired computer")
+	}
 	h.ConfigureDesktop(http.NotFoundHandler(), nil)
 	display := func(name string, hidden bool) {
 		h.Lock()
@@ -315,6 +320,9 @@ func TestDesktopUsesPinnedPublicNameThroughSleepAndRename(t *testing.T) {
 	a := f.action()
 	a.Workbench = true
 	must(t, n.act(a))
+	if got := names(); len(got) != 1 || got[0] != n.name || changes.Load() != 1 {
+		t.Fatalf("computer not registered: %v, %d", got, changes.Load())
+	}
 	// Read the same authenticated selection with and without a live probe.
 	// No additional executor or phone permission is needed for this check.
 	n.Lock()
@@ -358,6 +366,9 @@ func TestDesktopUsesPinnedPublicNameThroughSleepAndRename(t *testing.T) {
 	h.data.Peers["phone"] = Peer{ID: "phone", Mobile: true, LAN: true}
 	h.Unlock()
 	must(t, h.act(Action{Op: "revoke", ID: n.id.ID}))
+	if len(names()) != 0 || changes.Load() != 2 {
+		t.Fatal("revoked computer or phone still listed")
+	}
 	client.check(t.Context(), &v)
 	after, _ := n.desktopSelection()
 	if v.State != workbench.Revoked || after.State != workbench.Revoked || after.Scope == "" || after.Scope != v.Scope {

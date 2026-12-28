@@ -141,6 +141,30 @@ final class HubBookTests: XCTestCase {
         XCTAssertEqual(tasks.map(\.id), ["studio-private"])
     }
 
+    private func checkNoticeRecovery(on hub: Hub, book: HubBook) async throws {
+        let client = try HubClient(hub)
+        let received = expectation(description: "Replayed task notification after dropping the device stream")
+        let stream = Task {
+            var cursor = ""
+            for _ in 0..<2 {
+                try await client.events("/api/device/stream", since: cursor) { event in
+                    if !event.id.isEmpty { cursor = event.id }
+                    guard event.name == "notify",
+                          let body = try? JSONSerialization.jsonObject(with: Data(event.data.utf8)) as? [String: Any] else { return }
+                    let notice = WorkbenchNotice(notification: body)
+                    XCTAssertEqual(notice.title, "模拟器收到了新消息")
+                    XCTAssertEqual(notice.route(in: book, for: hub, revision: book.draftGeneration), "#/todo?t=simulator")
+                    received.fulfill()
+                }
+            }
+        }
+        defer { stream.cancel(); client.close() }
+        await fulfillment(of: [received], timeout: 8)
+        struct Target: Decodable { let id, title, node, workspace: String }
+        let target = try await client.send("/api/tasks/simulator").decode(Target.self)
+        XCTAssertEqual([target.id, target.title, target.node, target.workspace], ["simulator", "模拟器会话", "simulator", "sample"])
+    }
+
     private func checkApprovalSources(_ client: HubClient, task: String) async throws {
         for _ in 0..<50 {
             let rows = try await client.pendingApprovals()
@@ -275,6 +299,7 @@ final class HubBookTests: XCTestCase {
         let stale = Hub(origin: a.origin, pin: a.pin, name: "配对时的旧名称", token: a.token, routes: a.routes)
         var book = try HubBook(data: JSONEncoder().encode(stale), legacyRevision: 4)
         try book.select(b, fromSaved: false)
+        try await checkNoticeRecovery(on: b, book: book)
         let marker = URL(fileURLWithPath: directory).appendingPathComponent("offline.node")
         try await checkComputerChanges(on: XCTUnwrap(book.current), marker: marker)
         try await checkProjectSelection(on: XCTUnwrap(book.current))

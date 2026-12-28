@@ -433,6 +433,7 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 	srv.WorkspaceName = hub.WorkspaceName
 	srv.WorkspaceScope = hub.WorkspaceScope
 	srv.ComputerLabel = hub.ComputerLabel
+	srv.PairedComputers = hub.WatchComputers(srv.Work.OnNodes)
 	srv.HostsDesktops = hub.HostsDesktops
 	if panelTransport != nil {
 		srv.SetDesktopPanel(panelTransport)

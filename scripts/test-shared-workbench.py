@@ -469,8 +469,24 @@ def check(binary):
         assert b.shared().tasks() == {original}
         b.stop()
         wait("second computer offline", lambda: a.projects() == {a.name: ["repo"]})
+        # A saved pairing is intentionally not an active executor. Reopening
+        # the primary must not turn "asleep" into "never connected".
+        def offline_computer():
+            [sleeping] = [n for n in a.api("nodes") if n["name"] == b.name]
+            assert sleeping["paired"] and not sleeping["online"]
+            assert not any(sleeping.get(k) for k in ("info", "project_tools", "workspace_access", "project_access"))
+            return sleeping
+        assert offline_computer()["last_seen"]
+        a.stop()
+        a.start()
+        wait("primary reopens without laptop", lambda: a.projects() == {a.name: ["repo"]})
+        assert "last_seen" not in offline_computer()
+        assert a.tasks() == {original}
+        print("PASS: sleeping paired computer survives primary restart without fake projects or online status")
         b.start()
         wait("both computers after reopening", lambda: a.projects() == PROJECTS)
+        [resumed] = [n for n in a.api("nodes") if n["name"] == b.name]
+        assert resumed["paired"] and resumed["online"] and resumed["info"]["workspaces"]
         other = b.shared()
         computers(a, b, other)
         other.resources()
@@ -558,6 +574,7 @@ def check(binary):
         assert b.tasks() == {private}
         b.api("this-node", dict(Op="switch", ID="local"))
         a.api("pairing", dict(Op="revoke", ID=peer))
+        wait("revoked computer disappears", lambda: all(n["name"] != b.name for n in a.api("nodes")))
         b.api("this-node", dict(Op="forget", ID=target))
         _, peer = b.pair(a)  # older panels grant execution only
         b.entry("needs_access")

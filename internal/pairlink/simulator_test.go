@@ -196,9 +196,9 @@ func TestPhoneSimulator(t *testing.T) {
 	}
 	showWindows("")
 	defer app.Work.Wait()
-	// The iOS host subscribes while foregrounded. This feed is entirely
-	// in memory. It never contacts APNs or a real notification provider.
-	if platform == "ios" {
+	// The iOS foreground banner and the Android notification on the
+	// shared workbench use only the in-memory feed of this test Hub.
+	if platform == "ios" || offline != "" {
 		app.Feed = push.NewFeed()
 	}
 	h, err := NewHub(t.Context(), dir, "测试工作台", app.Work.ServePairedNode)
@@ -206,6 +206,7 @@ func TestPhoneSimulator(t *testing.T) {
 	// Both machines have the same hostname. The public label should
 	// match in the native picker and the workbench.
 	app.WorkspaceName = h.WorkspaceName
+	app.PairedComputers = h.WatchComputers(app.Work.OnNodes)
 	var home *Hub
 	var desktop *api.Server
 	var studio *Node
@@ -400,14 +401,15 @@ func TestPhoneSimulator(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(w, `[]`)
 		case "/api/device/stream":
-			if app.Feed != nil && interruptedStream.CompareAndSwap(false, true) {
+			if platform == "ios" && interruptedStream.CompareAndSwap(false, true) {
 				// Send the real hello, end this connection and publish while
 				// disconnected. Only a resumed subscription can show the banner.
 				w.Header().Set("Connection", "close")
 				ctx, cancel := context.WithCancel(r.Context())
 				cancel()
 				phone(false, w, r.WithContext(ctx))
-				app.Feed.Publish(push.Notification{Title: "模拟器收到了新消息", Kind: "test", Body: "前台通知检查"})
+				app.Feed.Publish(push.Notification{Title: "模拟器收到了新消息", Kind: "task_done", Body: "前台通知检查",
+					URL: "#/todo?t=simulator", Data: map[string]string{"task_id": "simulator"}})
 				return
 			}
 			phone(false, w, r)
@@ -554,6 +556,7 @@ func TestPhoneSimulator(t *testing.T) {
 	tick := time.NewTicker(300 * time.Millisecond)
 	defer tick.Stop()
 	var previous mobileTurn
+	var reminderTask string
 	localOffline := false
 	for {
 		select {
@@ -568,9 +571,19 @@ func TestPhoneSimulator(t *testing.T) {
 				reconnect.interrupt.Store(true)
 			} else {
 				seedMobileApprovals(t, db, task)
+				reminderTask = task
 			}
 			previous = input
 		case <-tick.C:
+			// The user has left the thread. Send one ordinary notification
+			// for the actual task established by the four turns above.
+			if platform == "android" && reminderTask != "" {
+				if _, err := os.Stat(offline + ".reminder"); err == nil && app.Feed.Subscribers() > 0 {
+					app.Feed.Publish(push.Notification{Title: "任务完成 · 跨端接力", Kind: "task_done",
+						Tag: "task-" + reminderTask, URL: "#/todo?t=" + reminderTask, Data: map[string]string{"task_id": reminderTask}})
+					reminderTask = ""
+				}
+			}
 			// Drop one or both computers while the phone keeps the project
 			// menu open. Keep the workbench and its pairing available.
 			if offline != "" {

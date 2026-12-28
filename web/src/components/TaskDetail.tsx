@@ -4,6 +4,7 @@ import { TurnButton, TurnOptions, TurnStop } from "../packages/composer/TurnStop
 import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
 import { useComputerName } from "../packages/workspace-picker/computer";
 import { ApprovalSource } from "./ApprovalSource";
+import { useDecisions, type Decision } from "./useDecisions";
 import { effortName, EffortPicker, nativeEffort } from "../packages/model-picker";
 import { useSessionDraft } from "../lib/useSessionDraft";
 import { draftRequest, manualRequest, sendFailure, useSubmission } from "../lib/useTaskDraft";
@@ -19,7 +20,7 @@ import {
 } from "lucide-react";
 import { TeamPanel } from "./TeamPanel";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
-import { api, ApiError, missingReceipt, newOpKey } from "../api";
+import { api, ApiError, decisionText, missingReceipt, newOpKey, taskReadIssue } from "../api";
 import { clockTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
 import { Md } from "../lib/md";
@@ -29,7 +30,8 @@ import { inTurn } from "./AgentRow";
 import { canContinue, countdown, extractReply, isLead, isLive, RUNTIME_LABEL, splitFences, STATUS, taskStopKind } from "../lib/task";
 import { PLATFORM } from "../platform";
 import type { Approval, Conversation, Task, TaskEvent } from "../types";
-import { useStatusRead, useTranscript, refreshTranscript, useFollowTail } from "../lib/sessionSync";
+import { useStatusRead, useTranscript, refreshTranscript, useFollowTail, taskDetailDenied, taskDetailConfirmed } from "../lib/sessionSync";
+import { confirmedControls } from "../packages/session-sync";
 
 /** Preserve literal user text and fences unless it contains a table, image or schedule. */
 export function RichText({ text, session, seq }: { text: string; session?: string; seq?: number }) {
@@ -166,13 +168,13 @@ function RunningBar({ task }: { task: Task }) {
   );
 }
 
-export function ApprovalCard({ ev, approval, task, onDecided }: { ev: TaskEvent; approval?: Approval; task?: Task | null; onDecided: () => void }) {
+export function ApprovalCard({ ev, approval, task, onDecided }: { ev: TaskEvent; approval?: Approval; task?: Task | null; onDecided: (row: Approval, result?: Decision) => void }) {
   const p = ev.payload;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [local, setLocal] = useState<Approval | null>(null);
   const a = local ?? approval;
-  const status = a?.status ?? "pending";
+  const status = a?.status ?? "unknown";
   const expires = a?.expires_at ?? p.expires_at ?? "";
   const pending = status === "pending";
   const now = useNow(pending);
@@ -180,17 +182,17 @@ export function ApprovalCard({ ev, approval, task, onDecided }: { ev: TaskEvent;
   const expired = pending && expires !== "" && left === null;
 
   const decide = async (allow: boolean) => {
-    if (!p.id || busy) return;
+    if (!p.id || !a || a.id !== p.id || busy || !pending || expired || (expires && !countdown(expires))) return;
     setBusy(true); setNote("");
+    let response: Decision | undefined;
     try {
-      const r = await api.decide(p.id, allow);
-      setLocal(r.approval);
-      if (r.conflict === "already") setNote(tr("已在其他设备处理：{0}", tr(r.approval.status === "allowed" ? "允许" : r.approval.status === "denied" ? "拒绝" : "已过期")));
-      if (r.conflict === "expired") setNote(tr("Agent 已不再等待（超时自动拒绝）"));
-      onDecided();
-    } catch (e) {
-      setNote(tr("操作失败：{0}", (e as Error).message));
+      response = await api.decide(p.id, allow);
+      setLocal(response.approval);
+      if (response.conflict) setNote(decisionText(response));
+    } catch {
+      // The caller withdraws this row and offers a read-only recheck.
     } finally {
+      onDecided(a, response);
       setBusy(false);
     }
   };
@@ -201,7 +203,7 @@ export function ApprovalCard({ ev, approval, task, onDecided }: { ev: TaskEvent;
       <div className="tl-approval-head">
         {shown === "allowed" ? <ShieldCheck size={15} /> : shown === "denied" ? <ShieldX size={15} /> : <ShieldAlert size={15} />}
         <span className="tl-approval-title">
-          {shown === "pending" ? tr("等待审批") : shown === "allowed" ? tr("已允许") : shown === "denied" ? tr("已拒绝") : tr("已过期（自动拒绝）")}
+          {shown === "unknown" ? tr("审批状态未确认") : shown === "pending" ? tr("等待审批") : shown === "allowed" ? tr("已允许") : shown === "denied" ? tr("已拒绝") : tr("已过期（自动拒绝）")}
           <span className="tl-approval-tool"> · {p.tool}</span>
         </span>
         {shown === "pending" && left && <span className="tl-countdown" title={tr("超时后自动拒绝")}>{left}</span>}
@@ -349,12 +351,14 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   taskId: string; version: number; onChanged: () => void; onOpen: (id: string) => void; onParent?: (id: string) => void; agentTitles?: Record<string, string>;
 }) {
   const [detail, setTask] = useState<Task>();
-  // A list row can paint cached history immediately, but it has no controls.
-  const task = detail ?? summary;
-  const computerName = useComputerName();
-  const { events, loaded, error: syncError } = useTranscript(taskId, task && isLive(task.status));
-  const [approvals, setApprovals] = useState<Approval[]>([]);
   const [err, setErr] = useState("");
+  // A list row can paint cached history immediately, but it has no controls.
+  const cached = detail ?? summary;
+  const { events, loaded, error: syncError, unavailable } = useTranscript(taskId, cached && isLive(cached.status));
+  const task = unavailable ? undefined : cached;
+  const computerName = useComputerName();
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  const { reads, finish, notices, verified } = useDecisions();
   const draftKey = "task:" + taskId;
   const [input, setInput, draft] = useSessionDraft(draftKey);
   const [pendingEffort, setPendingEffort] = useSessionDraft("task-effort:" + taskId);
@@ -377,15 +381,41 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   // AgentPanel keys this component by taskId. Background reads outlive the
   // panel, while controls and approvals are always fetched for this mount.
   const load = useStatusRead(async signal => {
-    await Promise.all([
+    const accept = reads.begin();
+    const decisions = await confirmedControls(
       api.task(taskId, signal).then(t => {
-        if (!signal.aborted) { setTask(t); setErr(""); }
-      }).catch(e => { if (!signal.aborted) setErr(String(e.message ?? e)); }),
-      api.approvals(false, taskId, signal).then(a => {
-        if (!signal.aborted) setApprovals(a);
-      }).catch(() => {}),
-    ]);
+        if (signal.aborted) return;
+        if (t.id !== taskId) throw new ApiError(404, "");
+        setTask(t);
+        setErr("");
+        taskDetailConfirmed(taskId);
+      }).catch(e => {
+        if (signal.aborted) return;
+        const issue = taskReadIssue(e);
+        if (issue.hide) {
+          taskDetailDenied(taskId, issue.message);
+          setTask(undefined);
+          setApprovals([]);
+          defer(undefined);
+        }
+        setErr(issue.message);
+        throw e;
+      }),
+      api.approvals(false, taskId, signal),
+      signal,
+      () => setApprovals(rows => rows.filter(row => row.status !== "pending")),
+    );
+    if (decisions && !signal.aborted && accept()) {
+      verified();
+      setApprovals(decisions.filter(reads.current));
+    }
   });
+  const decided = (a: Approval, result?: Decision) => {
+    finish(a, result);
+    setApprovals(rows => rows.filter(reads.current));
+    void load();
+    onChanged();
+  };
   useEffect(() => { void load(); }, [load, version, revision]);
 
   const { scroller, follow: stick } = useFollowTail([events, !!task]);
@@ -456,7 +486,10 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
     }
   }, [deferred, taskId, task?.status, busy, input]);
 
-  if (err && !task) return <div className="thread-empty error">{tr("加载失败：")}{err}</div>;
+  if ((unavailable || err) && !task) return <div className="thread-empty task-unavailable">
+    <p role="status">{unavailable || err}</p>
+    <button type="button" className="btn btn-ghost" onClick={() => void load()}>{tr("重试")}</button>
+  </div>;
   if (!task || task.id !== taskId) return <div className="thread-empty">{tr("加载中…")}</div>;
   const st = STATUS[task.status];
   const missingThread = (task.runtime === "t3" || task.runtime === "traecli") &&
@@ -512,6 +545,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
         </button>
       )}
       {detail && isLead(task) && <TeamPanel task={task} version={version} onOpen={onOpen} onChanged={onChanged} agentTitles={agentTitles} />}
+      {notices(load, undefined, true)}
       {task.workdir && (
         <button className="task-workdir" title={tr("复制工作目录路径")} onClick={() => {
           navigator.clipboard?.writeText(task.workdir).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); }).catch(() => {});
@@ -529,7 +563,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
         ) : (
           <Fragment key={r.it.ev.seq}>
             {r.it.kind === "tool" ? <ToolRow ev={r.it.ev} result={r.it.result} />
-              : r.it.ev.type === "approval" ? <ApprovalCard ev={r.it.ev} task={task} approval={r.it.ev.payload.id ? byId[r.it.ev.payload.id] : undefined} onDecided={onChanged} />
+              : r.it.ev.type === "approval" ? <ApprovalCard ev={r.it.ev} task={task} approval={detail && r.it.ev.payload.id ? byId[r.it.ev.payload.id] : undefined} onDecided={decided} />
               : <EventView ev={r.it.ev} session={task.id} learned={handled.has(r.it.ev.seq)} latest={latest === r.it.ev} />}
           </Fragment>
         ))}

@@ -12,6 +12,7 @@ import { useAssistantStop } from "./useAssistantStop";
 import { TurnButton, TurnOptions } from "../packages/composer/TurnStop";
 import { drafts, useHasDraft, useSessionDraft } from "../lib/useSessionDraft";
 import { ApprovalCard } from "./TaskDetail";
+import { useDecisions, type Decision } from "./useDecisions";
 import { RUNTIME_LABEL, sessionHref } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
 import { Contribute, TurnMemory } from "./Knowledge";
@@ -24,7 +25,7 @@ import { activityLine, elapsed, isLiveAgent, noteAgentState, AGENT_STATE } from 
 import { Md } from "../lib/md";
 import { relTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
-import type { AssistantState, GoalMode, Note, TaskEvent } from "../types";
+import type { Approval, AssistantState, GoalMode, Note, TaskEvent } from "../types";
 import { GoalPicker } from "../packages/goal";
 import { VoiceDraft } from "../packages/voice-draft";
 import { AssistantProgress } from "./AssistantProgress";
@@ -404,6 +405,7 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
   peek: string | null;
 }) {
   const [state, setState] = useState<AssistantState | null>(null);
+  const { reads, finish, notices, verified } = useDecisions();
   const [disabled, setDisabled] = useState("");
   const [view, setView] = useState<"current" | "new" | null>(resume ? "current" : null);
   const fresh = !!state?.can_start_topic && view !== "current";
@@ -432,9 +434,11 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
   const draft = useRef<HTMLTextAreaElement>(null);
 
   const load = useStatusRead(async signal => {
+    const accept = reads.begin();
     try {
       const s = await api.assistant(signal);
-      if (signal.aborted) return;
+      if (signal.aborted || !accept()) return;
+      verified();
       if (!mainRef.current && initialTopic && s.main?.id !== initialTopic) {
         setErr(tr("原话题已归档，当前显示的是最新对话。"));
       }
@@ -442,10 +446,12 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
       else if (s.main && !mainRef.current && drafts.read("assistant-" + s.main.id).text && !drafts.read("assistant-new").text) {
         setView(view => view ?? "current");
       }
-      setState(s); setDisabled("");
+      setState({ ...s, approvals: s.approvals?.filter(reads.current) }); setDisabled("");
       mainRef.current = s.main?.id ?? "";
     } catch (e) {
-      if (!signal.aborted) setDisabled((e as Error).message);
+      if ((signal.aborted && signal.reason?.name !== "TimeoutError") || !accept()) return;
+      setState(prev => prev && { ...prev, approvals: [] });
+      setDisabled(signal.aborted ? tr("审批状态未确认") : (e as Error).message);
     }
   });
 
@@ -492,6 +498,11 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
   const keys = steer ? liveKeys : live ? queueKeys : idleKeys;
   const changed = () => { load(); onCountsChanged?.(); };
+  const decided = (a: Approval, result?: Decision) => {
+    finish(a, result);
+    setState(prev => prev && { ...prev, approvals: prev.approvals?.filter(reads.current) });
+    changed();
+  };
   const { stopAction, stopping } = useAssistantStop(live && peek !== state?.main?.id ? state?.main : null, sending, changed, setErr);
   const ready = !!models.available;
   const canSend = ready && text.trim() && !message.retryKey && !blocked && !staleReply && !models.incomplete && goal?.state !== "paused" && !stopping;
@@ -577,8 +588,9 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
             )}
           </div>
           <RunningTray notes={notes} onPeek={onPeek} peek={peek} />
+          {notices(load, onPeek)}
           {(!!state?.approvals?.length || !!Object.keys(questions).length) && <div className="assistant-decisions">
-            {state?.approvals?.map(a => <ApprovalCard key={a.id} approval={a} task={state.main} onDecided={changed}
+            {state?.approvals?.map(a => <ApprovalCard key={a.id} approval={a} task={state.main} onDecided={decided}
               ev={{ type: "approval", seq: 0, at: a.created_at, payload: { id: a.id, tool: a.tool, input: a.input, reason: a.reason, expires_at: a.expires_at } }} />)}
             {Object.entries(questions).map(([id, q]) => <div className="assistant-question" key={id}>
               <span>{q}</span>

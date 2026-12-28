@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import test from "node:test";
@@ -24,9 +24,9 @@ test("a # in the source path preserves the output location and cleans up after a
       ["install", "--offline", "--frozen-lockfile", "--ignore-scripts"]);
     require("node:fs").writeFileSync(__dirname + "/location", process.cwd());
   `);
-  function run() {
+  function run(temp = tmpdir()) {
     const result = spawnSync(process.execPath, [fileURLToPath(new URL("../scripts/build.mjs", import.meta.url))],
-      {cwd:web, env:{...process.env, npm_execpath:install}, encoding:"utf8", timeout:30000});
+      {cwd:web, env:{...process.env, TMPDIR:temp, TEMP:temp, TMP:temp, npm_execpath:install}, encoding:"utf8", timeout:30000});
     assert.ifError(result.error);
     const copy = readFileSync(join(repo, "location"), "utf8");
     assert.doesNotMatch(copy, /[#?]/);
@@ -38,5 +38,14 @@ test("a # in the source path preserves the output location and cleans up after a
   writeFileSync(join(repo, "pkg/pairpanel/panel.js"), 'console.log("paired")');
   const result = run();
   assert.equal(result.status, 0, result.stderr);
+  assert.ok(statSync(join(web, "dist/index.html")).size > 0);
+  const storage = mkdtempSync(join(tmpdir(), "moki-storage-"));
+  t.after(() => rmSync(storage, {recursive:true, force:true}));
+  mkdirSync(join(storage, "physical"));
+  const alias = join(storage, "alias");
+  symlinkSync(join(storage, "physical"), alias, process.platform === "win32" ? "junction" : "dir");
+  rmSync(join(web, "dist/index.html"));
+  const retry = run(alias);
+  assert.equal(retry.status, 0, retry.stderr);
   assert.ok(statSync(join(web, "dist/index.html")).size > 0);
 });

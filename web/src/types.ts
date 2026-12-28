@@ -83,7 +83,7 @@ export interface NodeStatus extends ComputerIdentity {
   pending_workspaces?: import("./packages/workspace-picker/choices").Project[];
   local?: boolean;
   online: boolean;
-  last_seen: string;
+  last_seen?: string;
   info?: NodeInfo;
 }
 

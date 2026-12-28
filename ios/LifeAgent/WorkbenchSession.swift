@@ -52,7 +52,11 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     @Published var manage = false
     @Published var stream = false
     @Published var receiver: Bool?
-    @Published var banner: String?
+    @Published private(set) var banner: WorkbenchNotice? {
+        didSet { noticeHint = nil }
+    }
+    @Published private(set) var noticeHint: String?
+    @Published private var openingNotice: UUID?
     @Published var reconnecting = false
     @Published var workspaceOffline = false
     @Published var testTarget: String?
@@ -180,7 +184,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
             do {
                 try HubStore.updateRoutes(updated)
                 savedHub = updated
-            } catch { banner = "连接已恢复，未能保存新地址。请解锁手机后重试。" }
+            } catch { banner = WorkbenchNotice("连接已恢复，未能保存新地址。请解锁手机后重试。") }
         }
         guard active, !Task.isCancelled else { return }
         if next.active != nil && (error == .network || error == .identity) {
@@ -200,6 +204,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
 
     func stopIfInvalid(_ reason: Error) {
         guard let failure = reason as? PhoneError, failure == .authorization || failure == .identity else { return }
+        banner = nil
         error = failure
         if failure == .authorization {
             paths = paths.authorizationLost()
@@ -245,7 +250,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
             guard let body = try? JSONSerialization.jsonObject(with: Data(event.data.utf8)) as? [String: Any] else { return }
             if event.name == "hello" { testTarget = body["test_target"] as? String }
             if event.name == "notify" {
-                banner = (body["title"] as? String) ?? "工作台有新消息"
+                banner = WorkbenchNotice(notification: body)
                 changed()
             }
         } else if event.name == "changed" {
@@ -254,13 +259,64 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
         }
     }
 
+    func dismiss(_ notice: WorkbenchNotice) {
+        if banner?.id == notice.id { banner = nil }
+    }
+
+    func canOpen(_ notice: WorkbenchNotice) -> Bool {
+        // The first paint and even didFinish can precede the workbench's
+        // route listeners. Wait for its post-mount menu handshake.
+        active && menuReady && banner?.id == notice.id && notice.taskID != nil && openingNotice == nil &&
+            error == nil && retryIssue == nil && !loading && !workspaceOffline && !reconnecting
+    }
+
+    // No navigation on receipt. A tap opens only a task in the existing
+    // document, without loading a URL from the event, deciding an approval,
+    // or writing a read receipt for any external conversation.
+    func open(_ notice: WorkbenchNotice) {
+        guard canOpen(notice), let web, sameOrigin(web.url) else { return }
+        guard let book = try? HubStore.read() else {
+            noticeHint = "请解锁手机后重试。"
+            return
+        }
+        guard let route = notice.route(in: book, for: savedHub, revision: revision) else {
+            dismiss(notice)
+            return
+        }
+        openingNotice = notice.id
+        noticeHint = nil
+        web.callAsyncJavaScript("""
+            if (location.protocol !== scheme || location.host !== host || !window.LifeAgentPair ||
+                document.hidden || !document.querySelector('#root > *')) return 'loading';
+            if (document.querySelector('dialog[open]') && !history.state?.workbenchTab) return 'dialog';
+            if (document.querySelector('.new-session[aria-busy="true"]')) return 'busy';
+            if (location.hash !== route || history.state?.morePages || history.state?.workbenchTab) {
+                const oldURL = location.href;
+                history.pushState({ sessionFrom: location.hash }, '', route);
+                window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+                window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: location.href }));
+            }
+            return 'opened';
+        """, arguments: ["scheme": Self.scheme + ":", "host": host, "route": route], in: nil, in: .page) { [weak self, weak web] result in
+            guard let self, self.openingNotice == notice.id else { return }
+            self.openingNotice = nil
+            guard self.active, self.web === web, self.banner?.id == notice.id else { return }
+            switch try? result.get() as? String {
+            case "opened": self.dismiss(notice)
+            case "dialog": self.noticeHint = "请先关闭当前弹窗，再查看会话。"
+            case "busy": self.noticeHint = "正在创建会话，请稍后再试。"
+            default: self.noticeHint = "工作台尚未就绪，请稍后再试。"
+            }
+        }
+    }
+
     func testReminder() async {
         guard let testTarget else { return }
         do {
             let payload = try JSONEncoder().encode(["Target": testTarget])
             let result = try await client.send("/api/device/test", method: "POST", headers: ["Content-Type": "application/json"], body: payload)
-            if !result.ok { banner = "测试未确认，请稍后重试。" }
-        } catch { stopIfInvalid(error); banner = "无法确认提醒，请检查连接。" }
+            if !result.ok { banner = WorkbenchNotice("测试未确认，请稍后重试。") }
+        } catch { stopIfInvalid(error); banner = WorkbenchNotice("无法确认提醒，请检查连接。") }
     }
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {

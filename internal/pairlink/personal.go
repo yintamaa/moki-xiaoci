@@ -157,6 +157,9 @@ func (h *Hub) saveAutomatic(q Request) error {
 	if err := h.save(next); err != nil {
 		return errors.New("无法保存配对，请检查电脑的磁盘权限和可用空间后重试")
 	}
+	if !q.Mobile && h.computersChanged != nil {
+		h.computersChanged()
+	}
 	h.lan.standby = false
 	delete(h.pending, q.Key)
 	h.checkSoon()

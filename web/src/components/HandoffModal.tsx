@@ -131,7 +131,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
       if (read !== reads.current) return;
       setNodes(current => current ?? []);
       setLoading(false);
-      setLoadErr(agentsDisabled(e) ? tr("工作台尚未启用 Agent，请在执行电脑检查本机节点。")
+      setLoadErr(agentsDisabled(e) ? tr("工作台尚未启用 Agent。请在主电脑上检查小刺的配置。")
         : e instanceof TypeError || e instanceof ApiError && e.status === 503
         ? tr("暂时无法读取电脑和工作区。请检查工作台连接，再重试。") : (e as Error).message);
     }
@@ -311,6 +311,8 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const selectedError = chosen?.node.info?.runtimes?.find(item => item.name === runtime && inProject(item, chosen.ws.name))?.error;
   const title = template ? template.name : conv ? tr("交给 Agent") : tr("新建任务");
   const computerName = computerNames(nodes ?? []);
+  const workspaceHint = !target && nodes?.length === 1 && nodes[0].paired && !nodes[0].online
+    ? tr("「{0}」已配对。请在那台电脑上打开小刺，再刷新列表。", computerName(nodes[0].name)) : tr(notice.hint);
   const showNode = chosen && (computerName(chosen.node.name) !== "local" || (nodes?.length ?? 0) > 1);
   const recipient = selected?.name || (custom ? [showNode ? computerName(chosen.node.name) : "", RUNTIME_LABEL[runtime], chosen?.ws.name, model].filter(Boolean).join(" · ")
     : preset?.title || preset?.name);
@@ -357,7 +359,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
             : selectedError || (chosen && !chosen.node.info?.runtimes?.some(r => !r.error && inProject(r, chosen.ws.name))
               ? runtimeRows(toolTarget(chosen.node, chosen.ws.name)).some(row => row.selectable)
                 ? tr("选择运行工具即可在当前项目启用，发送后才会开始会话。")
-                : tr("工作区已连接。打开「管理工具」查看检测结果或启用工具。") : tr(notice.hint)))}
+                : tr("工作区已连接。打开「管理工具」查看检测结果或启用工具。") : workspaceHint))}
           {(loadErr || missingTarget || chosen?.pending || noNode) &&
             <button type="button" className="btn btn-quiet" onClick={() => loadNodes()}>{loadErr ? tr("重试") : tr("刷新列表")}</button>}
           {recovery ? <a className="btn btn-quiet" href={recovery.href}>{recovery.label}</a>
@@ -460,7 +462,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
               {!team && (
                 <button role="radio" disabled={busy} aria-checked={custom} className={`preset${custom ? " is-on" : ""}`} onClick={() => setChoice(CUSTOM)}>
                   <span className="preset-title">{tr("自定义")}</span>
-                  <span className="preset-meta">{tr("自选节点、工作区和运行时")}</span>
+                  <span className="preset-meta">{tr("选择执行电脑、工作区和运行时")}</span>
                 </button>
               )}
             </div>
@@ -511,7 +513,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
           </span>}
           <button ref={submitButton} className="btn btn-primary" disabled={!ready || (!flow && !instruction.trim())}
             aria-disabled={busy || undefined} onClick={submit}
-            title={!ready ? (custom ? (loadErr || selectedError || tr(notice.hint)) : preset?.reason ?? tr("选择一个 Agent")) : flow ? queueKey : tr("Enter 提交，Shift+Enter 换行")}>
+            title={!ready ? (custom ? (loadErr || selectedError || workspaceHint) : preset?.reason ?? tr("选择一个 Agent")) : flow ? queueKey : tr("Enter 提交，Shift+Enter 换行")}>
             {busy ? tr("创建中…") : flow ? tr("运行工作流") : isTeam ? (autoStart ? tr("生成计划并执行") : tr("只生成计划")) : selected ? tr("派活") : conv ? tr("交给 Agent") : tr("创建")}
           </button>
         </div>

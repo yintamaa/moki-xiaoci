@@ -314,6 +314,71 @@ test("an empty, offline or projectless workspace gives the correct next step on 
   assert.doesNotMatch(offline, /当前工作台 ·/);
 });
 
+test("a paired computer survives a host restart as a named status, never a project or a draft destination", async t => {
+  const load = await app(t);
+  const { WorkspacePicker, WorkspaceSetup, workspaceChoices, matchesSelection, computerNames } = await load("packages/workspace-picker/index.tsx");
+  const { ComputerSelect } = await load("packages/workspace-picker/FolderBrowser.tsx");
+  const repo = {name:"repo",path:"/main/repo",worktree:false};
+  const host = {name:"local",online:true,display_name:"书房",this_computer:true,workspace_host:true,project_access:"ready",
+    info:{workspaces:[repo]}};
+  const laptop = {name:"node-a12b34cd",online:false,paired:true};
+  const other = {...laptop,name:"node-09fe8888",display_name:"客厅"};
+  const temporary = {name:"studio",online:false};
+  const key = laptop.name + "\0repo";
+  let props, choice;
+  function menu(nodes, error="") {
+    const options = workspaceChoices(nodes);
+    return render(h(WorkspacePicker, {nodes,options,selected:options[0],error,onSelect:(...args)=>{choice=args;},
+      Menu:p=>{props=p;return h("div", null, options.length ? p.summary : p.emptyLabel, p.footer(()=>{}));}}));
+  }
+  assert.match(menu([host]), /当前只接入了这一个工作区/);
+  const current = menu([host,laptop,other,temporary]);
+  assert.match(current, /repo \/ 书房（本机）.*已离线 · studio.*已配对，未连接 · 电脑 A12B、客厅.*请在对应电脑上打开小刺，再刷新列表/);
+  assert.doesNotMatch(current, /当前只接入|node-|休眠/);
+  assert.deepEqual(props.choices.map(c=>c.value), ["local\0repo"]);
+  props.onChange(key);
+  assert.equal(choice, undefined);
+  assert.match(menu([laptop]), /等待电脑连接.*已配对，未连接 · 电脑 A12B/);
+  assert.equal(props.accessibleName,"执行电脑 / 工作区，选择工作区");
+  assert.doesNotMatch(menu([laptop]), /已离线|没有连接电脑|添加工作区/);
+  assert.doesNotMatch(menu([host,laptop],"denied"), /已配对，未连接/);
+  assert.match(menu([{...host,info:{}},{...host,name:"dev",info:{}},laptop]), /已连接的电脑还没有可用项目/);
+  const selected = render(h(ComputerSelect,{nodes:[host,laptop],value:laptop.name,onChange(){}}));
+  assert.match(selected,/option disabled="" value="node-a12b34cd" selected="">已配对，未连接 · 电脑 A12B/);
+  const setup = nodes => render(h(WorkspaceSetup,{nodes,initial:laptop.name,actions:{},Dialog:({children})=>h("div",null,children)}));
+  assert.match(setup([host,laptop]),/已配对，未连接 · 电脑 A12B.*在所选电脑上打开小刺/);
+  const revoked = setup([host]);
+  assert.match(revoked,/先选择项目要放在哪台电脑上/);
+  assert.doesNotMatch(revoked,/A12B|node-|已离线|已配对|新建项目/);
+  const remote = { ...repo, path:"/laptop/repo" };
+  const back = {...laptop,online:true,display_name:"笔记本",info:{workspaces:[remote]}};
+  assert.doesNotMatch(menu([host,back]), /已配对，未连接|再刷新列表/);
+  assert.deepEqual(props.choices.map(c=>[c.detail,c.value]), [["书房（本机）","local\0repo"],["笔记本",key]]);
+  props.onChange(key);
+  assert.deepEqual(choice,[laptop.name,remote]);
+  assert.ok(matchesSelection(workspaceChoices([back])[0],remote.path,"false"));
+  assert.equal(workspaceChoices([{...back,online:false}]).length,0);
+  assert.equal(computerNames([{...laptop,paired:false}])(laptop.name),laptop.name);
+  assert.equal(computerNames([{...laptop,display_name:laptop.name}])(laptop.name),"电脑 A12B");
+  assert.equal(computerNames([{...laptop,name:"lab"}])("lab"),"lab");
+  const twin = {...laptop,name:"node-a12bffff"};
+  assert.match(menu([laptop,twin]),/电脑 A12B34CD、电脑 A12BFFFF/);
+  const { initLanguage, selectLanguage } = await load("packages/language/locale.ts");
+  initLanguage((await load("i18n/en.ts")).english);
+  selectLanguage("en");
+  try {
+    menu([host,back]);
+    assert.equal(props.label, "Computer / workspace");
+    assert.equal(props.accessibleName, "Computer / workspace, 书房 (this computer) / repo · Original folder");
+    assert.equal(props.choices[0].label, "repo");
+    assert.equal(props.choices[0].detail, "书房 (this computer)");
+    menu([{...host, info:{}}]);
+    assert.equal(props.accessibleName, "Computer / workspace, Select workspace");
+    assert.match(menu([laptop,other]),/Waiting for a computer to connect.*Paired, not connected · Computer A12B, 客厅.*Open Moki on the paired computer, then refresh the list/);
+    assert.match(menu([temporary]), /Offline · studio/);
+  } finally { selectLanguage("zh-CN"); }
+});
+
 test("machine labels follow the viewer and keep original targets for selection and folder actions", async t => {
   const load = await app(t);
   const { WorkspacePicker, workspaceChoices, computerNames, WorkspaceSetup } = await load("packages/workspace-picker/index.tsx");
@@ -343,7 +408,8 @@ test("machine labels follow the viewer and keep original targets for selection a
   render(h(WorkspacePicker, {nodes, options, selected:options[1], onSelect:(...args)=>{submitted=args},
     Menu:p=>{props=p;return null;}}));
   assert.equal(props.summary, "书房（本机） / repo");
-  assert.match(props.accessibleName,/书房（本机） \/ repo/);
+  assert.equal(props.label, "执行电脑 / 工作区");
+  assert.equal(props.accessibleName, "执行电脑 / 工作区，书房（本机） / repo · 原目录");
   assert.deepEqual(props.choices.map(c=>c.detail),["书房（主电脑）","书房（本机）"]);
   assert.deepEqual(props.choices.map(c=>c.value),["local\0repo","node-b\0repo"]);
   props.onChange(props.choices[0].value);

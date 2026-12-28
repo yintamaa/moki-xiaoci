@@ -82,6 +82,8 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
     const platform = t.mock.getter(navigator, "platform", () => "Win32");
     const history = screen("history");
     assert.match(history, /<details open=""><summary>Windows · PowerShell/);
+    assert.match(history, /只读取本机历史.*不会把对话上传到工作台.*不能接管对话/);
+    assert.doesNotMatch(history, /\bHub\b/i);
     platform.mock.mockImplementation(() => "MacIntel");
     assert.match(screen("history"), /<details open=""><summary>macOS \/ Linux/);
     assert.match(history, /PowerShell.*\.\\bin\\lifeagent\.exe t3 --project/);
@@ -96,6 +98,10 @@ test("只有用户选中的任务出现在指南里，检查中不要求改配�
 test("没有电脑、离线、缺项目和工具未就绪时给出不同的下一步", () => {
   assert.equal(workspaceNotice([]).label, "未连接电脑");
   assert.equal(workspaceNotice([{online:false}]).label, "电脑离线");
+  const disconnected = {online:false,paired:true};
+  assert.deepEqual(workspaceNotice([disconnected]), {label:"等待电脑连接",hint:"请在已配对的电脑上打开小刺，再刷新列表。"});
+  assert.equal(inspectAgent([disconnected]).paired, true);
+  assert.equal(workspaceNotice([disconnected,{online:true,info:{workspaces:[]}}]).label, "未添加项目");
   assert.equal(workspaceNotice([{online:true,info:{workspaces:[]}}]).label, "未添加项目");
   const info = {workspaces:[{name:"repo"}],runtimes:[{name:"codex",error:"needs login"}]};
   assert.match(workspaceNotice([{online:true,info}]).hint,/管理工具/);

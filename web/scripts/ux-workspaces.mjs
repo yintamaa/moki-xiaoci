@@ -25,6 +25,15 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 let hub, browser, origin;
 const read = key => fetch(origin + "/api/" + key, { redirect: "error", headers: { Connection:"close" } }).then(r => r.json());
 const projects = async () => (await read("nodes"))[0].info.workspaces;
+// The API omits display names and roles on older versions.
+async function localComputer() {
+  const [computer] = await read("nodes");
+  assert.equal(computer.name, "local");
+  const name = computer.display_name?.trim() || computer.name;
+  if (computer.this_computer) return name === "local" ? "本机" : name + "（本机）";
+  if (computer.workspace_host) return name === "local" ? "主电脑" : name + "（主电脑）";
+  return name;
+}
 async function start() {
   hub = spawn(launch, ["-config", "config.yaml"], { cwd, env, stdio: "ignore" });
   await once(hub, "spawn");
@@ -169,7 +178,7 @@ esac
   await button(add, "下一步").click();
   assert.equal(await name.inputValue(), "资料 #1");
   await button(add, "确认添加").click();
-  await page.getByRole("heading", { name: "local / 资料 #1" }).waitFor();
+  await page.getByRole("heading", { name: (await localComputer()) + " / 资料 #1" }).waitFor();
   await button(page, "返回新会话").click();
   await button(page, "运行工具，选择工具").waitFor();
   assert.equal(await box.inputValue(), draft);
@@ -192,27 +201,28 @@ esac
   assert.deepEqual((await projects()).map(w => [w.name, w.path, w.worktree]), [
     ["shop", cwd, true], ["shop-2", other, true], ["资料 #1", plain, false],
   ]);
+  const computer = await localComputer();
   for (const width of [1366, 390, 320]) {
     const p = await visit(width);
     const pick = p.locator(".model-trigger.workspace-picker");
     const options = p.locator("dialog.workspace-picker");
     const text = p.getByLabel("第一条消息");
-    await button(p, "节点 / 工作区，local / shop · 独立副本").waitFor();
+    await button(p, `执行电脑 / 工作区，${computer} / shop · 独立副本`).waitFor();
     await text.fill(draft);
     assert(await button(p, "发送").isEnabled());
     for (const [name, folder] of [["shop-2", other], ["资料 #1", plain], ["shop", cwd]]) {
       await pick.click();
-      const option = options.getByRole("option", { name: name + " / local", exact: true });
+      const option = options.getByRole("option", { name: name + " / " + computer, exact: true });
       assert((await option.textContent()).includes(folder));
       await option.click();
       assert.equal(await text.inputValue(), draft);
       assert.equal(await button(p, "发送").isEnabled(), folder !== plain);
     }
     await pick.click();
-    await options.getByRole("option", { name: "shop-2 / local", exact: true }).click();
+    await options.getByRole("option", { name: "shop-2 / " + computer, exact: true }).click();
     await text.fill("");
     await p.reload();
-    await button(p, "节点 / 工作区，local / shop-2 · 独立副本").waitFor();
+    await button(p, `执行电脑 / 工作区，${computer} / shop-2 · 独立副本`).waitFor();
     assert.equal(await text.inputValue(), "");
     assert(await button(p, "发送").isDisabled());
     await p.close();

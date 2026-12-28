@@ -37,7 +37,7 @@ export function PushControl({ showUnsupported = false }: { showUnsupported?: boo
         <>
           <span className="push-on"><BellRing size={13} /> {tr("通知由 App 推送")}</span>
           <button className="btn btn-ghost btn-sm" disabled={busy}
-            onClick={() => run(async () => { const r = await pushApi.test(); setNote(r.stream ? tr("已发出（{0} 台设备在线）", r.stream) : tr("没有设备连着 hub")); })}>{tr("测试")}</button>
+            onClick={() => run(async () => { const r = await pushApi.test(); setNote(r.stream ? tr("已发出（{0} 台设备在线）", r.stream) : tr("当前没有设备连接到工作台")); })}>{tr("测试")}</button>
         </>
       ) : st === "on" ? (
         <>
@@ -55,7 +55,7 @@ export function PushControl({ showUnsupported = false }: { showUnsupported?: boo
       ) : st === "needs-install" ? (
         <span className="push-hint"><Bell size={13} /> {tr("在 Safari 点「分享 → 添加到主屏幕」，从主屏幕打开后才能开启通知")}</span>
       ) : (
-        <span className="push-hint"><BellOff size={13} /> {tr("hub 未启用推送")}</span>
+        <span className="push-hint"><BellOff size={13} /> {tr("工作台未启用推送")}</span>
       )}
       {note && <span className="push-note">{note}</span>}
     </div>

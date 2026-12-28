@@ -16,9 +16,23 @@ function label(node: ComputerIdentity) {
 export function computerNames(nodes: readonly ComputerIdentity[]) {
   const names = new Map<string, { name: string; display?: string }>();
   const counts = new Map<string, number>();
+  // Match the leading digits of the pairing ID. A restart can leave only
+  // this registration until the other computer shares its name again.
+  const prefixes = new Map<string, number>();
   for (const node of nodes) {
-    const name = label(node);
-    names.set(node.name, { name, display: node.display_name?.trim() });
+    if (!node.paired || !/^node-[0-9a-f]{8}$/.test(node.name)) continue;
+    const prefix = node.name.slice(5, 9);
+    prefixes.set(prefix, (prefixes.get(prefix) ?? 0) + 1);
+  }
+  for (const node of nodes) {
+    let display = node.display_name?.trim();
+    if (node.paired && (!display || display === node.name) && /^node-[0-9a-f]{8}$/.test(node.name)) {
+      const prefix = node.name.slice(5, 9);
+      const code = prefixes.get(prefix) === 1 ? prefix : node.name.slice(5);
+      display = tr("电脑 {0}", code.toUpperCase());
+    }
+    const name = label({ ...node, display_name: display });
+    names.set(node.name, { name, display });
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
   return (id: string, snapshot?: Omit<ComputerIdentity, "name">, showID = false) => {
