@@ -23,13 +23,16 @@ func TestSleepingComputerIsVisibleButHasNoExecutionAccess(t *testing.T) {
 	s, db, _ := setup(t)
 	s.Work = work.New(db)
 	s.PairedComputers = func() []string { return []string{"second"} }
-	for _, phone := range []bool{false, true} {
+	// The shared page can reconnect before this computer's executor. Its
+	// identity is still known on that desktop, never inferred on a phone.
+	for _, client := range []string{"other", "second", "android", "ios"} {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest("GET", "http://localhost/api/nodes", nil)
-		if phone {
-			s.PhoneHandler()(false, w, r)
-		} else {
-			s.DesktopHandler().ServeHTTP(w, r)
+		switch client {
+		case "android", "ios":
+			s.PhoneHandler()(client == "ios", w, r)
+		default:
+			s.DesktopHandler().ServeHTTP(w, r.WithContext(workbench.WithComputer(r.Context(), client)))
 		}
 		var nodes []map[string]any
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &nodes) != nil || len(nodes) != 1 {
@@ -39,7 +42,10 @@ func TestSleepingComputerIsVisibleButHasNoExecutionAccess(t *testing.T) {
 		if row["name"] != "second" || row["online"] != false || row["paired"] != true {
 			t.Fatal(row)
 		}
-		for _, key := range []string{"last_seen", "info", "workspace_access", "project_access", "project_tools", "this_computer", "workspace_host"} {
+		if here, ok := row["this_computer"]; ok != (client == "second") || ok && here != true {
+			t.Fatalf("wrong computer on %s: %v", client, row)
+		}
+		for _, key := range []string{"last_seen", "info", "workspace_access", "project_access", "project_tools", "workspace_host"} {
 			if _, ok := row[key]; ok {
 				t.Fatalf("invented %s on a registration: %v", key, row)
 			}

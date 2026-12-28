@@ -139,7 +139,9 @@ export function Setup<Computer extends Device>({ probes, links, selected, paired
             <p role="status">{recovery.hint}</p>
             <a className="setup-primary" href={recovery.href}>{recovery.label} <ArrowRight size={17}/></a>
           </> : awaitingComputer ?
-            <p role="status">{tr("请在已配对的电脑上打开小刺，再点「重新检查」。")}</p>
+            <p role="status">{nodes.value?.some(n => n.paired && n.this_computer)
+              ? tr("本机暂时不能接任务，请稍后点「重新检查」。")
+              : tr("请在已配对的电脑上打开小刺，再点「重新检查」。")}</p>
           : nodes.value?.some(n => n.online && n.project_access === "ready") ? <>
             <p>{tr("在新建会话里选电脑、添加工作区，再选择运行工具。")}</p>
             <a className="setup-primary" href={links.agent}>{tr("去新建会话")} <ArrowRight size={17}/></a>

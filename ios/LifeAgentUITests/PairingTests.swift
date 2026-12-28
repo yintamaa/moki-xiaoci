@@ -684,9 +684,30 @@ final class PairingTests: XCTestCase {
         }
         allProjects.tap()
         web.buttons.matching(NSPredicate(format: "label CONTAINS %@", "今天")).firstMatch.tap()
+        // Keep the primary online with a same-named project. The laptop
+        // was explicitly chosen, but this new conversation has no text yet.
+        app.terminate()
+        app.launchEnvironment["LIFEAGENT_DOCUMENT_CASE"] = "laptop-offline"
+        app.launch()
         XCTAssertTrue(create.waitForExistence(timeout: 10))
         create.tap()
+        XCTAssertTrue(control("上次的工作区暂不可用").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("执行电脑 / 工作区，选择工作区").exists)
+        firstMessage.tap()
+        firstMessage.typeText("wait186")
+        let waitingSend = web.buttons["发送"].firstMatch
+        XCTAssertTrue(waitingSend.exists)
+        XCTAssertFalse(waitingSend.isEnabled)
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "LIFEAGENT_DOCUMENT_CASE")
+        app.launch()
+        XCTAssertTrue(resume.waitForExistence(timeout: 15))
+        resume.tap()
         XCTAssertTrue(control("执行电脑 / 工作区，笔记本 / sample").waitForExistence(timeout: 10))
+        XCTAssertEqual(firstMessage.value as? String, "wait186")
+        XCTAssertTrue(waitingSend.isEnabled)
+        web.buttons["清空草稿"].firstMatch.tap()
+        web.buttons["清空"].firstMatch.tap()
         web.buttons["返回"].firstMatch.tap()
         XCTAssertTrue(studio.waitForExistence(timeout: 10))
         studio.tap()

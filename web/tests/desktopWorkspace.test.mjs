@@ -277,7 +277,8 @@ test("an empty, offline or projectless workspace gives the correct next step on 
   const phone = workspaceRecovery({native});
   const remote = workspaceRecovery({desktop});
   assert.equal(remote.href, path + "/");
-  assert.equal(workspaceRecovery({name:"Studio", shared:true, desktop}).href, localComputer);
+  const shared = workspaceRecovery({name:"Studio", shared:true, desktop});
+  assert.equal(shared.href, localComputer);
   const phoneOnSecondary = {native,name:"Home",receivesElsewhere:true,sharedWorkspaceName:"Studio"};
   const other = workspaceRecovery(phoneOnSecondary);
   assert.match(other.hint, /手机当前连接的是「Home」.*给「Studio」接任务.*切到「Studio」/);
@@ -294,6 +295,9 @@ test("an empty, offline or projectless workspace gives the correct next step on 
   assert.match(menu([], phone), /还没有连接电脑.*保存会话.*life-agent:\/\/phone\/workspaces.*切换工作台/);
   assert.match(menu([], remote), /本机为.*Studio.*接任务.*打开「Studio」/);
   const studio = { name:"studio", online:true, project_access:"ready" };
+  const pendingHere = menu([{name:"laptop",online:false,paired:true,this_computer:true}], shared);
+  assert.match(pendingHere, /本机暂时不能接任务.*确认.*「Studio」.*本机连接设置/);
+  assert.doesNotMatch(pendingHere, /打开小刺|主电脑的项目/);
   assert.match(menu([{...studio, online:false}], phone), /已离线.*studio.*切换工作台/);
   assert.match(menu([studio], phone), /「studio」已连接，还没有可用项目.*添加工作区.*已有文件夹或新建项目/);
   assert.match(menu([studio, {...studio, name:"home"}], phone), /已连接的电脑还没有可用项目.*添加工作区/);
@@ -347,6 +351,26 @@ test("a paired computer survives a host restart as a named status, never a proje
   assert.match(selected,/option disabled="" value="node-a12b34cd" selected="">已配对，未连接 · 电脑 A12B/);
   const setup = nodes => render(h(WorkspaceSetup,{nodes,initial:laptop.name,actions:{},Dialog:({children})=>h("div",null,children)}));
   assert.match(setup([host,laptop]),/已配对，未连接 · 电脑 A12B.*在所选电脑上打开小刺/);
+  // The paired laptop has opened the shared page before its executor has
+  // reconnected. Only the primary can run this project at this point.
+  const primary = {...host,local:true,this_computer:false};
+  const waking = {...laptop,this_computer:true,display_name:"笔记本"};
+  const reopened = menu([primary,waking]);
+  assert.match(reopened,/repo \/ 书房（主电脑）.*本机暂时不能接任务.*主电脑的项目/);
+  assert.doesNotMatch(reopened,/打开小刺|还没有连接电脑/);
+  assert.deepEqual(props.choices.map(c=>c.value), ["local\0repo"]);
+  assert.equal(choice,undefined);
+  props.onChange("local\0repo");
+  assert.deepEqual(choice,[primary.name,repo]);
+  assert.match(setup([primary,waking]),/暂时不能接任务 · 笔记本（本机）.*另选电脑/);
+  assert.doesNotMatch(setup([primary,waking]),/打开小刺/);
+  assert.doesNotMatch(menu([waking]),/主电脑的项目|打开小刺/);
+  const emptyPrimary = {...primary,info:{workspaces:[]}};
+  assert.doesNotMatch(menu([emptyPrimary,waking]),/主电脑的项目|打开小刺/);
+  assert.doesNotMatch(menu([{...emptyPrimary,workspace_restart:true,pending_workspaces:[repo]},waking]),/主电脑的项目|打开小刺/);
+  assert.doesNotMatch(menu([primary,waking],"denied"),/本机暂时不能接任务/);
+  assert.match(menu([primary,waking,other]),/本机暂时不能接任务.*已配对，未连接 · 客厅/);
+  assert.doesNotMatch(menu([primary,{...waking,online:true}]),/暂时不能接任务/);
   const revoked = setup([host]);
   assert.match(revoked,/先选择项目要放在哪台电脑上/);
   assert.doesNotMatch(revoked,/A12B|node-|已离线|已配对|新建项目/);
@@ -376,6 +400,7 @@ test("a paired computer survives a host restart as a named status, never a proje
     assert.equal(props.accessibleName, "Computer / workspace, Select workspace");
     assert.match(menu([laptop,other]),/Waiting for a computer to connect.*Paired, not connected · Computer A12B, 客厅.*Open Moki on the paired computer, then refresh the list/);
     assert.match(menu([temporary]), /Offline · studio/);
+    assert.match(menu([primary,waking]),/This computer can’t run tasks yet.*primary computer/);
   } finally { selectLanguage("zh-CN"); }
 });
 

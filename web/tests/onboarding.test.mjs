@@ -100,6 +100,7 @@ test("没有电脑、离线、缺项目和工具未就绪时给出不同的下�
   assert.equal(workspaceNotice([{online:false}]).label, "电脑离线");
   const disconnected = {online:false,paired:true};
   assert.deepEqual(workspaceNotice([disconnected]), {label:"等待电脑连接",hint:"请在已配对的电脑上打开小刺，再刷新列表。"});
+  assert.match(workspaceNotice([{...disconnected,this_computer:true}]).hint,/本机暂时不能接任务.*刷新列表/);
   assert.equal(inspectAgent([disconnected]).paired, true);
   assert.equal(workspaceNotice([disconnected,{online:true,info:{workspaces:[]}}]).label, "未添加项目");
   assert.equal(workspaceNotice([{online:true,info:{workspaces:[]}}]).label, "未添加项目");

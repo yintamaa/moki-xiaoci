@@ -52,8 +52,10 @@ export function defaultWorkspace<T extends WorkspaceChoice>(
   choices: readonly T[], last: string | null, usable: (choice: T) => boolean,
 ): T | undefined {
   const active = choices.filter(choice => !choice.pending);
-  return active.find(({node, ws}) => workspaceIdentity(node.name, ws) === last)
-    ?? active.find(usable) ?? active[0];
+  // A laptop can load its shared page before its own executor reconnects.
+  // Only a first visit may suggest an unrelated project.
+  if (last) return active.find(({node, ws}) => workspaceIdentity(node.name, ws) === last);
+  return active.find(usable) ?? active[0];
 }
 
 export function workspacePreference(key: string, storage: () => Pick<Storage, "getItem" | "setItem">) {

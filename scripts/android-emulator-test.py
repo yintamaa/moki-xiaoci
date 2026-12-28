@@ -424,6 +424,31 @@ def verify_remote_project():
     # The tab's accessible label now also contains its approval count.
     find("今天", tap=True, clickable=True, match="contains")
     find("新建会话", tap=True, clickable=True)
+    find("执行电脑 / 工作区，笔记本 / sample", match="contains")
+    # No draft yet. Reopening the composer must not silently choose the
+    # primary's same-named project while the last computer reconnects.
+    marker = sys.argv[3] + ".node"
+    try:
+        with open(marker, "x", encoding="utf-8"):
+            find("原工作区离线或位置已更改", match="contains")
+            find("返回", tap=True, clickable=True)
+            find("新建会话", tap=True, clickable=True)
+            find("上次的工作区暂不可用", match="contains")
+            find("执行电脑 / 工作区，选择工作区", match="contains")
+            find("android.widget.EditText", tap=True, clickable=True)
+            shell("input", "text", "wait186")
+            find("wait186")
+            send = [n for n in snapshot(reader) if "发送" in (n.get("text"), n.get("content-desc"))]
+            if len(send) != 1 or send[0].get("enabled") != "false":
+                raise RuntimeError("Reopened draft could target the wrong computer")
+    finally:
+        os.unlink(marker)
+    find("执行电脑 / 工作区，笔记本 / sample", match="contains")
+    find("wait186")
+    find("发送", clickable=True)
+    find("清空草稿", tap=True)
+    find("清空", tap=True, clickable=True)
+    print("Same-name project stayed unselected until the laptop returned with the draft", flush=True)
     find("执行电脑 / 工作区，笔记本 / sample", tap=True, match="contains")
     # Go back to the saved workbench through the empty menu, without
     # changing where the last conversation ran or creating a new one.

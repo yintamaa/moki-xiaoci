@@ -43,7 +43,7 @@ export function workspaceRecovery(current?: Current, pair?: string) {
   const remote = current?.desktop;
   if (current?.shared) return {
     href: localComputer, label: tr("本机连接设置"),
-    hint: tr("请在执行电脑上打开小刺，确认已加入「{0}」。", current.name),
+    hint: tr("请确认本机是否为「{0}」接任务。", current.name),
   };
   if (remote?.href) return {
     href: remote.href, label: tr("打开「{0}」", remote.name),

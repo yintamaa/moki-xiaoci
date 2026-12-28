@@ -270,7 +270,7 @@ func TestPhoneSimulator(t *testing.T) {
 	quotaAt := time.Now().Add(-5 * time.Minute).UnixMilli()
 	const freshQuota = `{"runtime":"codex","status":"ok","windows":[{"minutes":300,"remaining_percent":0},{"minutes":10080,"remaining_percent":73}]}`
 	var refreshedAt atomic.Int64
-	var progressed, imageFailed, interruptedStream atomic.Bool
+	var progressed, imageFailed, interruptedStream, laptopOffline atomic.Bool
 	var restarts, slowLoads atomic.Uint32
 	signedAndroid := platform == "android" && os.Getenv("UPGRADE_TO") != ""
 	var opened atomic.Bool
@@ -417,6 +417,11 @@ func TestPhoneSimulator(t *testing.T) {
 			}
 			phone(false, w, r)
 		case "/":
+			// The isolated iOS simulator cannot use the host-side Android
+			// marker. Select the same offline fixture on a cold launch.
+			if platform == "ios" && offline != "" {
+				laptopOffline.Store(r.URL.Query().Get("simulator_case") == "laptop-offline")
+			}
 			// On the second workbench, the first cold launch after the
 			// desktop reply fails. Retrying may reload, never replay a turn.
 			if reconnect.interrupt.Swap(false) {
@@ -616,11 +621,13 @@ func TestPhoneSimulator(t *testing.T) {
 					app.Work.Attach(link)
 					localOffline = false
 				}
-				if _, stat := os.Stat(offline + ".node"); (localOffline || stat == nil) && studio != nil {
+				_, stat := os.Stat(offline + ".node")
+				unavailable := localOffline || stat == nil || laptopOffline.Load()
+				if unavailable && studio != nil {
 					panel.node.Store(nil)
 					studio.Close()
 					studio = nil
-				} else if !localOffline && os.IsNotExist(stat) && studio == nil {
+				} else if !unavailable && os.IsNotExist(stat) && studio == nil {
 					studio = projectComputer(t, studioConfig, home)
 					panel.node.Store(studio)
 				}

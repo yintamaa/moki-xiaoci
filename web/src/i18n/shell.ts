@@ -8,7 +8,7 @@ export const shell = {
   "在其他电脑用过小刺？连接保存会话的电脑，就能继续工作。": "Used Moki on another computer? Connect to the computer with your sessions to continue.",
   "手机当前连接的是「{0}」。这台电脑在给「{1}」接任务。请切到「{1}」查看共同会话。": "Your phone is connected to “{0}”. This computer runs tasks for “{1}”. Switch to “{1}” to see your shared sessions.",
   "手机当前连接的是「{0}」。这台电脑在给另一个工作台接任务。请切到保存会话的工作台。": "Your phone is connected to “{0}”. This computer runs tasks for another workspace. Switch to the one with your sessions.",
-  "请在执行电脑上打开小刺，确认已加入「{0}」。": "Open Moki on the computer that will run your task and make sure it has joined “{0}”.",
+  "请确认本机是否为「{0}」接任务。": "Check whether this computer is set to run tasks for “{0}”.",
   "查看本机历史": "View local history",
   "本机仍为「{0}」接任务。要恢复本机执行，请在「本机连接设置」点「切回本机」。": "This computer is still assigned to “{0}”. To run local tasks again, open this computer’s connection settings and choose Switch back to this computer.",
   "进入共享工作台": "Open shared workspace",

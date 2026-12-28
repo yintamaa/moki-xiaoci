@@ -55,9 +55,13 @@ final class HubBookTests: XCTestCase {
         XCTAssertThrowsError(try HubBook(data: Data("{}".utf8), legacyRevision: 0))
     }
 
-    private func checkComputerChanges(on hub: Hub, marker: URL, all: Bool = false) async throws {
+    private func checkComputerChanges(on hub: Hub, marker: URL?, all: Bool = false) async throws {
         struct Change: Decodable { let source: String }
         struct Computer: Decodable {
+            struct Project: Decodable { let name: String; let path: String }
+            struct Info: Decodable { let workspaces: [Project]? }
+            let info: Info?
+            var sample: String? { info?.workspaces?.first { $0.name == "sample" }?.path }
             let name: String
             let online: Bool
             let project_access: String?
@@ -86,17 +90,34 @@ final class HubBookTests: XCTestCase {
                     XCTAssertEqual(home.display_name, "书房电脑")
                     XCTAssertEqual(home.workspace_host, true)
                     XCTAssertNil(home.this_computer)
+                    if marker == nil { XCTAssertNotNil(home.sample) }
                     offline = true
                     left.fulfill()
                 }
-                if offline && home.online && node.online && node.project_access == "ready" { returned.fulfill() }
+                if offline && home.online && node.online && node.project_access == "ready" {
+                    if marker == nil {
+                        XCTAssertNotNil(node.sample)
+                        XCTAssertNotEqual(node.sample, home.sample)
+                    }
+                    returned.fulfill()
+                }
             }
         }
         defer { stream.cancel(); client.close() }
         await fulfillment(of: [subscribed], timeout: 8)
-        try Data().write(to: marker, options: .withoutOverwriting)
+        if let marker {
+            try Data().write(to: marker, options: .withoutOverwriting)
+        } else {
+            let page = try await client.send("/?simulator_case=laptop-offline")
+            XCTAssertEqual(page.status, 200)
+        }
         await fulfillment(of: [left], timeout: 8)
-        try FileManager.default.removeItem(at: marker)
+        if let marker {
+            try FileManager.default.removeItem(at: marker)
+        } else {
+            let page = try await client.send("/")
+            XCTAssertEqual(page.status, 200)
+        }
         await fulfillment(of: [returned], timeout: 8)
     }
 
@@ -303,6 +324,9 @@ final class HubBookTests: XCTestCase {
         let marker = URL(fileURLWithPath: directory).appendingPathComponent("offline.node")
         try await checkComputerChanges(on: XCTUnwrap(book.current), marker: marker)
         try await checkProjectSelection(on: XCTUnwrap(book.current))
+        // Exercise the simulator launch path after both computers have
+        // a project called sample, including the saved registration on return.
+        try await checkComputerChanges(on: XCTUnwrap(book.current), marker: nil)
         let all = URL(fileURLWithPath: directory).appendingPathComponent("offline.all")
         try await checkComputerChanges(on: XCTUnwrap(book.current), marker: all, all: true)
         let back = try await book.verifiedTarget(a)

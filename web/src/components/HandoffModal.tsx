@@ -19,7 +19,7 @@ import { lastWorkspace } from "../lib/useSessionDraft";
 import { useRetryOnReconnect } from "../lib/sessionSync";
 import {
   WorkspacePicker, workspaceChoices, defaultWorkspace, onlyWorkspace,
-  matchesSelection, workspaceIdentity, workspaceKey, type Project,
+  matchesSelection, workspaceKey, type Project,
 } from "../packages/workspace-picker";
 import { api, ApiError, agentsDisabled, missingReceipt, newOpKey, folderActions, watchNodes } from "../api";
 import { StepSummary } from "./WorkflowStep";
@@ -81,7 +81,9 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const [target, setTarget] = useState(restored.target || ""); // "node\u0000workspace"
   const [path, setPath] = useState(restored.path || "");
   const [worktree, setWorktree] = useState(restored.worktree || "");
-  const [workspaceChanged, setWorkspaceChanged] = useState(false);
+  // A choice made in another tab must not redirect the message being typed
+  // while this page waits for its previous computer to return.
+  const [last] = useState(() => newSession ? restored.preferredWorkspace || lastWorkspace.read() : null);
   const [runtime, setRuntime] = useState<RuntimeName>((restored.runtime || requestedTool || "codex") as RuntimeName);
   const [ctxN, setCtxN] = useState(30);
   const [team, setTeam] = useState(false);
@@ -173,8 +175,13 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const options = useMemo(() => workspaceChoices(nodes ?? []), [nodes]);
   function selectWorkspace(node: string, ws: Project) {
     if (newSession) lastWorkspace.save(node, ws);
-    setWorkspaceChanged(false);
+    if (newSession && !target) chooseInitialTool(nodes?.find(n => n.name === node), ws);
     applyWorkspace(node, ws);
+  }
+  function chooseInitialTool(node: NodeStatus | undefined, ws: Project) {
+    const available = node?.info?.runtimes?.filter(r => !r.error && inProject(r, ws.name)) ?? [];
+    const initial = available.find(item => item.name === "codex") ?? available[0];
+    setRuntime((requestedTool || initial?.name || "codex") as RuntimeName);
   }
   function applyWorkspace(node: string, ws: Project) {
     setTarget(workspaceKey(node, ws.name));
@@ -185,7 +192,6 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   }
   useEffect(() => {
     if (!nodes || loading || loadErr || target || !initialChoice.current) return;
-    const last = newSession ? lastWorkspace.read() : null;
     const preferred = newSession ? defaultWorkspace(options, last, ({ node, ws }) =>
       !!node.info?.runtimes?.some(r => !r.error && (!requestedTool || r.name === requestedTool) && inProject(r, ws.name)))
       : onlyWorkspace(nodes);
@@ -193,12 +199,9 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
     if (newSession && !preferred) return;
     initialChoice.current = false;
     if (!preferred) return;
-    setWorkspaceChanged(!!last && workspaceIdentity(preferred.node.name, preferred.ws) !== last);
     applyWorkspace(preferred.node.name, preferred.ws);
-    const available = preferred.node.info?.runtimes?.filter(r => !r.error && inProject(r, preferred.ws.name)) ?? [];
-    const initial = available.find(item => item.name === "codex") ?? available[0];
-    setRuntime((requestedTool || initial?.name || "codex") as RuntimeName);
-  }, [nodes, options, loading, loadErr, target, requestedTool, newSession]);
+    chooseInitialTool(preferred.node, preferred.ws);
+  }, [nodes, options, loading, loadErr, target, requestedTool, newSession, last]);
   const chosen = options.find(o => o.key === target);
   const missingTarget = !!target && !matchesSelection(chosen, path, worktree);
   const runnable = !missingTarget && !chosen?.pending && !loadErr && !loading &&
@@ -223,7 +226,8 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const [setting, setSetting] = useState<{ scope: string; level: string } | undefined>(() =>
     restored.effort ? { scope, level: restored.effort } : undefined);
   const effort = setting?.scope === scope && !nativeEffort(effRuntime) ? setting.level : "";
-  const fields = { target, path, ...(worktree && {worktree}), runtime, model, effort };
+  const fields = { target, path, ...(worktree && {worktree}), runtime, model, effort,
+    ...(!target && last && {preferredWorkspace:last}) };
   // Keep an explicit selection with its text, including changes made after typing.
   useLayoutEffect(() => {
     if (newSession && instruction && !busy && Object.entries(fields).some(([k, v]) => restored[k] !== v)) {
@@ -311,7 +315,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
   const selectedError = chosen?.node.info?.runtimes?.find(item => item.name === runtime && inProject(item, chosen.ws.name))?.error;
   const title = template ? template.name : conv ? tr("交给 Agent") : tr("新建任务");
   const computerName = computerNames(nodes ?? []);
-  const workspaceHint = !target && nodes?.length === 1 && nodes[0].paired && !nodes[0].online
+  const workspaceHint = !target && nodes?.length === 1 && nodes[0].paired && !nodes[0].online && !nodes[0].this_computer
     ? tr("「{0}」已配对。请在那台电脑上打开小刺，再刷新列表。", computerName(nodes[0].name)) : tr(notice.hint);
   const showNode = chosen && (computerName(chosen.node.name) !== "local" || (nodes?.length ?? 0) > 1);
   const recipient = selected?.name || (custom ? [showNode ? computerName(chosen.node.name) : "", RUNTIME_LABEL[runtime], chosen?.ws.name, model].filter(Boolean).join(" · ")
@@ -350,8 +354,9 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
         <p>{tr("发送第一条消息后创建会话")}</p>
       </div>
       <div className="first-message">
-        {workspaceChanged && ready && <div role="status" className="workspace-notice">
-          {tr("上次的工作区不可用，请核对当前工作区。")}
+        {last && needsWorkspace && !loading && <div role="status" className="workspace-notice">
+          {tr("上次的工作区暂不可用。请选择其他工作区，或等原工作区恢复。")}
+          <button type="button" className="btn btn-quiet" onClick={() => loadNodes()}>{tr("刷新列表")}</button>
         </div>}
         {nodes && !loading && !ready && !verifying && !needsWorkspace && <div role="status" className="workspace-notice">
           {loadErr || recovery?.hint || (missingTarget ? tr("原工作区离线或位置已更改。请刷新列表或重新选择工作区。")

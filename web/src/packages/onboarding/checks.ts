@@ -3,6 +3,7 @@ export interface Device {
   project_access?: string;
   online: boolean;
   paired?: boolean;
+  this_computer?: boolean;
   info?: { workspaces?: { name: string }[]; runtimes?: { name: string; error?: string; workspaces?: string[] }[] };
 }
 
@@ -42,7 +43,9 @@ export function workspaceNotice(nodes: readonly Device[]) {
   const agent = inspectAgent(nodes);
   switch (agent.state) {
     case "empty": return { label: "未连接电脑", hint: "当前工作台还没连接电脑。请在要运行任务的电脑上打开小刺，连接到这个工作台。" };
-    case "offline": return agent.paired
+    case "offline": return nodes.some(n => n.paired && n.this_computer)
+      ? { label: "等待电脑连接", hint: "本机暂时不能接任务，请稍后刷新列表。" }
+      : agent.paired
       ? { label: "等待电脑连接", hint: "请在已配对的电脑上打开小刺，再刷新列表。" }
       : { label: "电脑离线", hint: "运行工具的电脑已离线。请在电脑上启动工作台，再刷新列表。" };
     case "workspace": return { label: "未添加项目", hint: "电脑已连接，请先添加工作区。" };

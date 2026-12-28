@@ -63,6 +63,8 @@ export function WorkspacePicker({ Menu, Dialog, nodes, options, selected, missin
   const name = computerNames(nodes);
   const offline = nodes.filter(n => !n.online && !n.paired).map(n => name(n.name));
   const disconnected = nodes.filter(n => !n.online && n.paired);
+  const waitingHere = disconnected.some(n => n.this_computer);
+  const waitingElsewhere = disconnected.filter(n => !n.this_computer);
   const separator = isEnglish() ? ", " : "、";
   const current = !missing ? selected : undefined;
   const duplicate = current && options.some(o => o.ws.name === current.ws.name && o.node.name !== current.node.name);
@@ -107,8 +109,11 @@ export function WorkspacePicker({ Menu, Dialog, nodes, options, selected, missin
       footer={dismiss => <footer className="workspace-actions">
         {error && options.length > 0 && <p role="alert">{error}</p>}
         {offline.length > 0 && <p>{tr("已离线 · {0}", offline.join(separator))}</p>}
-        {!loading && !error && disconnected.length > 0 && <>
-          <p>{tr("已配对，未连接 · {0}", disconnected.map(n => name(n.name)).join(separator))}</p>
+        {!loading && !error && waitingHere && <p role="status">{options.some(o => o.node.workspace_host && !o.pending)
+          ? tr("本机暂时不能接任务。可以选择主电脑的项目，或稍后刷新列表。")
+          : tr("本机暂时不能接任务，请稍后刷新列表。")}</p>}
+        {!loading && !error && waitingElsewhere.length > 0 && <>
+          <p>{tr("已配对，未连接 · {0}", waitingElsewhere.map(n => name(n.name)).join(separator))}</p>
           <p>{tr("请在对应电脑上打开小刺，再刷新列表。")}</p>
         </>}
         {source && <div className="workspace-source">

@@ -35,7 +35,8 @@ export function ComputerSelect({ nodes, value, onChange, all, disabled }: {
       {(all || !value) && <option value="" disabled={!all}>{all ? tr("全部电脑") : tr("选择电脑")}</option>}
       {value && !nodes.some(n => n.name === value) && <option disabled value={value}>{tr("已离线 · {0}", value)}</option>}
       {nodes.map(n => <option key={n.name} disabled={!n.online} value={n.name}>
-        {n.online ? name(n.name) : n.paired ? tr("已配对，未连接 · {0}", name(n.name)) : tr("已离线 · {0}", name(n.name))}
+        {n.online ? name(n.name) : n.paired && n.this_computer ? tr("暂时不能接任务 · {0}", name(n.name))
+          : n.paired ? tr("已配对，未连接 · {0}", name(n.name)) : tr("已离线 · {0}", name(n.name))}
       </option>)}
     </select>
   </label>;
@@ -141,6 +142,7 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
       <ComputerSelect nodes={nodes} value={value} onChange={onChange} disabled={saving}/> :
       <p className="workspace-machine"><Monitor size={16} aria-hidden/>{tr("执行电脑 · {0}", computerNames(nodes)(value))}</p>}
     {!computer && <p>{!value ? tr("先选择项目要放在哪台电脑上。")
+      : nodes.some(n => n.name === value && n.paired && n.this_computer) ? tr("本机暂时不能接任务。请稍后重试，或另选电脑。")
       : nodes.some(n => n.name === value && n.paired) ? tr("请在所选电脑上打开小刺，或另选电脑。")
       : tr("电脑已离线，请刷新列表或另选电脑。")}</p>}
     {computer && !ready && <p>{projectHint(computer)}</p>}

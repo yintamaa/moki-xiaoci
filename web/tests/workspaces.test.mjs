@@ -35,12 +35,14 @@ test("the last workspace wins across reordering only if computer, name, path and
   const choose = (...nodes) => defaultWorkspace(workspaceChoices(nodes), last, () => true);
   assert.equal(choose(desk,home).node,home);
   assert.equal(choose(home,desk).node,home);
-  assert.equal(choose(desk,{...home,online:false}).node,desk);
-  assert.equal(choose(desk,{...home,name:"another"}).node,desk);
+  assert.equal(choose(desk,{...home,online:false}),undefined);
+  assert.equal(choose(desk,{...home,name:"another"}),undefined);
+  assert.equal(choose({...desk,info:home.info}),undefined);
+  assert.equal(choose(desk),undefined);
   for (const diff of [{path:"/changed"}, {worktree:false}, {name:"new"}]) {
-    assert.equal(choose(desk,{...home,info:{workspaces:[{...project,...diff}]}}).node,desk);
+    assert.equal(choose(desk,{...home,info:{workspaces:[{...project,...diff}]}}),undefined);
   }
-  assert.equal(choose(desk,{...home,info:{},workspace_restart:true,pending_workspaces:[project]}).node,desk);
+  assert.equal(choose(desk,{...home,info:{},workspace_restart:true,pending_workspaces:[project]}),undefined);
   assert.equal(choose(desk,home).node,home);
 });
 

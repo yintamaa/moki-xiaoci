@@ -31,7 +31,7 @@ export const settings = {
   "重选工作区": "Change workspace",
   "读取失败": "Couldn’t load",
   "选择工作区": "Select workspace",
-  "上次的工作区不可用，请核对当前工作区。": "Your last workspace is unavailable. Check the current workspace before sending.",
+  "上次的工作区暂不可用。请选择其他工作区，或等原工作区恢复。": "Your last workspace is unavailable. Choose another workspace or wait for it to reconnect.",
   "搜索电脑或工作区": "Find a computer or workspace",
   "重新选择执行电脑 / 工作区": "Change computer or workspace",
   "执行电脑 / 工作区，{0} / {1}": "Computer / workspace, {0} / {1}",
