@@ -699,7 +699,7 @@ final class PairingTests: XCTestCase {
         app.launch()
         XCTAssertTrue(create.waitForExistence(timeout: 10))
         create.tap()
-        XCTAssertTrue(control("上次的工作区暂不可用").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("「笔记本」未连接。要用「sample」").waitForExistence(timeout: 10))
         XCTAssertTrue(control("执行电脑 / 工作区，选择工作区").exists)
         firstMessage.tap()
         firstMessage.typeText("wait186")

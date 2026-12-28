@@ -97,7 +97,11 @@ export function watchWorkspaceIdentity(phoneRefreshSeconds: number | undefined, 
       // need not emit a local event, so recheck iOS after an idle interval.
       if (ios) next = setTimeout(check, phoneRefreshSeconds * 1000);
     } catch {
-      if (active) next = setTimeout(check, 10000);
+      if (!active) return;
+      // A project list can still load when the current workbench name
+      // and its link to another computer are no longer confirmed.
+      if (phone) update({});
+      next = setTimeout(check, 10000);
     } finally {
       clearTimeout(timeout);
       current = undefined;

@@ -73,6 +73,40 @@ test("an open Android page follows joining, renaming and leaving without switchi
   assert.deepEqual(requests.map(r => r.url), Array(5).fill("/api/device/info"));
 });
 
+for (const ios of [false, true]) test((ios ? "iOS" : "Android") + " drops outdated workspace names until a successful refresh", async t => {
+  const watch = await workspace(t);
+  let status = 200;
+  const updates = [];
+  const local = {workspace:"Laptop"};
+  const joined = {...local,receivesElsewhere:true,sharedWorkspaceName:"Studio"};
+  let info = joined;
+  if (ios) {
+    window.LifeAgentPair = {ios:true, postMessage(raw) {
+      const {id} = JSON.parse(raw);
+      this.onmessage({data:JSON.stringify({id, status, body:JSON.stringify(info)})});
+    }};
+  } else {
+    globalThis.EventSource = class extends EventTarget { close() {} };
+    window.LifeAgentPair = {};
+    t.mock.method(globalThis, "fetch", async () => Response.json(info, {status}));
+  }
+  const stop = watch(30, value => updates.push(value));
+  await flush();
+  for (const code of [403, 503, 401]) {
+    assert.deepEqual(updates.at(-1),joined);
+    status = code;
+    window.dispatchEvent(new Event("lifeagent:tools"));
+    await flush();
+    assert.deepEqual(updates.at(-1),{});
+    status = 200;
+    if (code === 401) info = local;
+    t.mock.timers.tick(10000);
+    await flush();
+    assert.deepEqual(updates.at(-1), info);
+  }
+  stop();
+});
+
 test("iOS coalesces bridge bursts and rechecks quiet changes, without polling desktop pages", async t => {
   const watch = await workspace(t);
   const requests = [], updates = [];

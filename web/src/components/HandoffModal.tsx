@@ -1,7 +1,7 @@
 import { tr } from "@life-agent/language/locale";
 import { computerNames } from "../packages/workspace-picker/computer";
 import { DeskActions, PairingURL } from "../packages/desk";
-import { Workspace, workspaceRecovery } from "../packages/workspaces";
+import { Workspace, phoneSessionLocation, workspaceRecovery } from "../packages/workspaces";
 import { dispatchChoice, type DispatchChoice } from "../packages/team-dispatch";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { queueKey, sendOnEnter } from "../packages/composer";
@@ -18,7 +18,7 @@ import { newDraftKey, useTaskDraft } from "../lib/useTaskDraft";
 import { lastWorkspace } from "../lib/useSessionDraft";
 import { useRetryOnReconnect } from "../lib/sessionSync";
 import {
-  WorkspacePicker, workspaceChoices, defaultWorkspace, onlyWorkspace,
+  WorkspacePicker, workspaceChoices, defaultWorkspace, onlyWorkspace, unavailableWorkspaceHint,
   matchesSelection, workspaceKey, type Project,
 } from "../packages/workspace-picker";
 import { api, ApiError, agentsDisabled, missingReceipt, newOpKey, folderActions, watchNodes } from "../api";
@@ -303,15 +303,19 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
     }
   };
 
-  const noNode = nodes !== null && options.length === 0;
+  const noProjects = nodes !== null && options.length === 0;
   const notice = workspaceNotice(chosen ? [chosen.node] : nodes ?? []);
   const workspace = useContext(Workspace);
   const pairing = useContext(PairingURL);
-  const recovery = !loadErr && nodes && !nodes.some(n => n.online)
+  const workspaceLink = newSession ? phoneSessionLocation(workspace) : undefined;
+  const recovery = !loadErr && nodes && (!nodes.some(n => n.online) || (workspaceLink && noProjects))
     ? workspaceRecovery(workspace, nodes.length ? undefined : pairing) : undefined;
-  const workspaceLink = newSession && workspace?.native && workspace.receivesElsewhere
-    ? { name: workspace.name, href: workspace.native } : undefined;
-  const needsWorkspace = !noNode && !target && nodes && !loadErr;
+  const needsWorkspace = !noProjects && !target && nodes && !loadErr;
+  // An empty list of projects can still include a known, sleeping computer.
+  // Keep the switch-back instructions when this client is on the wrong workbench.
+  const switchBack = recovery && (workspace?.receivesElsewhere || (!workspace?.shared && workspace?.desktop?.href));
+  const unavailable = newSession && nodes?.length && !loading && !loadErr && !switchBack && (missingTarget || (last && !target))
+    ? unavailableWorkspaceHint(nodes, target, last) : "";
   const selectedError = chosen?.node.info?.runtimes?.find(item => item.name === runtime && inProject(item, chosen.ws.name))?.error;
   const title = template ? template.name : conv ? tr("交给 Agent") : tr("新建任务");
   const computerName = computerNames(nodes ?? []);
@@ -354,21 +358,20 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
         <p>{tr("发送第一条消息后创建会话")}</p>
       </div>
       <div className="first-message">
-        {last && needsWorkspace && !loading && <div role="status" className="workspace-notice">
-          {tr("上次的工作区暂不可用。请选择其他工作区，或等原工作区恢复。")}
-          <button type="button" className="btn btn-quiet" onClick={() => loadNodes()}>{tr("刷新列表")}</button>
+        {workspaceLink && nodes && !loading && !loadErr && !recovery && <div className="workspace-notice" role="status">
+          {workspaceLink.hint}
+          <a className="btn btn-quiet" href={workspaceLink.href}>{tr("切换工作台")}</a>
         </div>}
-        {nodes && !loading && !ready && !verifying && !needsWorkspace && <div role="status" className="workspace-notice">
-          {loadErr || recovery?.hint || (missingTarget ? tr("原工作区离线或位置已更改。请刷新列表或重新选择工作区。")
-            : chosen?.pending ? tr("工作区已保存。任务、待发和审批结束后，请完整重启电脑工作台，再刷新列表。")
+        {nodes && !loading && !ready && !verifying && (!needsWorkspace || unavailable) && <div role="status" className="workspace-notice">
+          {loadErr || unavailable || recovery?.hint || (chosen?.pending ? tr("工作区已保存。任务、待发和审批结束后，请完整重启电脑工作台，再刷新列表。")
             : selectedError || (chosen && !chosen.node.info?.runtimes?.some(r => !r.error && inProject(r, chosen.ws.name))
               ? runtimeRows(toolTarget(chosen.node, chosen.ws.name)).some(row => row.selectable)
                 ? tr("选择运行工具即可在当前项目启用，发送后才会开始会话。")
                 : tr("工作区已连接。打开「管理工具」查看检测结果或启用工具。") : workspaceHint))}
-          {(loadErr || missingTarget || chosen?.pending || noNode) &&
+          {(loadErr || unavailable || chosen?.pending || noProjects) &&
             <button type="button" className="btn btn-quiet" onClick={() => loadNodes()}>{loadErr ? tr("重试") : tr("刷新列表")}</button>}
           {recovery ? <a className="btn btn-quiet" href={recovery.href}>{recovery.label}</a>
-            : <a className="btn btn-quiet" href="#/settings?setup=agent">{tr("AI 工具与项目")}</a>}
+            : (!unavailable || noProjects) && <a className="btn btn-quiet" href="#/settings?setup=agent">{tr("AI 工具与项目")}</a>}
         </div>}
         {err && <div role="alert" className="composer-err">{err}</div>}
         {nativeNotice && chosen && <p role="status">{nativeNotice}</p>}
@@ -430,7 +433,7 @@ export function HandoffModal({ newSession, requestedTool, personalID, initialIns
                   aria-disabled={presetQuery.busy && !presetQuery.slow} onClick={() => void presetQuery.retry()}>
                   {presetQuery.busy && !presetQuery.slow ? tr("重试中…") : tr("重试预设")}
                 </button>}
-                {!custom && <button type="button" className="btn btn-quiet" disabled={busy || noNode}
+                {!custom && <button type="button" className="btn btn-quiet" disabled={busy || noProjects}
                   onClick={() => { setCollapsed(true); setChoice(CUSTOM); }}>{tr("改用自定义")}</button>}
               </div>}
             </div>

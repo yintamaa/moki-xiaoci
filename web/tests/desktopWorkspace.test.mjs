@@ -318,6 +318,29 @@ test("an empty, offline or projectless workspace gives the correct next step on 
   assert.doesNotMatch(offline, /当前工作台 ·/);
 });
 
+test("a phone on a secondary with runnable projects identifies where a new conversation will stay", async t => {
+  const load = await app(t);
+  const { phoneSessionLocation } = await load("packages/workspaces/index.tsx");
+  const native = "life-agent://phone/workspaces";
+  const local = {name:"笔记本",receivesElsewhere:true,sharedWorkspaceName:"书房"};
+  assert.equal(phoneSessionLocation(local),undefined);
+  assert.equal(phoneSessionLocation({...local,native,receivesElsewhere:false}),undefined);
+  const phone = {...local,native};
+  assert.deepEqual(phoneSessionLocation(phone), {
+    name:"笔记本",href:native,hint:"新会话将保存在「笔记本」。共同会话在「书房」。"
+  });
+  for (const sharedWorkspaceName of ["笔记本",undefined,""]) {
+    assert.equal(phoneSessionLocation({...phone,sharedWorkspaceName}).hint,
+      "新会话将保存在「笔记本」。共同会话在另一个工作台。");
+  }
+  const { initLanguage, selectLanguage } = await load("packages/language/locale.ts");
+  initLanguage((await load("i18n/en.ts")).english);
+  selectLanguage("en");
+  try {
+    assert.match(phoneSessionLocation({...phone,sharedWorkspaceName:"Studio"}).hint,/saved in “笔记本”.*Shared conversations are in “Studio”/);
+  } finally { selectLanguage("zh-CN"); }
+});
+
 test("a paired computer survives a host restart as a named status, never a project or a draft destination", async t => {
   const load = await app(t);
   const { WorkspacePicker, WorkspaceSetup, workspaceChoices, matchesSelection, computerNames } = await load("packages/workspace-picker/index.tsx");
@@ -401,6 +424,62 @@ test("a paired computer survives a host restart as a named status, never a proje
     assert.match(menu([laptop,other]),/Waiting for a computer to connect.*Paired, not connected · Computer A12B, 客厅.*Open Moki on the paired computer, then refresh the list/);
     assert.match(menu([temporary]), /Offline · studio/);
     assert.match(menu([primary,waking]),/This computer can’t run tasks yet.*primary computer/);
+  } finally { selectLanguage("zh-CN"); }
+});
+
+test("a waiting draft names its own computer and distinguishes reconnecting from choosing again", async t => {
+  const load = await app(t);
+  const { unavailableWorkspaceHint: hint, workspaceIdentity, workspaceKey } = await load("packages/workspace-picker/index.tsx");
+  const project = {name:"repo",path:"/private/repo",worktree:true};
+  const host = {name:"local",online:true,display_name:"书房",workspace_host:true,info:{workspaces:[project]}};
+  const laptop = {name:"node-fe123456",online:false,paired:true,display_name:"笔记本"};
+  const last = workspaceIdentity(laptop.name,project);
+  const key = workspaceKey(laptop.name,project.name);
+  const saved = workspaceIdentity(host.name,project);
+  const empty = hint([host,laptop],"",last);
+  assert.match(empty,/笔记本.*未连接.*repo.*打开小刺.*另选工作区/);
+  assert.doesNotMatch(empty,/书房|private|node-/);
+  assert.equal(hint([host,laptop],key,saved),empty);
+  assert.match(hint([host,{...laptop,this_computer:true}],"",last),/笔记本（本机）.*暂时不能接任务.*repo/);
+  assert.doesNotMatch(hint([host,{...laptop,this_computer:true}],key,null),/打开小刺/);
+  assert.match(hint([host,{...laptop,paired:false}],"",last),/笔记本.*已离线.*repo/);
+  const back = {...laptop,online:true,display_name:"旅行电脑",info:{workspaces:[project]}};
+  assert.equal(hint([host,back],"",last),"");
+  for (const ws of [{...project,path:"/new"}, {...project,worktree:false}]) {
+    const changed = {...back,info:{workspaces:[ws]}};
+    for (const [target,previous] of [["",last],[key,saved]]) {
+      const moved = hint([host,changed],target,previous);
+      assert.match(moved,/旅行电脑 \/ repo.*目录或副本设置已变.*重新选择/);
+      assert.doesNotMatch(moved,/等待|恢复|private|new|笔记本/);
+    }
+  }
+  assert.match(hint([host,{...back,info:{}}],"",last),/旅行电脑.*已连接.*找不到项目.*repo/);
+  const noProjects = {...host,info:{}};
+  for (const nodes of [[laptop],[noProjects,laptop],[{...host,online:false},laptop]]) {
+    const waiting = hint(nodes,"",last);
+    assert.match(waiting,/笔记本.*未连接.*repo.*打开小刺/);
+    assert.doesNotMatch(waiting,/另选|添加工作区/);
+    assert.equal(hint(nodes,key,null),waiting);
+  }
+  const pending = {...back,info:{},workspace_restart:true,pending_workspaces:[project]};
+  assert.match(hint([pending],"",last),/旅行电脑 \/ repo.*重启电脑工作台/);
+  assert.match(hint([{...host,display_name:"笔记本"},laptop],"",last),/另一台「笔记本」.*repo/);
+  assert.match(hint([noProjects,{...back,info:{}}],"",last),/旅行电脑.*找不到项目.*repo/);
+  const replaced = {...back,name:"node-ea123456",display_name:"笔记本"};
+  const revoked = hint([host,replaced],"",last);
+  assert.match(revoked,/找不到原来的执行电脑.*另选工作区/);
+  assert.doesNotMatch(hint([noProjects],"",last),/另选|笔记本|repo|node-/);
+  assert.doesNotMatch(revoked,/笔记本|repo|private|node-/);
+  for (const invalid of ["x","null","{}",'["local","old"]','["local","old","path",1]']) {
+    assert.equal(hint([host],"",invalid),"找不到原工作区。请重新选择工作区。");
+  }
+  const { initLanguage, selectLanguage } = await load("packages/language/locale.ts");
+  initLanguage((await load("i18n/en.ts")).english);
+  selectLanguage("en");
+  try {
+    assert.match(hint([host,laptop],"",last),/笔记本 is disconnected.*Open Moki.*repo/);
+    assert.match(hint([host,{...laptop,this_computer:true}],key,null),/this computer.*run tasks yet.*repo/);
+    assert.match(hint([host],key,null),/no longer listed.*choose another workspace/);
   } finally { selectLanguage("zh-CN"); }
 });
 

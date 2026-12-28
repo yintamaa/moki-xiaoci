@@ -6,11 +6,11 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-186 | 同一工作台跨电脑和手机续聊、选机执行与外置盘访问 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-186.md) | 实体副机原入口可读两台电脑及旧会话。已修复重连改选同名项目和读目录失败误登记。异机反向派发、iOS 实机及 SSH 读盘待验 |
+| TASK-186 | 同一工作台跨电脑和手机续聊、选机执行与外置盘访问 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-186.md) | 实体副机原入口可读旧会话及两台电脑。主机两条 SSH 入口和 SFTP 外置盘读写恢复。待副机上线复验异机反向派发和 SSH，iOS 界面未验 |
 | TASK-185 | 小刺个性化与八小时自迭代实测 | in_progress | P0 | agent | 2026-12-27 | [context](context/TASK-185.md) | 个人偏好、短名、今日重点已上线，Android 0.6.9 已发。四种工具验证学习、回顾与交付汇报，旧候选已改为先复现，回顾先显示依据。Mac 正式回顾约 13 秒收到完整回复。问偏好是否生效能核对原答复，查询不再增加使用次数 |
 | TASK-184 | 晚间 RSI 选题、运行条件与验证方案 | completed | P1 | agent | 2026-12-27 | [context](context/TASK-184.md) | PA 24 例对照定位 4 处差异，已核对工作台命名、跨端路径和巡检前提。交付评估方案，未启动调度 |
 | TASK-183 | 新建会话默认上次工作区，原窗口连接成功后收起提示 | in_progress | P0 | agent | 2026-12-27 | [context](context/TASK-183.md) | 本机已热更新。正式页面、Android 正式包重开、断开重连与升级保留配对通过。iOS 缺模拟器运行时，界面待验 |
-| TASK-182 | 同一工作台选电脑、浏览和创建工作区并免逐次审批启动 | in_progress | P0 | agent | 2026-12-27 | [context](context/TASK-182.md) | 本机节点已升级，原线程恢复，目录浏览通过。另一台电脑需更新节点，iOS 界面等验收仍待补齐 |
+| TASK-182 | 同一工作台选电脑、浏览和创建工作区并免逐次审批启动 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-182.md) | 副机常驻节点已更新，实机两台电脑同名项目可区分。异机反向派发、iOS 界面和工具限制见 TASK-186 |
 | TASK-181 | 排查手机端样式错位 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-181.md) | 会话与更多已热更新，Android 360、411dp 通过。待核实首页重影与 iOS 界面 |
 | TASK-180 | 简化工作台切换和电脑接单来源 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-180.md) | 本机 Hub 已更新，Android 0.6.8 覆盖升级通过。Windows x64 解压包 6f7fa445 已核对，Windows 和 iOS 待整机验证，常驻节点待空闲重启 |
 | TASK-179 | 部署最新小刺并核对 Tailscale 跨机连接 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-179.md) | 本机 Hub、常驻节点、执行器及共享页面已更新至 e6920c8。重启后自动连回原接单来源，保留 40 条任务关联。跨网与真机仍待验 |

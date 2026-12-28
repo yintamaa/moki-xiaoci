@@ -1,6 +1,6 @@
 import { tr } from "@life-agent/language/locale";
 import { createContext, useContext } from "react";
-import type { ComputerIdentity } from "./choices";
+import { rememberedWorkspaceKey, workspaceChoices, workspaceIdentity, type Computer, type ComputerIdentity } from "./choices";
 
 // "local" identifies the host's node, not necessarily the user's computer.
 // Only the server knows where the current page is being viewed.
@@ -47,3 +47,36 @@ export function computerNames(nodes: readonly ComputerIdentity[]) {
 
 export const ComputerNames = createContext(computerNames([]));
 export const useComputerName = () => useContext(ComputerNames);
+
+// An explicit draft target takes precedence over another tab's preference.
+// Never infer the original computer by matching a project or display name.
+export function unavailableWorkspaceHint(nodes: readonly Computer[], target: string, last: string | null) {
+  const [id, project, extra] = (target || rememberedWorkspaceKey(last ?? "")).split("\0");
+  if (!id || !project || extra !== undefined)
+    return tr("找不到原工作区。请重新选择工作区。");
+  const hasOther = workspaceChoices(nodes).some(choice => !choice.pending);
+  const suggest = (text: string) => hasOther ? tr("{0}也可以另选工作区。", text) : text;
+  const node = nodes.find(n => n.name === id);
+  if (!node) return suggest(tr("找不到原来的执行电脑。请检查它是否已连接到这个工作台。"));
+  const name = computerNames(nodes)(id);
+  if (!node.online) {
+    if (node.this_computer)
+      return suggest(tr("「{0}」暂时不能接任务。请等「{1}」恢复。", name, project));
+    if (!node.paired)
+      return suggest(tr("「{0}」已离线。请等电脑上线再用「{1}」。", name, project));
+    const sameName = nodes.some(n => n !== node && (n.this_computer || n.workspace_host) &&
+      (n.display_name?.trim() || n.name) === name);
+    return suggest(sameName
+      ? tr("另一台「{0}」未连接。要用「{1}」，请在那台电脑上打开小刺。", name, project)
+      : tr("「{0}」未连接。要用「{1}」，请在那台电脑上打开小刺。", name, project));
+  }
+  const current = node.info?.workspaces?.find(ws => ws.name === project);
+  if (!current) {
+    if (node.workspace_restart && node.pending_workspaces?.some(ws => ws.name === project))
+      return tr("「{0} / {1}」等待生效。任务、待发和审批结束后，请完整重启电脑工作台。", name, project);
+    return suggest(tr("「{0}」已连接，找不到项目「{1}」。请核对这台电脑的项目设置。", name, project));
+  }
+  // The exact preference is about to be restored by the composer.
+  if (!target && workspaceIdentity(id, current) === last) return "";
+  return tr("「{0} / {1}」的目录或副本设置已变。请核对后重新选择工作区。", name, project);
+}

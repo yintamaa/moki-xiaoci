@@ -11,6 +11,19 @@ type Current = {
 };
 export const Workspace = createContext<Current | undefined>(undefined);
 
+// A phone can still run tasks on a secondary workbench. Choosing an
+// executor there does not move the new conversation to the shared one.
+export function phoneSessionLocation(current?: Current) {
+  if (!current?.native || !current.receivesElsewhere) return;
+  const other = current.sharedWorkspaceName;
+  return {
+    name: current.name, href: current.native,
+    hint: other && other !== current.name
+      ? tr("新会话将保存在「{0}」。共同会话在「{1}」。", current.name, other)
+      : tr("新会话将保存在「{0}」。共同会话在另一个工作台。", current.name),
+  };
+}
+
 // A secondary computer can still have projects of its own. Its projects
 // do not tell a phone where the shared sessions are saved.
 export function homeConnection(current?: Current, nodes: readonly {

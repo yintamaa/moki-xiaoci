@@ -48,6 +48,19 @@ export function workspaceIdentity(node: string, ws: Project) {
   return JSON.stringify([node, ws.name, ws.path, !!ws.worktree]);
 }
 
+// A saved project may explain why a draft is waiting. Only a current
+// workspaceChoices entry can be used for selection or dispatch.
+export function rememberedWorkspaceKey(last: string) {
+  try {
+    const parts: unknown = JSON.parse(last);
+    if (Array.isArray(parts) && parts.length === 4 && typeof parts[3] === "boolean" &&
+      parts.slice(0, 3).every(value => typeof value === "string" && value && !value.includes("\0"))) {
+      return workspaceKey(parts[0], parts[1]);
+    }
+  } catch { /* Older or incomplete preferences have no reliable label. */ }
+  return "";
+}
+
 export function defaultWorkspace<T extends WorkspaceChoice>(
   choices: readonly T[], last: string | null, usable: (choice: T) => boolean,
 ): T | undefined {

@@ -299,10 +299,14 @@ func TestPhoneSimulator(t *testing.T) {
 				}
 				child := op.Node == "studio" && op.Path == filepath.Join(studioConfig.ProjectFolders.Roots[0], "existing")
 				if child && op.Action == "browse" && childReadFailed.CompareAndSwap(false, true) {
+					t.Log("First open of the selected child folder returned 503")
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusServiceUnavailable)
 					fmt.Fprint(w, `{"error":"读取子文件夹失败，请重试。"}`)
 					return
+				}
+				if child && op.Action == "browse" {
+					t.Log("Phone retried the selected child folder")
 				}
 				if op.Action == "bind" && !child {
 					t.Error("phone registered the wrong directory")

@@ -359,7 +359,7 @@ def verify_remote_project():
     find("读取子文件夹失败，请重试。")
     if any(n.get("text") in ("使用「Shared」", "使用「existing」") for n in snapshot(reader)):
         raise RuntimeError("A directory can still be registered after a failed read")
-    find("重试", tap=True, clickable=True)
+    find("重试", tap=True, clickable=True, alongside="取消")
     # Wait for the actual child, not the parent's same-position action.
     find("使用「existing」", tap=True, clickable=True)
     find("执行电脑 / 工作区，笔记本 / existing", tap=True, match="contains")
@@ -435,10 +435,10 @@ def verify_remote_project():
     marker = sys.argv[3] + ".node"
     try:
         with open(marker, "x", encoding="utf-8"):
-            find("原工作区离线或位置已更改", match="contains")
+            find("「笔记本」未连接。要用「sample」", match="contains")
             find("返回", tap=True, clickable=True)
             find("新建会话", tap=True, clickable=True)
-            find("上次的工作区暂不可用", match="contains")
+            find("「笔记本」未连接。要用「sample」", match="contains")
             find("执行电脑 / 工作区，选择工作区", match="contains")
             find("android.widget.EditText", tap=True, clickable=True)
             shell("input", "text", "wait186")
@@ -560,6 +560,11 @@ def verify_workspaces(draft):
     find("切换工作台，当前为笔记本", match="contains")
     find("请切到「书房工作台」查看共同会话", match="contains")
     find("新建会话", tap=True, clickable=True)
+    # A usable local executor must not hide where this conversation will stay.
+    find("新会话将保存在「笔记本」。共同会话在「书房工作台」。", match="contains")
+    find("切换工作台", tap=True)
+    find("笔记本 · 当前")
+    find("保留当前连接", tap=True)
     find("执行电脑 / 工作区，资料机 / sample", tap=True, match="contains")
     find("当前工作台 · 笔记本", match="contains")
     find("切换工作台", tap=True)
