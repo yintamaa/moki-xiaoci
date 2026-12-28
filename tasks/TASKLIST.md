@@ -7,7 +7,7 @@
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-193 | 工作区首响应和长任务等待 | completed | P0 | agent | 2026-12-29 | [context](context/TASK-193.md) | 本机新开 6.5 秒、续聊 7.0 秒，35 秒作业一次 shell 等完 |
-| TASK-189 | 会话上下键找回历史发言与终端编辑快捷键 | in_progress | P1 | agent | 2026-12-29 | [context](context/TASK-189.md) | 正式 Chrome 上下键、Ctrl+P/N 和 Esc 通过，Web 312 项通过，手机复验中 |
+| TASK-189 | 会话上下键找回历史发言与终端编辑快捷键 | in_progress | P1 | agent | 2026-12-29 | [context](context/TASK-189.md) | 已上线，Chrome 与 Android 15 模拟器按键通过，签名版可找回电脑发言。iOS 设备、Windows 和 TRAE CLI 真会话仍缺验收 |
 | TASK-188 | 自建公网中继接入在用工作台 | in_progress | P0 | agent | 2026-12-29 | [context](context/TASK-188.md) | 9d3dfe74 已上线，公网并发 12/12，Android 正式包与电脑续聊、Swift 核心重连通过。iOS 原生界面受本机运行环境限制 |
 | TASK-187 | 添加工作区分开本机和远程目录 | in_progress | P0 | agent | 2026-12-29 | [context](context/TASK-187.md) | 双机 a9ab94c4，笔记本从共享原入口连续读取本机、主机、本机目录均为 200。未操作实体屏幕，移动端整套验收未通过 |
 | TASK-186 | 同一工作台跨电脑和手机续聊、选机执行与外置盘访问 | in_progress | P0 | agent | 2026-12-29 | [context](context/TASK-186.md) | 双机 Hub、当前执行器和笔记本常驻 a9ab94c4。原首页六轮就绪，原线程收到追问一次。主机常驻保留原窗口，实体手机待验 |
