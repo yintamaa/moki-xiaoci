@@ -50,4 +50,26 @@ public struct WorkbenchNotice: Identifiable, Sendable {
               let taskID else { return nil }
         return "#/todo?t=\(taskID)"
     }
+
+    /// Navigate only in the current, ready workbench. Pass the verified route
+    /// as a separate WebKit argument. An active native approval sheet can hide
+    /// its web view until this explicit navigation succeeds. A banner still
+    /// requires a visible page.
+    public static let navigationScript = """
+        if (location.protocol !== scheme || location.host !== host || !window.LifeAgentPair ||
+            (!fromApproval && document.hidden) || !document.querySelector('#root > *')) return 'loading';
+        const more = fromApproval && history.state?.morePages && document.querySelector('dialog.more-pages[open]');
+        if (document.querySelector('dialog[open]') && (fromApproval
+            ? !more || document.querySelector('dialog[open]:not(.more-pages)')
+            : !history.state?.workbenchTab)) return 'dialog';
+        if (document.querySelector('.new-session[aria-busy="true"]')) return 'busy';
+        if (location.hash !== route || history.state?.morePages || history.state?.workbenchTab) {
+            const oldURL = location.href;
+            if (more) history.replaceState({ sessionFrom: location.hash }, '', route);
+            else history.pushState({ sessionFrom: location.hash }, '', route);
+            window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+            window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: location.href }));
+        }
+        return 'opened';
+    """
 }

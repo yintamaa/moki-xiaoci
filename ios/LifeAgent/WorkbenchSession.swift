@@ -293,23 +293,8 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
         }
         openingNotice = notice.id
         if !fromApproval { noticeHint = nil }
-        web.callAsyncJavaScript("""
-            if (location.protocol !== scheme || location.host !== host || !window.LifeAgentPair ||
-                document.hidden || !document.querySelector('#root > *')) return 'loading';
-            const more = fromApproval && history.state?.morePages && document.querySelector('dialog.more-pages[open]');
-            if (document.querySelector('dialog[open]') && (fromApproval
-                ? !more || document.querySelector('dialog[open]:not(.more-pages)')
-                : !history.state?.workbenchTab)) return 'dialog';
-            if (document.querySelector('.new-session[aria-busy="true"]')) return 'busy';
-            if (location.hash !== route || history.state?.morePages || history.state?.workbenchTab) {
-                const oldURL = location.href;
-                if (more) history.replaceState({ sessionFrom: location.hash }, '', route);
-                else history.pushState({ sessionFrom: location.hash }, '', route);
-                window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
-                window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: location.href }));
-            }
-            return 'opened';
-        """, arguments: ["scheme": Self.scheme + ":", "host": host, "route": route, "fromApproval": fromApproval],
+        web.callAsyncJavaScript(WorkbenchNotice.navigationScript,
+            arguments: ["scheme": Self.scheme + ":", "host": host, "route": route, "fromApproval": fromApproval],
             in: nil, in: .page) { [weak self, weak web] result in
             guard let self, self.openingNotice == notice.id else { return }
             self.openingNotice = nil
