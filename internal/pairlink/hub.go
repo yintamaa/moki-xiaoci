@@ -424,12 +424,27 @@ func (h *Hub) restart() {
 	}
 }
 
+type relayRoute struct {
+	addr, secret, key, alias string
+	phone, managed           bool
+}
+
 func (h *Hub) waitFor(ctx context.Context, key, alias string, phone bool) {
-	addr, secret, managed := h.data.Address, h.data.Secret, h.data.Managed
-	if managed {
-		secret = ""
+	route := relayRoute{addr: h.data.Address, secret: h.data.Secret, key: key, alias: alias, phone: phone, managed: h.data.Managed}
+	if route.managed {
+		route.secret = ""
+	} else if phone && key == h.lan.pin {
+		ctx = context.WithValue(ctx, phonePoolKey{}, true)
 	}
-	go h.wait(ctx, addr, secret, key, alias, phone, managed)
+	go h.wait(ctx, route, false)
+}
+
+func (h *Hub) startSpares(ctx context.Context, route relayRoute) context.CancelFunc {
+	group, cancel := context.WithCancel(ctx)
+	for i := 1; i < phonePoolSize; i++ {
+		go h.wait(group, route, true)
+	}
+	return cancel
 }
 
 func (h *Hub) register(c *websocket.Conn, key, alias string) error {
@@ -450,15 +465,33 @@ func (h *Hub) register(c *websocket.Conn, key, alias string) error {
 	return nil
 }
 
-func (h *Hub) wait(ctx context.Context, addr, secret, key, alias string, phone, managed bool) {
+func (h *Hub) wait(ctx context.Context, route relayRoute, spare bool) {
+	key := route.key
+	// Only the main waiter reports route health. Losing a spare must not
+	// invalidate an otherwise successful end-to-end check.
+	var stopSpares context.CancelFunc
+	defer func() {
+		if stopSpares != nil {
+			stopSpares()
+		}
+	}()
 	first := true
 	delay := time.Second
 	for ctx.Err() == nil {
-		c, err := h.dialRelay(ctx, addr, "/link/wait", key, secret)
+		c, err := h.dialRelay(ctx, route.addr, "/link/wait", key, route.secret)
 		if err == nil {
+			pooled := c.Subprotocol() == phonePoolProtocol && ctx.Value(phonePoolKey{}) == true
+			if !pooled && spare {
+				c.Close()
+				return
+			}
+			if !pooled && stopSpares != nil {
+				stopSpares()
+				stopSpares = nil
+			}
 			stop := context.AfterFunc(ctx, func() { c.Close() })
-			if managed {
-				err = h.register(c, key, alias)
+			if route.managed {
+				err = h.register(c, key, route.alias)
 			}
 			c.SetReadDeadline(time.Now().Add(50 * time.Second))
 			ping := c.PingHandler()
@@ -476,10 +509,13 @@ func (h *Hub) wait(ctx context.Context, addr, secret, key, alias string, phone, 
 			}
 			if e == nil && string(b) == "ready" {
 				delay = time.Second
+				if pooled && !spare && stopSpares == nil {
+					stopSpares = h.startSpares(ctx, route)
+				}
 				h.Lock()
-				if ctx.Err() == nil {
+				if !spare && ctx.Err() == nil {
 					h.ready[key] = true
-					if phone && key == h.lan.pin && (first || h.problems[key] != "") {
+					if route.phone && key == h.lan.pin && (first || h.problems[key] != "") {
 						h.checkSoon()
 					}
 					first = false
@@ -490,10 +526,10 @@ func (h *Hub) wait(ctx context.Context, addr, secret, key, alias string, phone, 
 				if stop() && e == nil && string(b) == "start" {
 					// Rotating the discovery code does not disconnect paired nodes.
 					c.SetPingHandler(nil)
-					if phone {
-						go h.acceptPhone(c, addr)
+					if route.phone {
+						go h.acceptPhone(c, route.addr)
 					} else {
-						go h.accept(c, addr)
+						go h.accept(c, route.addr)
 					}
 					continue
 				}
@@ -502,7 +538,7 @@ func (h *Hub) wait(ctx context.Context, addr, secret, key, alias string, phone, 
 			c.Close()
 		}
 		h.Lock()
-		if ctx.Err() == nil {
+		if !spare && ctx.Err() == nil {
 			if key == h.lan.pin {
 				// A previous probe does not prove that a new tunnel works.
 				for i := range h.lan.checks {
@@ -522,7 +558,7 @@ func (h *Hub) wait(ctx context.Context, addr, secret, key, alias string, phone, 
 		case <-ctx.Done():
 			return
 		case <-time.After(delay + rand.N(delay/4)):
-			if managed {
+			if route.managed || spare {
 				delay = min(delay*2, 15*time.Second)
 			}
 		}

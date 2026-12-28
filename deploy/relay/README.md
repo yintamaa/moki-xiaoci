@@ -2,7 +2,7 @@
 
 适用于有独立域名、可以直达 TCP 443 的 Linux 主机。已在 Ubuntu 24.04 上用 Caddy 2.11.9 和本机测试 CA 验证。中继只监听回环地址。独立的 Caddy 进程负责 HTTPS，使用 TLS-ALPN-01 申请和续期证书，不监听 80。仅转发 `GET /link/wait` 和 `GET /link/join`。
 
-如果已有 HTTPS 反向代理或隧道可用，只需运行中继并按[配对指南](../../docs/pairing.md#自建公网中继)设置转发，不要再启动第二个代理占用同一地址。
+如果已有 HTTPS 反向代理或隧道可用，可以[复用已有 Nginx 入口](#复用已有-nginx-入口)或按[配对指南](../../docs/pairing.md#自建公网中继)设置转发，不要再启动第二个代理占用同一地址。
 
 ## 准备
 
@@ -53,6 +53,26 @@ curl -sS -o /dev/null -w '%{http_code}\n' -H 'X-Pair-Route: 123456789' "$url/lin
 从[工作台设备配对](../../docs/pairing.md#自建公网中继)完成注册、两端核对和连接。确认目标 Hub 能读取测试记录并在撤销后失去访问。仅在需要长期运行且验收通过后执行 `sudo systemctl enable lifeagent-relay lifeagent-relay-https`。
 
 停用时执行 `sudo systemctl disable --now lifeagent-relay-https lifeagent-relay`。保留 `/etc/lifeagent-relay` 和 `/var/lib/lifeagent-relay-https` 供恢复。永久撤下主机前移除专用 DNS 记录和防火墙规则，避免公网 IP 被重新分配后仍收到请求。
+
+## 复用已有 Nginx 入口
+
+适用于有注册密钥的自建中继。可以复用自己的 HTTPS 站点，也可以让固定域名的 HTTPS 隧道回源到已有的回环 Nginx。先确认目标站点的 `/link/wait` 和 `/link/join` 没有其他用途，记录原站点和管理入口的响应并备份配置。中继仍只监听回环。选这条路径时，无需运行 Caddy 或改动入站规则。
+
+1. 在上面的首次安装步骤中只安装 `lifeagent`、`lifeagent-relay.service` 和 `relay.env`，然后执行 `sudo systemctl daemon-reload` 和 `sudo systemctl start lifeagent-relay`。已有密钥必须保留。
+2. 将 [nginx-http.inc](nginx-http.inc)、[nginx-server.inc](nginx-server.inc) 和 [nginx-link.inc](nginx-link.inc) 放在 `/etc/lifeagent-relay/`。只让 Nginx 读取这三份配置，密钥文件保持 root 所有、权限 0600。在现有配置的两个位置各加入一行。
+
+   | 位置 | 增加的配置 |
+   | --- | --- |
+   | `http` 内、加载目标站点前 | `include /etc/lifeagent-relay/nginx-http.inc;` |
+   | 仅接收 HTTPS 流量的目标 `server` 内 | `include /etc/lifeagent-relay/nginx-server.inc;` |
+
+   两个精确匹配的 GET 入口共享每站点 96 个并发连接、每秒 30 次握手和 48 次突发额度。数字是这份示例的上限。核对站点继承的请求限制、响应头和访问控制。只把注册请求的 Authorization 传给中继，保留 Origin 供其校验，不转发站点 Cookie。参阅 [Nginx WebSocket 配置](https://nginx.org/en/docs/http/websocket.html)。
+3. 用**该实例**的用户、前缀和配置文件执行 `nginx -t`。通过后仅向该实例主进程[发送 HUP 平滑加载](https://nginx.org/en/docs/control.html)。机器上有多个 Nginx 时，默认配置可能对应另一个站点。
+4. 按[自建中继](../../docs/pairing.md#自建公网中继)配置工作台，地址填 HTTPS 根地址。检查缺密钥注册返回 403、错误方法返回 405、其他路径仍归原站点。共享站点的管理入口可能维持原有 401。核对工作台的中继自测，使用仅中继的设备配对并读取一条任务，重启中继后再读，撤销后确认拒绝访问。保持运行时执行 `sudo systemctl enable lifeagent-relay`。
+
+`/link/wait` 保留 `Sec-WebSocket-Protocol`，由自建中继和工作台协商 `moki.phone-pool.v1`。只有手机固定路由启用时才会补足最多 12 个等待连接，其他路由、旧端和未协商成功的连接仍按单连接处理。旧代理若过滤该头，单次自测仍可能通过，手机首屏并发请求却会缺少样式或数据。更新时先加载代理配置并更新中继，再更新 Hub。核对[每台 Hub 的连接占用](../../docs/pairing.md#自建公网中继)，为已接通的链路预留容量。
+
+回退时先确认有可用的其他线路，在工作台停用中继。删除这两行 include，检查并平滑加载同一实例，确认原站点响应恢复，再停用中继服务。不要用旧的整份配置覆盖期间的其他修改。
 
 ## 提供默认中继
 

@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"sync"
 	"time"
 
@@ -21,6 +22,14 @@ var upgrade = websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { retur
 var routePattern = regexp.MustCompile("^(?:[0-9]{9}|[0-9a-f]{64})$")
 
 const frameLimit = 65536
+
+// A phone's WebView can open several independent TLS connections at once.
+// Negotiate additional waiting sockets only for the private phone listener.
+// Old relays ignore the offer, and old Hubs never send it.
+const phonePoolProtocol = "moki.phone-pool.v1"
+const phonePoolSize = 12
+
+type phonePoolKey struct{}
 
 // Relay matches a waiting Hub socket with one dialing node. Only a relay
 // operator can register routes. No HTTP or TCP destination is supplied by peers.
@@ -35,7 +44,16 @@ func newRelay(secret string, managed *managedLimits) http.Handler {
 		joined  chan *websocket.Conn
 		started chan struct{}
 	}
-	waiting := map[string]*slot{}
+	waiting := map[string][]*slot{}
+	// Both a join and a disconnected waiter can remove a slot. Call under mu.
+	remove := func(key string, i int) {
+		queue := waiting[key]
+		if len(queue) == 1 {
+			delete(waiting, key)
+		} else {
+			waiting[key] = slices.Delete(queue, i, i+1)
+		}
+	}
 	slots := make(chan struct{}, 256)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /link/{role}", func(w http.ResponseWriter, r *http.Request) {
@@ -68,7 +86,11 @@ func newRelay(secret string, managed *managedLimits) http.Handler {
 			http.Error(w, "busy", 503)
 			return
 		}
-		c, err := upgrade.Upgrade(w, r, nil)
+		up := upgrade
+		if managed == nil && role == "wait" && len(key) == 64 {
+			up.Subprotocols = []string{phonePoolProtocol}
+		}
+		c, err := up.Upgrade(w, r, nil)
 		if err != nil {
 			return
 		}
@@ -81,16 +103,18 @@ func newRelay(secret string, managed *managedLimits) http.Handler {
 			entry := &slot{c, make(chan *websocket.Conn, 1), make(chan struct{}, 1)}
 			defer close(entry.started)
 			mu.Lock()
-			if waiting[key] != nil {
+			queue := waiting[key]
+			compatible := len(queue) == 0 || c.Subprotocol() == phonePoolProtocol && queue[0].socket.Subprotocol() == phonePoolProtocol
+			if !compatible || len(queue) >= phonePoolSize {
 				mu.Unlock()
 				return
 			}
-			waiting[key] = entry
+			waiting[key] = append(queue, entry)
 			mu.Unlock()
 			defer func() {
 				mu.Lock()
-				if waiting[key] == entry {
-					delete(waiting, key)
+				if i := slices.Index(waiting[key], entry); i >= 0 {
+					remove(key, i)
 				}
 				mu.Unlock()
 			}()
@@ -144,8 +168,10 @@ func newRelay(secret string, managed *managedLimits) http.Handler {
 		var peer *slot
 		for i := 0; i < 20; i++ {
 			mu.Lock()
-			peer = waiting[key]
-			delete(waiting, key)
+			if queue := waiting[key]; len(queue) != 0 {
+				peer = queue[0]
+				remove(key, 0)
+			}
 			mu.Unlock()
 			if peer != nil {
 				break
@@ -277,6 +303,9 @@ func dialTransport(ctx context.Context, address, path, key, secret string, lan b
 		h.Set("Authorization", "Bearer "+secret)
 	}
 	d := websocket.Dialer{HandshakeTimeout: 8 * time.Second, Proxy: http.ProxyFromEnvironment}
+	if path == "/link/wait" && secret != "" && ctx.Value(phonePoolKey{}) == true {
+		d.Subprotocols = []string{phonePoolProtocol}
+	}
 	if lan {
 		// LAN's outer WebSocket is only a transport. No credentials, names
 		// or RPCs are sent outside the inner mutually authenticated TLS 1.3
