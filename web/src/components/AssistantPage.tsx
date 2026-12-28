@@ -11,7 +11,8 @@ import { composerKeyDown, composerHints, sendOnEnter } from "../packages/compose
 import { useAssistantStop } from "./useAssistantStop";
 import { TurnButton, TurnOptions } from "../packages/composer/TurnStop";
 import { drafts, useHasDraft, useSessionDraft } from "../lib/useSessionDraft";
-import { ApprovalCard } from "./TaskDetail";
+import { ApprovalCard, UnconfirmedTurn } from "./TaskDetail";
+import { unconfirmedTurn } from "../packages/session-sync";
 import { useDecisions, type Decision } from "./useDecisions";
 import { RUNTIME_LABEL, sessionHref } from "../lib/task";
 import { assistantSubmissions, useAssistantModels } from "./AssistantModels";
@@ -56,7 +57,7 @@ function mood(s: AssistantState | null): { mood: HedgehogMood; line: string } {
   if (needs) return { mood: "waiting", line: tr("{0} 项任务等你确认", needs) };
   if (review) return { mood: "thinking", line: tr("{0} 项任务等小刺验收", review) };
   if (running) return { mood: "busy", line: tr("{0} 项任务进行中", running) };
-  if (s.main.status === "failed") return { mood: "worried", line: tr("上次对话中断了") };
+  if (s.main.status === "failed") return { mood: "worried", line: unconfirmedTurn(s.main.status, s.main.error) ? tr("结果待核对") : tr("上次对话中断了") };
   if (s.main.team?.goal?.state === "paused") return { mood: "idle", line: tr("目标已暂停") };
   return { mood: "happy", line: "" };
 }
@@ -257,7 +258,8 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
   const byId = new Map(notes.map((n) => [n.id, n]));
   const [open, setOpen] = useState<Record<number, boolean>>({});
   const handled = memoryReplies(events);
-  const items = events.filter((e) => ["user", "result", "assistant_actions", "supervision", "error", "memory_context", "today_context"].includes(e.type));
+  const items = events.filter((e) => e.type === "state" ? unconfirmedTurn(e.payload.text, e.payload.input)
+    : ["user", "result", "assistant_actions", "supervision", "error", "memory_context", "today_context"].includes(e.type));
   const latest = latestCheckIn(items);
   const waiting = state.busy && state.main?.status === "running" && !state.preview && !state.queued && !state.approvals?.length
     ? waitingReview(events) : undefined;
@@ -266,6 +268,7 @@ function Timeline({ events, state, notes, onPeek, peek }: { events: TaskEvent[];
       {items.map((e) => {
         const p = e.payload;
         switch (e.type) {
+          case "state": return <UnconfirmedTurn key={e.seq} task={state.main ?? undefined}/>;
           case "memory_context": return <MemoryContext key={state.main?.id + "/" + e.seq} items={p.included} interests={p.interests}
             href="#/memory" answerHref={sessionHref} watch={e === waiting ? watchTopics : undefined}/>;
           case "today_context": return <TodayLink key={e.seq} snapshot={p.check_in} latest={e === latest}/>;

@@ -302,6 +302,10 @@ button.status-item:hover { background: var(--surface-2); }
 .tl-state-label { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 80%; }
 .tl-state-detail { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .tl-state.is-failed { color: var(--err); }
+.tl-state.is-failed .tl-state-label { white-space: normal; overflow-wrap: anywhere; }
+.turn-check { min-width: 0; max-width: 100%; border-inline-start: 3px solid var(--warn); padding: 5px 12px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; white-space: normal; }
+.turn-check > span { display: block; color: var(--muted); }
+.turn-check > p { margin: 2px 0 0; }
 .tl-result { max-width: 760px; padding: 10px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: inset 3px 0 0 var(--ok); line-height: 1.6; }
 .tl-result.is-error { box-shadow: inset 3px 0 0 var(--err); }
 .tl-result-head { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 12.5px; margin-bottom: 4px; }

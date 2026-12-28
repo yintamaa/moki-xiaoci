@@ -361,6 +361,8 @@ export const chat = {
   "开始运行": "Started",
   "本轮结束": "Turn ended",
   "运行失败": "Run failed",
+  "结果待核对": "Check the outcome",
+  "执行电脑已重连，无法确认这轮任务是否完成。请先核对结果，再决定是否重试。": "The computer reconnected. We couldn’t confirm whether this turn finished. Check the outcome before retrying.",
   "已追加到本轮": "Added to this turn",
   "思考": "Thinking",
   "结果": "Result",

@@ -245,7 +245,7 @@ func (m *Manager) acceptRemote(ctx context.Context, link *remoteLink, f node.Fra
 }
 
 func (m *Manager) missingTurn(ctx context.Context, id string) error {
-	reason := "节点重连后未找到运行中的任务，也没有收到结束回执，请检查已有产物后决定是否重试"
+	reason := "执行电脑已重连，无法确认这轮任务是否完成。请先核对结果，再决定是否重试。"
 	return m.SessionEvent(ctx, id, agent.Event{Type: node.EvState, Text: node.StateFailed, Input: reason, IsError: true, At: time.Now()})
 }
 

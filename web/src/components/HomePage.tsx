@@ -1,6 +1,7 @@
 import { Workspace, WorkspaceSwitch, homeConnection } from "../packages/workspaces";
 import { ApprovalSource } from "./ApprovalSource";
 import { useDecisions } from "./useDecisions";
+import { unconfirmedTurn } from "../packages/session-sync";
 import { tr, locale } from "@life-agent/language/locale";
 import { isAndroidApp, isIOSApp } from "../lib/push";
 import { StartHere } from "../packages/onboarding";
@@ -507,7 +508,7 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
                   <li key={t.id}>
                     <button className="ask ask-row" onClick={() => onPreview(t.id)}>
                       <AlertTriangle size={15} className="ask-icon tone-err" />
-                      <span className="ask-title"><b className="ask-kind">{tr("任务失败")}</b> · {t.title}</span>
+                      <span className="ask-title"><b className="ask-kind">{unconfirmedTurn(t.status, t.error) ? tr("结果待核对") : tr("任务失败")}</b> · {t.title}</span>
                       <span className="ask-time">{relTime(t.updated_at)}</span>
                     </button>
                   </li>

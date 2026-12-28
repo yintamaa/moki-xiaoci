@@ -31,7 +31,7 @@ import { canContinue, countdown, extractReply, isLead, isLive, RUNTIME_LABEL, sp
 import { PLATFORM } from "../platform";
 import type { Approval, Conversation, Task, TaskEvent } from "../types";
 import { useStatusRead, useTranscript, refreshTranscript, useFollowTail, taskDetailDenied, taskDetailConfirmed } from "../lib/sessionSync";
-import { confirmedControls } from "../packages/session-sync";
+import { confirmedControls, confirmedResult, unconfirmedTurn } from "../packages/session-sync";
 
 /** Preserve literal user text and fences unless it contains a table, image or schedule. */
 export function RichText({ text, session, seq }: { text: string; session?: string; seq?: number }) {
@@ -223,6 +223,15 @@ export function ApprovalCard({ ev, approval, task, onDecided }: { ev: TaskEvent;
   );
 }
 
+export function UnconfirmedTurn({ task }: { task?: Pick<Task, "node" | "workspace" | "runtime"> }) {
+  const computer = useComputerName();
+  return <div className="turn-check" role="status">
+    <strong>{tr("结果待核对")}</strong>
+    {task && <span>{[computer(task.node), task.workspace, RUNTIME_LABEL[task.runtime] ?? task.runtime].filter(Boolean).join(" · ")}</span>}
+    <p>{tr("执行电脑已重连，无法确认这轮任务是否完成。请先核对结果，再决定是否重试。")}</p>
+  </div>;
+}
+
 function StateDivider({ ev }: { ev: TaskEvent }) {
   const s = ev.payload.text;
   const label = s === "running" ? tr("开始运行") : s === "idle" ? tr("本轮结束") : s === "failed" ? tr("运行失败") : s === "cancelled" ? tr("已取消") : s;
@@ -236,7 +245,7 @@ function StateDivider({ ev }: { ev: TaskEvent }) {
   );
 }
 
-export function EventView({ ev, learned, session, latest }: { ev: TaskEvent; learned?: boolean; session?: string; latest?: boolean }) {
+export function EventView({ ev, learned, session, latest, task }: { ev: TaskEvent; learned?: boolean; session?: string; latest?: boolean; task?: Task }) {
   const p = ev.payload;
   switch (ev.type) {
     case "today_context":
@@ -255,6 +264,7 @@ export function EventView({ ev, learned, session, latest }: { ev: TaskEvent; lea
         </details>
       );
     case "state":
+      if (unconfirmedTurn(p.text, p.input)) return <UnconfirmedTurn task={task}/>;
       return <StateDivider ev={ev} />;
     case "log":
       return <div className="tl-log">{p.text}</div>;
@@ -424,7 +434,7 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const handled = useMemo(() => memoryReplies(events), [events]);
   const latest = useMemo(() => latestCheckIn(events), [events]);
   const byId = useMemo(() => Object.fromEntries(approvals.map((a) => [a.id, a])), [approvals]);
-  const reply = task?.conversation_id ? extractReply(task.result) : null;
+  const reply = task?.conversation_id && !err && !syncError && loaded && confirmedResult(task, events) ? extractReply(task.result) : null;
 
   const act = (fn: () => Promise<unknown>, send = false) => {
     setActionErr("");
@@ -491,7 +501,8 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
     <button type="button" className="btn btn-ghost" onClick={() => void load()}>{tr("重试")}</button>
   </div>;
   if (!task || task.id !== taskId) return <div className="thread-empty">{tr("加载中…")}</div>;
-  const st = STATUS[task.status];
+  const checkResult = unconfirmedTurn(task.status, task.error);
+  const st = checkResult ? { label:tr("结果待核对"), tone:"warn" } : STATUS[task.status];
   const missingThread = (task.runtime === "t3" || task.runtime === "traecli") &&
     !task.session_id && canContinue(task.status);
   const live = isLive(task.status);
@@ -564,11 +575,11 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
           <Fragment key={r.it.ev.seq}>
             {r.it.kind === "tool" ? <ToolRow ev={r.it.ev} result={r.it.result} />
               : r.it.ev.type === "approval" ? <ApprovalCard ev={r.it.ev} task={task} approval={detail && r.it.ev.payload.id ? byId[r.it.ev.payload.id] : undefined} onDecided={decided} />
-              : <EventView ev={r.it.ev} session={task.id} learned={handled.has(r.it.ev.seq)} latest={latest === r.it.ev} />}
+              : <EventView ev={r.it.ev} task={task} session={task.id} learned={handled.has(r.it.ev.seq)} latest={latest === r.it.ev} />}
           </Fragment>
         ))}
-        {task.error && task.status === "failed" && !events.some((e) => e.type === "state" && e.payload.text === "failed") && (
-          <div className="tl-error"><CircleAlert size={13} /> {task.error}</div>
+        {task.error && task.status === "failed" && !events.some((e) => e.type === "state" && e.payload.text === "failed" && e.payload.input === task.error) && (
+          checkResult ? <UnconfirmedTurn task={task}/> : <div className="tl-error"><CircleAlert size={13} /> {task.error}</div>
         )}
         {detail && reply && !isLive(task.status) && <ReplyCard key={task.id + ":" + task.conversation_id} task={task} reply={reply} />}
       </div>

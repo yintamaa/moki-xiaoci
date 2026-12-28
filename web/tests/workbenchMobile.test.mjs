@@ -4,6 +4,7 @@ import { createServer } from "vite";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { phoneTransport } from "../src/packages/phone/index.ts";
+import { confirmedResult, unconfirmedTurn } from "../src/packages/session-sync/index.ts";
 
 async function server(t) {
   const v = await createServer({configFile:false,envFile:false,server:{middlewareMode:true,hmr:false,watch:null},
@@ -60,6 +61,42 @@ test("旧会话链接需要核对工作台，短暂离线仍可保留已加载�
   const offline = taskReadIssue(new ApiError(503, "503"));
   assert.equal(offline.hide, false);
   assert.match(offline.message, /检查工作台连接/);
+});
+
+test("执行电脑重连未确认完成时，新旧记录都给出完整的核对提示和原电脑", async t => {
+  const v = await server(t);
+  const { EventView } = await v.ssrLoadModule("/src/components/TaskDetail.tsx");
+  const task = { node:"书房", workspace:"同名项目", runtime:"codex" };
+  const render = (text, input) => renderToStaticMarkup(createElement(EventView, {
+    task, ev:{ type:"state", at:"2026-12-28T00:00:00Z", payload:{ text, input } },
+  }));
+  for (const detail of [
+    "节点重连后未找到运行中的任务，也没有收到结束回执，请检查已有产物后决定是否重试",
+    "执行电脑已重连，无法确认这轮任务是否完成。请先核对结果，再决定是否重试。",
+  ]) {
+    assert.equal(unconfirmedTurn("failed", detail), true);
+    const body = render("failed", detail);
+    assert.match(body, /role="status".*结果待核对.*书房 · 同名项目 · Codex.*先核对结果，再决定是否重试/s);
+    assert.doesNotMatch(body, /tl-state-label|节点|<button|<a /);
+    assert.doesNotMatch(render("running", detail), /结果待核对/);
+  }
+  assert.match(render("failed", "磁盘空间不足"), /运行失败.*磁盘空间不足/);
+  assert.doesNotMatch(render("failed", "磁盘空间不足"), /结果待核对/);
+});
+
+test("本轮断线时不把上轮答复当作当前可发送的回复", () => {
+  const event = (type, text) => ({ type, payload:{ text } });
+  const old = [event("user","第一轮"),event("result","旧答复"),event("state","idle")];
+  const next = [...old, event("user","再来一次")];
+  const previous = {status:"idle",result:"旧答复"};
+  assert.equal(confirmedResult(previous, old),true);
+  for (const status of ["idle","done","failed","cancelled","running","queued","waiting_approval"]) {
+    assert.equal(confirmedResult({...previous,status},next),false);
+    assert.equal(confirmedResult({...previous,status},[...next,event("state","failed")]),false);
+  }
+  assert.equal(confirmedResult(previous,[...next,event("result","新答复")]),false);
+  assert.equal(confirmedResult(previous,[...next,{type:"result",payload:{text:"旧答复",is_error:true}}]),false);
+  assert.equal(confirmedResult({status:"idle",result:"新答复"},[...next,event("result","新答复"),event("state","idle")]),true);
 });
 
 test("审批事件本身不能证明仍在等待，只有当前决定列表可以启用操作", async t => {

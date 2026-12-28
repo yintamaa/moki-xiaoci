@@ -269,7 +269,8 @@ func TestRemoteDispatchAckLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	syncNow(c)
-	if task, err := m.store.GetTask(ctx, "lost-remote"); err != nil || task.Status != store.TaskFailed || task.PendingApprovals != 0 || task.Error == "" {
+	if task, err := m.store.GetTask(ctx, "lost-remote"); err != nil || task.Status != store.TaskFailed || task.PendingApprovals != 0 ||
+		!strings.Contains(task.Error, "无法确认") || !strings.Contains(task.Error, "先核对结果") {
 		t.Fatal(task, err)
 	}
 	for id, status := range map[string]string{"lost-other": store.TaskWaiting, "new": store.TaskQueued} {

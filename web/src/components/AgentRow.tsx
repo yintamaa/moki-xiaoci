@@ -10,6 +10,7 @@ import { useNow } from "../lib/useNow";
 import { useHasDraft } from "../lib/useSessionDraft";
 import type { OutsideSession, Task } from "../types";
 import { StatusMark } from "./StatusMark";
+import { unconfirmedTurn } from "../packages/session-sync";
 
 /** What every agent row needs, whether it comes from a task or a note. */
 export interface AgentItem {
@@ -46,7 +47,7 @@ export function taskItem(t: Task, agentTitles: Record<string, string> = {}, comp
     activity: lead ? lead.label : t.activity,
     meta: [t.agent ? agentTitles[t.agent] ?? t.agent : "", computer].filter(Boolean).join(" · "),
     turnAt: t.turn_at, inTurn: inTurn(t.status), updatedAt: t.updated_at,
-    fallback: lead?.label ?? (t.status === "failed" ? t.error || undefined : undefined),
+    fallback: lead?.label ?? (unconfirmedTurn(t.status, t.error) ? tr("结果待核对") : t.status === "failed" ? t.error || undefined : undefined),
   };
 }
 

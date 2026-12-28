@@ -1,3 +1,26 @@
+// Older workspaces saved the long form in both the task and its state event.
+// This is a presentation hint only. Never infer whether to retry from text.
+export function unconfirmedTurn(status?: string, detail?: string) {
+  return status === "failed" && (
+    detail === "执行电脑已重连，无法确认这轮任务是否完成。请先核对结果，再决定是否重试。" ||
+    detail === "节点重连后未找到运行中的任务，也没有收到结束回执，请检查已有产物后决定是否重试"
+  );
+}
+
+// The task snapshot may still carry the previous turn's answer. A reply
+// suggestion must belong to the last request in the loaded transcript.
+export function confirmedResult(task: {status: string; result: string}, events: readonly {
+  type: string; payload: {text?: string; is_error?: boolean};
+}[]) {
+  if (!task.result || (task.status !== "idle" && task.status !== "done")) return false;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const { type, payload } = events[i];
+    if (type === "result") return !payload.is_error && payload.text === task.result;
+    if (type === "user" || type === "state" && payload.text !== "idle") return false;
+  }
+  return false;
+}
+
 // Invalidations are hints, not a reason to throw away a slow response.
 // One trailing read covers every hint received during the current read.
 export function coalesce(read: () => Promise<void>) {
