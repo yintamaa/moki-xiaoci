@@ -1,4 +1,4 @@
-import { holdReason, scoreObservations } from "./packages/ux-planning/index.mjs";
+import { holdReason, matchingEvidence, mergeCheckpoints, scoreObservations } from "./packages/ux-planning/index.mjs";
 // A decision is immutable evidence of one attempt. Link later reviews through Git.
 import { execFileSync } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
@@ -33,9 +33,14 @@ export function summarize(decisions, log) {
   const designs = new Set();
   const candidates = new Map();
   const assessments = [];
-  // A later ordinary design with the same patch cannot clear a journey's
-  // unresolved checks. Keep the newest run with the original scope.
-  const scoped = new Set(decisions.filter(row => row.plan?.checkpoints && row.candidate).map(row => row.candidate.hash));
+  // A later retry can use an older checklist. Require one attempt to cover
+  // every step already requested for this patch, without rewriting history.
+  // Cycle-10 can precede cycle-9 on disk.
+  const scopes = new Map();
+  const scoped = decisions.filter(row => row.plan?.checkpoints && row.candidate);
+  for (const { plan, candidate } of scoped.sort((a, b) => a.cycle - b.cycle)) {
+    scopes.set(candidate.hash, mergeCheckpoints(scopes.get(candidate.hash), plan.checkpoints));
+  }
   const durations = [];
   let automatic = 0;
   for (const row of decisions) {
@@ -49,12 +54,13 @@ export function summarize(decisions, log) {
     if (checks) assessments.push({ cycle: row.cycle, mode: row.plan.mode, base: row.head, hash: c?.hash ?? row.review?.hash,
       ...scoreObservations(checks, row.observations ?? c?.evidence?.observations) });
     if (!c || !/^[a-f0-9]{64}$/.test(c.hash)) continue;
-    if (scoped.has(c.hash) && !row.plan?.checkpoints) continue;
+    if (scopes.has(c.hash) && !row.plan?.checkpoints) continue;
     if (candidates.get(c.hash)?.cycle > row.cycle) continue;
     const review = reviews.get(c.hash);
-    const checkpoints = row.plan?.checkpoints;
-    const reason = holdReason({ ...c, kind: row.plan?.kind, checkpoints });
-    candidates.set(c.hash, { base: row.head, mode: row.plan?.mode, kind: row.plan?.kind, task: row.plan?.task, evidence: c.evidence,
+    const checkpoints = scopes.get(c.hash);
+    const evidence = matchingEvidence(c.evidence, row.plan?.checkpoints, checkpoints);
+    const reason = holdReason({ ...c, evidence, kind: row.plan?.kind, checkpoints });
+    candidates.set(c.hash, { base: row.head, mode: row.plan?.mode, kind: row.plan?.kind, task: row.plan?.task, evidence,
       adaptedFrom: row.plan?.source?.hash,
       adaptedAt: adaptations.get(c.hash) > row.cycle ? adaptations.get(c.hash) : undefined,
       incomplete: !!reason, holdReason: reason, checkpoints,

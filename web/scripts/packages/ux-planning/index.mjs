@@ -24,6 +24,27 @@ export function evidence(result, kind, checkpoints) {
   return designRecord(designData(result), kind, checkpoints);
 }
 
+// Some older workbench plans appended the wake-up check to an existing
+// instruction. Keep an explicitly appended sentence across a checklist rollback.
+// For other edits use the newer wording, without guessing at its meaning.
+export function mergeCheckpoints(previous, next) {
+  const required = { ...previous, ...next };
+  for (const [id, text] of Object.entries(next)) {
+    const prior = previous?.[id];
+    if (typeof prior === "string" && prior.startsWith(text + "。")) required[id] = prior;
+  }
+  return required;
+}
+
+// Only the selected attempt supplies observations. Preserve its original
+// assessment in the archive, but exclude evidence for a different instruction.
+export function matchingEvidence(evidence, performed, required) {
+  if (!required || !evidence?.observations) return evidence;
+  const observations = Object.fromEntries(Object.entries(evidence.observations)
+    .filter(([id]) => performed?.[id] === required[id]));
+  return { ...evidence, observations };
+}
+
 // Keep useful findings even if a run has no candidate or a missing step.
 export function scoreObservations(checkpoints, observations) {
   if (!checkpoints) return;

@@ -164,7 +164,7 @@ test("a second desktop must open the original session, reopen it and recover bef
   const { verifyCandidate } = await import("../scripts/ux-integration.mjs");
   const plan = strategy(0, [], [], 5, [1, 2, 3, 4]);
   assert.deepEqual(Object.keys(plan.checkpoints),
-    ["entry", "history", "primary", "secondary", "android", "ios", "progress", "receipts", "recovery", "upgrade"]);
+    ["entry", "history", "primary", "secondary", "android", "ios", "progress", "receipts", "withdrawal", "recovery", "upgrade"]);
   const prompt = brief("head", "out", "prior", plan);
   assert.ok(prompt.includes(plan.task));
   for (const step of Object.values(plan.checkpoints)) assert.ok(prompt.includes(step));
@@ -184,6 +184,8 @@ test("a second desktop must open the original session, reopen it and recover bef
   for (const [observations, reason] of [
     [{ ...opened, recovery, progress: { state: "failed", detail: "timer advanced during sleep" } }, "failed"],
     [{ ...opened, recovery, receipts: { state: "unverified", detail: "only saw the count" } }, "unverified"],
+    [{ ...opened, recovery, withdrawal: { state: "failed", detail: "reopened with only the previous draft" } }, "failed"],
+    [{ ...opened, recovery, withdrawal: { state: "unverified", detail: "only saw the HTTP response" } }, "unverified"],
     [undefined, "incomplete"], [opened, "incomplete"], [{ ...opened, other: recovery }, "incomplete"],
     [{ ...opened, recovery: { ...recovery, detail: " " } }, "incomplete"],
     [{ ...opened, recovery: { state: "unverified", detail: "phone unavailable" } }, "unverified"],
@@ -218,7 +220,7 @@ test("a second desktop must open the original session, reopen it and recover bef
   assert.deepEqual(summary.passed, ["entry"]);
   assert.deepEqual(summary.failed, ["history"]);
   assert.deepEqual(summary.unverified, ["android"]);
-  assert.deepEqual(summary.missing, ["primary", "secondary", "ios", "progress", "receipts", "recovery", "upgrade"]);
+  assert.deepEqual(summary.missing, ["primary", "secondary", "ios", "progress", "receipts", "withdrawal", "recovery", "upgrade"]);
   assert.equal(summary.observations.android.detail, "no phone");
 
   // The same diff can show up in another round. A simpler journey does not
@@ -229,4 +231,45 @@ test("a second desktop must open the original session, reopen it and recover bef
     assert.equal(summarize(rows, "").pending.length, 0);
   const retry = { ...record({ ...opened, recovery }), cycle: 7 };
   assert.equal(summarize([retry, ordinary, partial], "").pending[0].cycle, 7);
+});
+
+test("retrying the same patch with an older checklist cannot erase an unresolved withdrawal", async () => {
+  const { summarize } = await import("../scripts/ux-history.mjs");
+  const passed = { state: "passed", detail: "reopened the original thread" };
+  const offer = (cycle, checks, observations) => ({
+    cycle, plan: { mode: "design", kind: "structure", checkpoints: checks },
+    candidate: { hash: "b".repeat(64), typed: true, peerReplied: true,
+      evidence: { baseline: "old", candidate: "shared", alternative: "private", desktop: "desktop",
+        mobile: "phone", counterexample: "offline", cost: "cost", replay: "steps", observations } },
+  });
+  const original = { entry: "reopen" };
+  const current = { entry: "reopen from the original shortcut", withdrawal: "recover the original text" };
+  const missed = offer(5, current, { entry: passed, withdrawal: { state: "failed", detail: "lost queued text" } });
+  const old = offer(6, original, { entry: passed });
+  assert.deepEqual(summarize([old], "").pending[0].checkpoints, original);
+  // The wake-up test was originally added as a second sentence, not a new key.
+  const wake = { primary: "选择主机。第二台电脑刚唤醒时也能选择主机", history: "原会话" };
+  const failed = offer(9, wake, { primary: { state: "failed", detail: "empty after wake" }, history: passed });
+  const shortened = offer(10, { ...wake, primary: "选择主机" }, { primary: passed, history: passed });
+  for (const rows of [[failed, shortened], [shortened, failed]]) {
+    const ledger = summarize(rows, "");
+    assert.equal(ledger.pending.length, 0);
+    assert.deepEqual(ledger.held[0].checkpoints, wake);
+    assert.deepEqual(ledger.held[0].evidence.observations, { history: passed });
+    assert.equal(ledger.assessments[0].passed.length, 2);
+    assert.equal(summarize([...rows, offer(11, wake, shortened.candidate.evidence.observations)], "").pending[0].cycle, 11);
+  }
+  for (const attempts of [[missed, old], [old, missed]]) {
+    const ledger = summarize(attempts, "");
+    assert.equal(ledger.pending.length, 0);
+    assert.equal(ledger.held.length, 1);
+    assert.deepEqual(ledger.assessments[0].missing, []);
+    assert.deepEqual(ledger.assessments[1].failed, ["withdrawal"]);
+    const retried = offer(7, current, { entry: passed, withdrawal: { state: "passed", detail: "both drafts present" } });
+    for (const rows of [[...attempts, retried], [retried, ...attempts]]) {
+      const [item] = summarize(rows, "").pending;
+      assert.equal(item.cycle, 7);
+      assert.deepEqual(item.checkpoints, current);
+    }
+  }
 });

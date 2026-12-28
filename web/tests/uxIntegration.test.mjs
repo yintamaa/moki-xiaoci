@@ -7,11 +7,26 @@ import { evaluateJourney } from "../scripts/packages/ux-evaluation/index.mjs";
 import { decision, patchFiles, patchLocation, applySnapshot } from "../scripts/ux-integration.mjs";
 import { summarize } from "../scripts/ux-history.mjs";
 import { model } from "../scripts/ux-team.mjs";
+import { workbenchChecks } from "../scripts/packages/ux-planning/shared-workbench.mjs";
 
 const hash = "a".repeat(64);
 const result = "UX_REVIEW=accept " + hash;
 const task = { id: "lead", agent: "ux-gemini", runtime: "agy", model, team: { phase: "done" }, status: "idle", result };
 const child = { parent_id: task.id, agent: "ux-codex", runtime: "codex", team: { round: 1 }, status: "idle", result };
+test("accepting a workbench change requires independent evidence of withdrawal after a lost reply", () => {
+  const { withdrawal, ...legacy } = workbenchChecks;
+  assert.ok(withdrawal);
+  const prior = Object.fromEntries(Object.keys(legacy).map(id => [id, { state:"passed", detail:"verified " + id }]));
+  const reviewer = observations => ({ ...child, result:"UX_DESIGN=" + JSON.stringify({ observations }) + "\n" + result });
+  assert.equal(decision(task, [reviewer(prior)], hash, legacy), "accept");
+  assert.equal(decision(task, [reviewer(prior)], hash, workbenchChecks), "hold");
+  for (const state of ["failed", "unverified", "passed"]) {
+    const detail = state === "passed" ? "retrieved only the original text" : "another message was queued";
+    const vote = reviewer({ ...prior, withdrawal:{ state, detail } });
+    assert.equal(decision(task, [vote], hash, workbenchChecks), state === "passed" ? "accept" : "hold");
+  }
+});
+
 test("both people must review the same complete patch in one team", () => {
   assert.equal(decision(task, [child], hash), "accept");
   for (const other of [{ result: result.slice(0,-1) }, { result: result + "\n" + result },

@@ -50,6 +50,10 @@ test("不能抢占会话，也不能缺少复核角色", async () => {
   assert.match(workbenchChecks.primary, /同名项目.*实际执行目录和回复.*唤醒.*能选主机.*不要求重开/);
   assert.match(workbenchChecks.progress, /工作台在线.*执行电脑休眠.*旧动作.*运行时间.*核对.*保留草稿/);
   assert.match(workbenchChecks.receipts, /同名项目.*记录决定前后.*实际记录和发送次数.*回执打开原会话.*审批不变/);
+  assert.match(workbenchChecks.android, /桌面图标.*草稿.*原线程/);
+  assert.match(workbenchChecks.ios, /审批.*原会话.*返回.*原线程/);
+  assert.match(workbenchChecks.withdrawal, /草稿.*撤回.*丢.*响应.*新待发.*重开.*核对撤回.*各一次.*不.*发送/);
+  assert.match(workbenchChecks.upgrade, /执行中.*更新.*另一端.*原会话.*一次/);
   for (const step of Object.values(workbenchChecks)) assert.ok(sent[0].text.includes(step));
   assert.equal(sent[0].goal_mode,"team");
   assert.equal(sent[0].goal_limit,24);

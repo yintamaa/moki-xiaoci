@@ -1,6 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adaptConflict, schedule, evidence } from "./index.mjs";
+import { adaptConflict, schedule, evidence, matchingEvidence, mergeCheckpoints } from "./index.mjs";
+
+test("require appended steps, accept rewritten instructions and keep archived observations intact", () => {
+  const original = Object.freeze({ primary: "选主机。刚唤醒时仍能选主机", ios: "打开通知", history: "看历史" });
+  const performed = Object.freeze({ primary: "选主机", ios: "从回执打开会话" });
+  const scope = mergeCheckpoints(original, performed);
+  assert.deepEqual(scope, { ...original, ios: performed.ios });
+  const observations = Object.freeze({ primary: "narrow", ios: "current" });
+  const record = Object.freeze({ observations, replay: "steps" });
+  assert.deepEqual(matchingEvidence(record, performed, scope), { observations: { ios: "current" }, replay: "steps" });
+  assert.equal(matchingEvidence(record, undefined, undefined), record);
+  assert.deepEqual(mergeCheckpoints(undefined, performed), performed);
+});
 
 test("failure, fresh review, rotation and backlog share a configurable interval", () => {
   const policy = { interval: 3, journeys: [{ kind: "structure" }, { kind: "local" }] };
