@@ -1,7 +1,7 @@
 import { tr } from "@life-agent/language/locale";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, Folder, FolderOpen, FolderPlus, Monitor, RefreshCw, X } from "lucide-react";
-import { compactPath, projectName, type Computer, type FolderPage, type Project } from "./choices";
+import { compactPath, projectName, thisComputer, type Computer, type FolderPage, type Project } from "./choices";
 import type { DialogComponent, FolderActions } from "./index";
 import { computerNames } from "./computer";
 
@@ -21,6 +21,24 @@ export function ComputerSelect({ nodes, value, onChange, all, disabled }: {
 }) {
   const online = nodes.filter(n => n.online);
   const name = computerNames(nodes);
+  const here = thisComputer(online);
+  const remote = online.filter(n => !n.this_computer);
+  if (here && remote.length && (!value || online.some(n => n.name === value))) {
+    const away = value !== here.name;
+    const target = remote.find(n => n.name === value) ?? remote[0];
+    return <>
+      <div role="group" aria-label={tr("执行电脑")} className="workspace-computers workspace-locations">
+        <button type="button" disabled={disabled} aria-pressed={!away} aria-label={tr("执行电脑 · {0}", name(here.name))}
+          onClick={() => onChange(here.name)}>{tr("本机")}</button>
+        <button type="button" disabled={disabled} aria-pressed={away}
+          aria-label={remote.length === 1 ? tr("执行电脑 · {0}", name(target.name)) : tr("远程")}
+          onClick={() => onChange(target.name)}>{tr("远程")}</button>
+      </div>
+      {away && remote.length > 1
+        ? <ComputerSelect nodes={remote} value={value} onChange={onChange} disabled={disabled}/>
+        : <p className="workspace-machine"><Monitor size={16} aria-hidden/>{name(away ? target.name : here.name)}</p>}
+    </>;
+  }
   if (online.length <= 3 && online.reduce((len, n) => len + name(n.name).length, 0) <= 24 && (!value || online.some(n => n.name === value))) {
     return <div role="group" aria-label={tr("执行电脑")} className="workspace-computers">
       <Monitor size={16} aria-hidden/>
@@ -89,7 +107,7 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
     setRetry(undefined);
     setLoading(true);
     try {
-      const result = await actions.browse(value, path, after, request.signal);
+      const result = await actions.browse(value, path, after, request.signal, !!computer?.this_computer);
       if (request.signal.aborted) return;
       if (result.path !== path) throw Error(tr("项目位置已变化，请刷新后重新选择"));
       if (after && page?.path === path) {

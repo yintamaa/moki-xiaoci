@@ -119,7 +119,7 @@ const admin = { "X-Lifeagent-Admin": "1" };
 const projectURL = "/api/nodes/projects";
 const workspaceURL = "/api/nodes/workspaces";
 export const folderActions: import("./packages/workspace-picker").FolderActions<NodeStatus> = {
-  browse: (node, path, after, signal) => req(projectURL, { method: "POST", signal,
+  browse: (node, path, after, signal, here) => req(here && desk.scope ? projectURL + "?local_browse=1" : projectURL, { method: "POST", signal,
     headers: { "Content-Type": "application/json", ...admin }, body: JSON.stringify({ node, action: "browse", path, after }) }),
   register: async (node, change) => {
     const status = await postJSON<NodeStatus>(projectURL, { node, ...change }, admin);

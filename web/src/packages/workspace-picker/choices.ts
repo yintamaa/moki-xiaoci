@@ -13,6 +13,11 @@ export type Computer = ComputerIdentity & {
   info?: { workspaces?: readonly Project[] | null };
 };
 
+export function thisComputer(nodes: readonly Computer[]) {
+  const local = nodes.filter(n => n.this_computer && n.online);
+  return local.length === 1 ? local[0] : undefined;
+}
+
 export function workspaceKey(node: string, workspace: string) {
   return node + "\0" + workspace;
 }
