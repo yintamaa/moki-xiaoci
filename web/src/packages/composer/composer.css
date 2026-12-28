@@ -15,6 +15,7 @@
 .composer-toolbar, .delivery-wait {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
 }
+.task-composer .delivery-idle { position: absolute; }
 .delivery-wait { flex: 1; padding: 5px 10px; border-radius: 10px; background: var(--accent-soft); color: var(--text); font-size: 13px; }
 .delivery-wait button { min-height: 32px; color: var(--accent); font-weight: 600; }
 .delivery-wait .pending-text { flex: 1; min-width: 8em; max-height: 4.8em; overflow: auto; overflow-wrap: anywhere; }

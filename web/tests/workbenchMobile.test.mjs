@@ -13,6 +13,16 @@ async function server(t) {
   return v;
 }
 
+test("待发和撤回的文字预先提供状态区，操作按钮独立供手机访问", async t => {
+  const v = await server(t);
+  const { DeliveryNotice } = await v.ssrLoadModule("/src/packages/composer/DeliveryNotice.tsx");
+  const render = message => renderToStaticMarkup(createElement(DeliveryNotice, {message}, createElement("button",null,"核对撤回")));
+  const empty = render(undefined);
+  assert.match(empty, /role="status" aria-atomic="true"><\/span>/);
+  assert.doesNotMatch(empty, /<button/);
+  assert.match(render("撤回未确认"), /role="status" aria-atomic="true">撤回未确认<\/span><button>核对撤回<\/button>/);
+});
+
 test("发送和停止共用一个主按钮，停止不提交表单，也不继承空草稿的禁用状态", async t => {
   const v = await server(t);
   const { TurnButton } = await v.ssrLoadModule("/src/packages/composer/TurnStop.tsx");

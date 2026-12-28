@@ -45,7 +45,7 @@
 | TASK-149 | 小刺自动记忆、项目交接和纠错 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-149.md) | 远端主线已含记忆优化。本机升级、回退和忙时保护演练通过。正式切换结果见本机回执，待原生 iOS、真机及其余运行时验证 |
 | TASK-148 | 在用量统计里查询套餐额度 | in_progress | P1 | agent | 2026-12-23 | [context](context/TASK-148.md) | 正式 Hub 已在后台读取 Codex 和 agy 快照，待真机及其余工具复验 |
 | TASK-147 | 工作台右上角中英切换 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-147.md) | 已合入本机主线并安装，Web、Android 模拟器双向切换与草稿恢复通过，待 Hub 空闲启用和 iOS 整机验证 |
-| TASK-146 | 手机未配对时检查更新与应用内升级 | in_progress | P0 | agent | 2026-12-23 | [context](context/TASK-146.md) | Android 0.5.0 已正式发布，旧版接口和签名通过。修复下载页限流，待设备覆盖升级、iOS 与工作台复验 |
+| TASK-146 | 手机未配对时检查更新与应用内升级 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-146.md) | 正式 0.6.11 未配对检查到 0.6.12，下载校验、模拟器覆盖、主机页面与 Swift 源码版本查询通过。待手机安装确认和 iOS 界面 |
 | TASK-145 | 移除旧版工作台，统一新建会话与各端入口 | in_progress | P1 | agent | 2026-12-22 | [context](context/TASK-145.md) | 已删旧版并合入本机主线。磁盘含更新，原进程有活动任务，空闲后切换并复验正式入口和 iOS |
 | TASK-144 | 默认发现终端 agy 等活跃会话并恢复本机显示 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-144.md) | 默认发现已合入并安装。本机 agy 1.6.2 已在原工作台显示。运行版仍有任务，用只读节点衔接，待内置节点接管与真机复核 |
 | TASK-143 | 默认公网中继、免填地址配对与手机恢复 | in_progress | P0 | agent | 2026-12-22 | [context](context/TASK-143.md) | 本机已装，安卓模拟器三种入口与 Swift 核心通过。缺公网部署授权、在用工作台切版和手机真机验收 |
@@ -70,7 +70,7 @@
 | TASK-124 | 减少切换会话与调整思考等级时的扫描等待 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-124.md) | 候选节点同会话冲突读取中位 374→10 毫秒，隔离 Codex 后续档位应用和回读 160→51 毫秒，待正式切换和三端复验 |
 | TASK-123 | 工作台 Agent 用量统计 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-123.md) | TASK-132 正式进程已升级，用量接口返回 30 天数据，三端模拟入口和草稿恢复通过，真机及实发待验 |
 | TASK-122 | 会话切换与思考等级等待耗时排查 | completed | P1 | agent | 2026-12-21 | [context](context/TASK-122.md) | 节点 12 组冲突对照、4 组回放和独立 Codex 回读，定位扫描等待，未变更产品 |
-| TASK-121 | 普通会话插话和后台排队 | in_progress | P0 | agent | 2026-12-21 | [context](context/TASK-121.md) | 本机正式 Hub 已更新，Codex 插话、单次排队、停止与续聊通过，Android 模拟器已测，待桌面实键、真机及其他运行时补验 |
+| TASK-121 | 普通会话插话和后台排队 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-121.md) | 修复跨端撤回回执丢失和存储失败提示，四种工具各在原会话执行新待发一次。待手机真机、桌面实键、其他工具插话与 TRAE CLI |
 | TASK-120 | 提高单机默认后台并发 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-120.md) | 本机在线节点及新建项目均为 20，隔离 Hub 满载、补位与取消通过。五种运行时真实并发验收待补 |
 | TASK-119 | 新建会话选择工作区的源码调研与方案 | completed | P1 | agent | 2026-12-21 | [context](context/TASK-119.md) | 桌面实测唯一候选，核对三个上游源码和三组参考案例，交付设计建议，未变更产品 |
 | TASK-118 | 每日优先事项与聊天自动转待办 | in_progress | P1 | agent | 2026-12-21 | [context](context/TASK-118.md) | 第二版支持私聊接手、本人决策和初稿建议、新急事提醒。飞书提及补丁离线验证通过，待安装、正式 Hub 增量和真机验收 |

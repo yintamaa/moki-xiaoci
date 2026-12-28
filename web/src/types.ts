@@ -107,6 +107,7 @@ export interface Task {
   controls?: {
     ticket?: string;
     queue: boolean;
+    withdraw_receipt?: boolean;
     pending?: { id: string; text: string; effort?: string; error?: string };
   };
   automatic?: boolean;

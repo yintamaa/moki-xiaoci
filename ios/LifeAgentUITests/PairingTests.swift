@@ -241,6 +241,26 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(control("运行中").waitForExistence(timeout: 40))
         XCTAssertTrue(control("检查样例中的图片").waitForExistence(timeout: 10))
         XCTAssertEqual(liveDraft.value as? String, "draft131")
+        XCTAssertTrue(control("queued121").waitForExistence(timeout: 15))
+        web.buttons["撤回编辑"].firstMatch.tap()
+        let checkWithdrawal = web.buttons["核对撤回"].firstMatch
+        XCTAssertTrue(checkWithdrawal.waitForExistence(timeout: 10))
+        XCTAssertTrue(control("next121").waitForExistence(timeout: 10))
+        XCTAssertEqual(liveDraft.value as? String, "draft131")
+        app.terminate()
+        app.launch()
+        let reopenSessions = web.buttons["会话"].firstMatch
+        XCTAssertTrue(reopenSessions.waitForExistence(timeout: 20))
+        reopenSessions.tap()
+        XCTAssertTrue(control("撤回待核对").waitForExistence(timeout: 10))
+        live.tap()
+        XCTAssertTrue(checkWithdrawal.waitForExistence(timeout: 10))
+        XCTAssertEqual(liveDraft.value as? String, "draft131")
+        XCTAssertTrue(control("next121").exists)
+        checkWithdrawal.tap()
+        let recovered = "draft131\nqueued121"
+        XCTAssertTrue(web.textViews.matching(NSPredicate(format: "value == %@", recovered)).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(control("next121").exists)
         let stopFrame = stopTurn.frame
         stopTurn.tap()
         let sendTurn = web.buttons["发送"].firstMatch
@@ -248,7 +268,7 @@ final class PairingTests: XCTestCase {
         XCTAssertFalse(stopTurn.exists)
         XCTAssertEqual(sendTurn.frame.midX, stopFrame.midX, accuracy: 1)
         XCTAssertEqual(sendTurn.frame.midY, stopFrame.midY, accuracy: 1)
-        XCTAssertEqual(liveDraft.value as? String, "draft131")
+        XCTAssertEqual(liveDraft.value as? String, recovered)
         web.buttons["返回"].firstMatch.tap()
         XCTAssertTrue(activity.waitForExistence(timeout: 10), web.debugDescription)
         web.buttons["关闭搜索"].firstMatch.tap()

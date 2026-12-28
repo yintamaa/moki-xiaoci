@@ -1,5 +1,6 @@
 import { tr } from "@life-agent/language/locale";
 import { browserAction, composerKeyDown, composerHints, deliveryState, queueKey, type Delivery } from "../packages/composer";
+import { DeliveryNotice } from "../packages/composer/DeliveryNotice";
 import { TurnButton, TurnOptions, TurnStop } from "../packages/composer/TurnStop";
 import { reasoningSettings, useSessionCatalog } from "./useSessionCatalog";
 import { useComputerName } from "../packages/workspace-picker/computer";
@@ -7,8 +8,9 @@ import { useComputerProgress, type ProgressDelay } from "../packages/workspace-p
 import { ApprovalSource } from "./ApprovalSource";
 import { useDecisions, type Decision } from "./useDecisions";
 import { effortName, EffortPicker, nativeEffort } from "../packages/model-picker";
+import { useWithdrawal } from "../lib/useWithdrawal";
 import { useSessionDraft } from "../lib/useSessionDraft";
-import { draftRequest, manualRequest, sendFailure, useSubmission } from "../lib/useTaskDraft";
+import { draftRequest, sendFailure, useSubmission } from "../lib/useTaskDraft";
 import { ActionDialog, useConfirmation } from "../packages/controls";
 import { Contribute, TurnMemory } from "./Knowledge";
 import { MemoryContext, memoryReplies } from "../packages/memory";
@@ -395,6 +397,8 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const confirmClose = useConfirmation();
   const [deferred, defer] = useState<Delivery>();
   const pending = task?.controls?.pending;
+  const withdrawal = useWithdrawal(taskId);
+  const confirmForget = useConfirmation();
   const canQueue = task?.status === "running" || task?.status === "queued";
   const ticket = canQueue ? task.controls?.ticket : undefined;
   const [revision, refresh] = useState(0);
@@ -536,6 +540,10 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
   const keys = pageWait ? tr("{0} 留在本页等待 · Shift+Enter 换行", queueKey) :
     ticket ? liveKeys : canQueue ? queueKeys : live ? tr("Shift+Enter 换行") : idleKeys;
   const delivery = task.id.startsWith("delivery-");
+  const queued = pending && pending.id !== withdrawal.legacy?.id ? pending : undefined;
+  const checkMessage = withdrawal.key && !busy && (withdrawal.legacy
+    ? <>{tr("撤回未确认。旧版工作台仅支持在本页重试原消息。")} · {withdrawal.legacy.text}</>
+    : tr("撤回未确认。请在 24 小时内核对，取回原文。"));
   const composerError = actionErr || submission.error || (!busy && draft.retryKey ? tr("上次发送未确认，请先核对会话再重试。") : "");
   // Android WebView needs the live region before the failed request returns.
   // Inserting the region with the error can leave it out of the accessibility tree.
@@ -568,6 +576,16 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
           )}
         </div>
       </header>
+      {confirmForget.open && withdrawal.canForget && <ActionDialog className="draft-confirm" title={tr("放弃取回")} busy={busy} onDismiss={confirmForget.close}>
+        <h3>{tr("放弃取回原文？")}</h3>
+        <p>{tr("此设备将无法再核对这次撤回。当前草稿和待发消息会保留。")}</p>
+        <footer>
+          <button data-initial-focus className="btn btn-quiet" disabled={busy} onClick={confirmForget.close}>{tr("取消")}</button>
+          <button className="btn btn-danger" disabled={busy} onClick={() => {
+            confirmForget.close(); withdrawal.forget(); submission.dismiss(); setActionErr("");
+          }}>{tr("放弃取回")}</button>
+        </footer>
+      </ActionDialog>}
       {confirmClose.open && <ActionDialog className="draft-confirm" title={tr("关闭任务")} busy={busy} onDismiss={confirmClose.close}>
         <h3>{tr("关闭「{0}」？", displayTitle ?? task.title)}</h3>
         <p>{tr("关闭后无法继续追问。")}{input && tr("本机还有未发送的草稿。")}</p>
@@ -617,16 +635,23 @@ export function TaskDetail({ summary, displayTitle, taskId, version, onChanged, 
         {feedback}
         {stopAction && <TurnStop {...stopAction} describedBy={composerError ? feedbackId : undefined}/>}
       </div> : <div className="composer task-composer">
-        {pending && <div className="delivery-wait" role="status">
-          <span className="pending-text">{pending.error || tr("已排到下一轮，可离开此页")} · {pending.text}</span>
-          <button disabled={busy} onClick={() => act(async () => {
-            await manualRequest("withdraw:" + taskId, pending.id, key => api.taskAction(taskId, { mode: "withdraw", ticket: pending.id }, key));
-            setInput(input ? input + "\n" + pending.text : pending.text);
-            if (!input) {
-              setPendingEffort(pending.effort === undefined ? "" : ":" + pending.effort);
-            }
-          })}>{pending.error ? tr("取回草稿") : tr("撤回编辑")}</button>
-        </div>}
+        <DeliveryNotice message={checkMessage}>
+          <button onClick={() => { defer(undefined); void act(() => withdrawal.run()); }}>
+            {withdrawal.legacy ? tr("重试撤回") : tr("核对撤回")}
+          </button>
+          {withdrawal.canForget && <button onClick={confirmForget.show}>{tr("放弃取回")}</button>}
+        </DeliveryNotice>
+        <DeliveryNotice message={queued && <>{queued.error || tr("已排到下一轮，可离开此页")} · {queued.text}</>}>
+          {pending && !withdrawal.key && <button disabled={busy} onClick={() => {
+            defer(undefined);
+            void act(async () => {
+              if (await withdrawal.run(pending, task.controls?.withdraw_receipt)) {
+                setTask(current => current?.controls?.pending?.id === pending.id
+                  ? { ...current, controls: { ...current.controls, pending: undefined } } : current);
+              }
+            });
+          }}>{pending.error ? tr("取回草稿") : tr("撤回编辑")}</button>}
+        </DeliveryNotice>
         {missingThread && <div role="status">
           {tr("没有收到原会话编号，无法追问。请先在")} {RUNTIME_LABEL[task.runtime]} {tr("核对执行情况，避免重复提交。")}
           <a className="btn btn-ghost" href={"#/new?tool=" + task.runtime}>{tr("新建")} {RUNTIME_LABEL[task.runtime]} {tr("会话")}</a>

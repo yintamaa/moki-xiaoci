@@ -133,8 +133,7 @@ def new_session_in_notes(first=False):
     find("执行电脑 / 工作区，simulator / notes", match="contains")
 
 
-def check_new_session_row(project):
-    toolbar = [f"执行电脑 / 工作区，simulator / {project}", "运行工具，Codex", "模型，跟随默认", "思考等级，工作台默认（高）", "发送"]
+def stable_control_bounds(toolbar, *, exact):
     # WebView can report some controls at their pre-IME position during one
     # accessibility traversal. Require the same complete row in two reads.
     deadline = time.monotonic() + 45
@@ -145,16 +144,21 @@ def check_new_session_row(project):
         for node in nodes:
             values = (node.get("text", ""), node.get("content-desc", ""))
             for label in toolbar:
-                if any(label == v if label == "发送" else label in v for v in values):
+                if any(label == v if label in exact else label in v for v in values):
                     row.setdefault(label, node["bounds"])
         if len(row) == len(toolbar) and row == previous:
-            break
+            return row
         if time.monotonic() >= deadline:
             if len(row) == len(toolbar):
-                raise RuntimeError(f"New session controls did not settle: {row}")
-            raise RuntimeError(f"Missing new session controls: {set(toolbar) - row.keys()}")
+                raise RuntimeError(f"Controls did not settle: {row}")
+            raise RuntimeError(f"Missing controls: {set(toolbar) - row.keys()}")
         previous = row if len(row) == len(toolbar) else None
         time.sleep(0.25 if previous else 0.12)
+
+
+def check_new_session_row(project):
+    toolbar = [f"执行电脑 / 工作区，simulator / {project}", "运行工具，Codex", "模型，跟随默认", "思考等级，工作台默认（高）", "发送"]
+    row = stable_control_bounds(toolbar, exact={"发送"})
     centers = []
     end = 0
     for label in toolbar:
@@ -249,9 +253,14 @@ def verify_public_entries():
 
 def check_phone_actions():
     # Text bounds are narrower than the links. Their centers should be evenly spaced.
+    labels = ("待我审批", "手机设置", "刷新")
+    # Never compare centers from three different frames of the opening sheet.
+    row = stable_control_bounds(labels, exact=labels)
     centers = []
-    for label in ("待我审批", "手机设置", "刷新"):
-        left, top, right, bottom = map(int, re.findall(r"-?\d+", find(label, bounds=True)))
+    for label in labels:
+        left, top, right, bottom = map(int, re.findall(r"-?\d+", row[label]))
+        if left >= right or top >= bottom:
+            raise RuntimeError(f"Empty phone action: {label} {row[label]}")
         centers.append(((left + right) / 2, (top + bottom) / 2))
     (x1, y1), (x2, y2), (x3, y3) = centers
     if not x1 < x2 < x3 or abs(x1 + x3 - 2 * x2) > 5 or max(y1, y2, y3) - min(y1, y2, y3) > 4:
@@ -746,6 +755,56 @@ def check_unconfirmed_turn():
     assert "节点重连后未找到运行中的任务" not in page
 
 
+def verify_live_withdrawal():
+    find("android.widget.EditText", tap=True, clickable=True)
+    shell("input", "text", "draft131")
+    find("draft131")
+    shell("input", "keyevent", "KEYCODE_BACK")
+    editor_before_stop = find("draft131", bounds=True)
+    stop_bounds = find("停止本轮", tap=True, clickable=True, bounds=True)
+    try:
+        find("模拟停止失败，请重试", match="contains")
+    except RuntimeError:
+        print("Draft bounds before and after stop:", editor_before_stop, find("draft131", bounds=True, timeout=8), flush=True)
+        raise
+    for stage in ("「simulator」未连接", "「simulator」已连接，正在核对进度"):
+        find(stage, match="contains", timeout=17)
+        find("draft131")
+        if any("已运行" in n.get("text", "") or "检查样例中的图片" in n.get("text", "") for n in snapshot(reader)):
+            raise RuntimeError("A disconnected or recovering computer still shows a running clock")
+    find("运行中", match="contains", timeout=17)
+    find("检查样例中的图片", match="contains")
+    find("draft131")
+    # The other computer queued a message. The Hub commits the withdrawal,
+    # drops its reply, and queues a different message before this cold launch.
+    find("queued121", match="contains")
+    find("撤回编辑", tap=True)
+    find("核对撤回")
+    find("next121", match="contains")
+    find("draft131")
+    shell("am", "force-stop", package)
+    shell("am", "start", "-W", "-n", component)
+    find("会话", tap=True, clickable=True)
+    find("撤回待核对", match="contains")
+    find("后台同步样例", tap=True, match="contains")
+    find("draft131")
+    find("next121", match="contains")
+    find("核对撤回", tap=True)
+    find("queued121", match="contains")
+    if find("android.widget.EditText", clickable=True).split() != ["draft131", "queued121"]:
+        raise RuntimeError("Withdrawal did not preserve both the original draft and queued message")
+    find("next121", match="contains")
+    find("停止本轮", tap=True, clickable=True, match="contains")
+    find("已取消", match="contains")
+    send_bounds = find("发送", clickable=True, bounds=True)
+    if send_bounds != stop_bounds:
+        raise RuntimeError(f"Stop {stop_bounds} and send {send_bounds} must share the same target")
+    if find("android.widget.EditText", clickable=True).split() != ["draft131", "queued121"]:
+        raise RuntimeError("Stopping the turn discarded the recovered draft")
+    find("返回", tap=True)
+    find("会话动态")
+
+
 def verify_paired_release():
     # Never grant installation privileges. The signed file was independently
     # verified on the host. Replace only the app on this disposable device.
@@ -768,7 +827,9 @@ def verify_paired_release():
         find("运行概览")
     print("Signed APK kept the draft and pairing through delayed launch, HTTP 503 and retry")
     find("会话", tap=True, clickable=True)
-    find("后台同步样例", match="contains")
+    find("后台同步样例", tap=True, match="contains")
+    find("已打开运行任务", match="contains")
+    verify_live_withdrawal()
     find("会话动态", tap=True)
     find("模拟器会话", tap=True, match="contains")
     check_unconfirmed_turn()
@@ -777,6 +838,7 @@ def verify_paired_release():
     verify_public_entries()
     verify_workspaces("upgrade162")
     find("更多页面", tap=True)
+    check_phone_actions()
     find("手机设置", tap=True)
     find("检查更新 · " + current, tap=True, match="contains")
     find("小刺 Moki · " + current)
@@ -921,33 +983,7 @@ shell("input", "keyevent", "KEYCODE_BACK")
 find("会话", tap=True, clickable=True)
 find("后台同步样例", tap=True, match="contains")
 find("切页期间的新进度", match="contains")
-find("android.widget.EditText", tap=True, clickable=True)
-shell("input", "text", "draft131")
-find("draft131")
-shell("input", "keyevent", "KEYCODE_BACK")
-editor_before_stop = find("draft131", bounds=True)
-stop_bounds = find("停止本轮", tap=True, clickable=True, bounds=True)
-try:
-    find("模拟停止失败，请重试", match="contains")
-except RuntimeError:
-    print("Draft bounds before and after stop:", editor_before_stop, find("draft131", bounds=True, timeout=8), flush=True)
-    raise
-for stage in ("「simulator」未连接", "「simulator」已连接，正在核对进度"):
-    find(stage, match="contains", timeout=17)
-    find("draft131")
-    if any("已运行" in n.get("text", "") or "检查样例中的图片" in n.get("text", "") for n in snapshot(reader)):
-        raise RuntimeError("A disconnected or recovering computer still shows a running clock")
-find("运行中", match="contains", timeout=17)
-find("检查样例中的图片", match="contains")
-find("draft131")
-find("停止本轮", tap=True, clickable=True, match="contains")
-find("已取消", match="contains")
-send_bounds = find("发送", clickable=True, bounds=True)
-if send_bounds != stop_bounds:
-    raise RuntimeError(f"Stop {stop_bounds} and send {send_bounds} must share the same target")
-find("draft131")
-find("返回", tap=True)
-find("会话动态")
+verify_live_withdrawal()
 shell("input", "keyevent", "KEYCODE_BACK")
 find("更多页面", tap=True)
 find("切换工作台，当前为测试工作台", match="contains")

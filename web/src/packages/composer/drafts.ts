@@ -16,7 +16,11 @@ export function createDrafts({ storage, namespace = "drafts", maxAge = 86400000,
   const pending = new Set<string>();
   const read = (key: string): Draft => entries.get(key) ?? empty;
   let limited = false;
-  function persist() {
+  // Track the last committed snapshot independently of in-memory edits. A
+  // failed recovery can leave a receipt on disk even after the editor merged it.
+  let savedRecovery = false;
+  const recovery = ([, value]: [string, Draft]) => !!value.fields.recovery;
+  function persist(keepPrevious = false) {
     if (!storage) return;
     try {
       const db = storage();
@@ -24,10 +28,14 @@ export function createDrafts({ storage, namespace = "drafts", maxAge = 86400000,
       const current = [...entries].filter(([, value]) => value.updated > cutoff);
       if (current.length) db.setItem(namespace, JSON.stringify(current));
       else db.removeItem(namespace);
+      savedRecovery = current.some(recovery);
       limited = false;
     } catch {
-      // A stale copy is especially dangerous after a successful send.
-      try { storage().removeItem(namespace); } catch { /* Storage is blocked. */ }
+      // A send must not revive an acknowledged message. When recovering
+      // unsent text the previous snapshot is itself the recovery path.
+      if (!keepPrevious) {
+        try { storage().removeItem(namespace); savedRecovery = false; } catch { /* Storage is blocked. */ }
+      }
       limited = true;
     }
   }
@@ -52,7 +60,8 @@ export function createDrafts({ storage, namespace = "drafts", maxAge = 86400000,
             retryKey: typeof value.retryKey === "string" ? value.retryKey : undefined,
             ...(typeof value.retryIntent === "string" && { retryIntent:value.retryIntent }) });
         }
-        if (saved.length !== entries.size) persist();
+        savedRecovery = [...entries].some(recovery);
+        if (saved.length !== entries.size) persist(savedRecovery);
       }
     } catch {
       try { storage().removeItem(namespace); } catch { /* Warn if writing also fails. */ }
@@ -64,17 +73,26 @@ export function createDrafts({ storage, namespace = "drafts", maxAge = 86400000,
   if (!loaded) restore();
 
   // Compare snapshots, not text. Deleting and retyping the same words is a new edit.
-  function replace(key: string, before: Draft, next: Draft) {
-    if (read(key) !== before) return false;
+  function assign(key: string, next: Draft) {
     entries.delete(key);
     if (next.text) entries.set(key, { text: next.text, fields: { ...next.fields }, retryKey: next.retryKey,
       ...(next.retryIntent !== undefined && { retryIntent:next.retryIntent }), updated: Date.now() });
     if (next.text.trim()) {
       if (keys[0] !== key) keys = [key, ...keys.filter(item => item !== key)];
     } else if (keys.includes(key)) keys = keys.filter(item => item !== key);
-    persist();
+  }
+  // Consume a receipt and restore the editor in one storage transaction.
+  // A restart must see either the old receipt or the new draft, never both.
+  function replaceMany(changes: readonly { key: string; before: Draft; next: Draft }[], onFailure: "clear" | "preserve" = "clear") {
+    if (!changes.length || (changes.length > 1 && new Set(changes.map(item => item.key)).size !== changes.length) ||
+        changes.some(({ key, before }) => read(key) !== before)) return false;
+    for (const { key, next } of changes) assign(key, next);
+    persist(onFailure === "preserve" || (savedRecovery && changes.every(item => item.next.text)));
     listeners.forEach(notify => notify());
     return true;
+  }
+  function replace(key: string, before: Draft, next: Draft) {
+    return replaceMany([{ key, before, next }]);
   }
   // Reserve an operation only on an explicit send. The host describes the
   // target and mode without tickets, secrets, attachments or another copy of
@@ -100,7 +118,7 @@ export function createDrafts({ storage, namespace = "drafts", maxAge = 86400000,
   }
   return {
     loaded, begin,
-    read, replace,
+    read, replace, replaceMany,
     keys: (): readonly string[] => keys,
     clear: (key: string, before: Draft) => replace(key, before, empty),
     limited: () => limited && entries.size > 0,

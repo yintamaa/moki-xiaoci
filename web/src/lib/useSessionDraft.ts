@@ -14,6 +14,9 @@ const legacy = typeof window !== "undefined" ? draftStorage(namespace, epoch) : 
 const mobile = epoch && legacy ? phoneDrafts(namespace, epoch, legacy) : undefined;
 export const drafts = createDrafts({ storage:mobile?.storage ?? legacy, namespace, ready:mobile?.ready });
 export const draftCommit = () => mobile?.flush();
+// A paired phone may have fallen back to the old draft store. It cannot
+// confirm a durable write before removing the only queued copy on the Hub.
+export const withdrawalCommit = () => mobile ? mobile.flush() ?? Promise.resolve(false) : undefined;
 const transient = createDrafts();
 
 // A preference survives an empty or sent draft. Keep the phone's pairing

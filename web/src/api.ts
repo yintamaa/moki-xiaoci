@@ -250,8 +250,12 @@ export const api = {
     postJSON<Task>("/api/tasks", body, { "Idempotency-Key": opKey }),
   taskInput: (id: string, text: string, effort?: string, key = newOpKey()) =>
     post(`/api/tasks/${enc(id)}/input`, { text, effort }, { "Idempotency-Key": key }),
-  taskAction: (id: string, action: { mode: "queue" | "steer" | "withdraw"; text?: string; effort?: string; ticket?: string; turn_at?: string }, key = newOpKey()) =>
+  taskAction: (id: string, action: { mode: "queue" | "steer" | "withdraw"; text?: string; effort?: string; ticket?: string; turn_at?: string; recover?: true }, key = newOpKey()) =>
     post(`/api/tasks/${enc(id)}/action`, action, { "Idempotency-Key": key }),
+  withdrawalReceipt: (id: string, key: string) =>
+    postJSON<{text: string; effort?: string}>(`/api/tasks/${enc(id)}/action`, { mode: "withdraw-receipt" }, { "Idempotency-Key": key }),
+  withdrawalSaved: (id: string, key: string) =>
+    post(`/api/tasks/${enc(id)}/action`, { mode: "withdraw-saved" }, { "Idempotency-Key": key }),
   taskCancel: async (id: string) => {
     try { await post(`/api/tasks/${enc(id)}/cancel`); }
     catch (reason) { throw stopFailure(reason); }

@@ -583,7 +583,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
       }}>
       <LanguageNotice/>
       {draftWarning && <div className="draft-warning" role="status">{draftWarning === "receipt"
-        ? tr("这台手机可能无法保存发送回执，重启后请先核对原会话再发送。")
+        ? tr("草稿和发送回执可能未保存。离开前请复制草稿，重启后先核对原会话。")
         : tr("本机存储不可用，刷新前请复制草稿。")}</div>}
       <Sidebar active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}

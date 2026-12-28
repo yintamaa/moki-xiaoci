@@ -85,8 +85,7 @@ export async function checkAssistantReceipt(key: string, value: Draft, allowRevi
   }
 }
 
-// Withdrawals and one-off delegation have no editable, persistent draft.
-// Never put a withdrawal ticket or the source message in browser storage.
+// One-off delegation has no editable, persistent draft or receipt lookup.
 const receipts = new Map<string, { intent: string; key: string }>();
 export async function manualRequest<T>(source: string, intent: string, request: (id: string) => Promise<T>) {
   const old = receipts.get(source);

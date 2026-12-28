@@ -71,7 +71,7 @@ export const shell = {
   "工作台数据读取失败（HTTP {0}）": "Couldn’t load the workspace (HTTP {0})",
   "暂时连不上工作台": "Can’t reach the workspace",
   "本机存储不可用，刷新前请复制草稿。": "Local storage is unavailable. Copy your draft before refreshing.",
-  "这台手机可能无法保存发送回执，重启后请先核对原会话再发送。": "This phone may lose delivery receipts. Check the original session before sending again after a restart.",
+  "草稿和发送回执可能未保存。离开前请复制草稿，重启后先核对原会话。": "Drafts and delivery receipts may be unsaved. Copy your draft before leaving. After a restart, check the original session before resending.",
   "未能保存发送回执，消息尚未发出。请保留草稿并重试。": "Could not save the delivery receipt. Nothing was sent. Keep the draft and retry.",
   "主导航": "Main navigation",
   "会话": "Sessions",

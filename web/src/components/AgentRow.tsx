@@ -8,6 +8,7 @@ import { RUNTIME_LABEL, TEAM_PHASE } from "../lib/task";
 import { dirName } from "../lib/sessionList";
 import { relTime } from "../lib/time";
 import { useNow } from "../lib/useNow";
+import { withdrawalKey } from "../packages/composer/withdrawal";
 import { useHasDraft } from "../lib/useSessionDraft";
 import type { OutsideSession, Task } from "../types";
 import { StatusMark } from "./StatusMark";
@@ -81,11 +82,12 @@ export function AgentRow({ a, onOpen, selected, compact, dense, subtitle, projec
   const state = delayed ? "queued" : a.state;
   const mark = <StatusMark state={state} label={delayed ? wait.label : undefined}/>;
   const timing = !wait && !!(a.inTurn && a.turnAt);
+  const checking = useHasDraft(withdrawalKey(a.id));
   const hasDraft = useHasDraft(...(a.draftKeys ?? ["task:" + a.id]));
   const now = useNow(timing);
   const line = wait ? a.state === "needs" ? tr("等待审批 · {0}", wait.line) : wait.line : activityLine(a.state, a.activity, a.fallback);
   const time = timing ? elapsed(a.turnAt, now) : relTime(a.updatedAt);
-  const title = <span className="agent-row-title">{hasDraft && <span className="draft-tag">{tr("草稿")}</span>}{a.title}</span>;
+  const title = <span className="agent-row-title">{(checking || hasDraft) && <span className="draft-tag">{checking ? tr("撤回待核对") : tr("草稿")}</span>}{a.title}</span>;
   const button = {
     className: `agent-row is-${state}${selected ? " is-selected" : ""}${compact ? " is-compact" : ""}`,
     title: a.title + (a.meta ? "\n" + a.meta : ""), onClick: () => onOpen(a.id), "aria-current": selected || undefined,

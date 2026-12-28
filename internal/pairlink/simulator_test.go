@@ -279,6 +279,12 @@ func TestPhoneSimulator(t *testing.T) {
 	var progressed, imageFailed, interruptedStream, laptopOffline, childReadFailed atomic.Bool
 	// The running task and its draft stay on screen while the reported
 	// executor disconnects, compares its inventory and resumes reporting.
+	var withdrawal mobileWithdrawal
+	linkedPhone := platform == "ios" && offline != "" && os.Getenv("MOKI_TEST_LINKED_PHONE") == "1"
+	if linkedPhone {
+		// The Swift bridge test has no UI to drive the reconnect sequence.
+		must(t, queueOnDesktop(t, app, "queued121"))
+	}
 	var progressStage atomic.Uint32
 	progressRead := make(chan uint32, 1)
 	var restarts, slowLoads atomic.Uint32
@@ -376,6 +382,10 @@ func TestPhoneSimulator(t *testing.T) {
 				showWindows("")
 			}
 			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if (!manager || linkedPhone) && r.Method == http.MethodPost && r.URL.Path == "/api/tasks/live/action" {
+			withdrawal.forward(t, app, w, r, phone)
 			return
 		}
 		// Only the disposable live fixture can stop.
@@ -481,6 +491,9 @@ func TestPhoneSimulator(t *testing.T) {
 			}
 			phone(false, w, r)
 		case "/":
+			if withdrawal.key.Load() != nil {
+				withdrawal.reopened.Store(true)
+			}
 			// The isolated iOS simulator cannot use the host-side Android
 			// marker. Select the same offline fixture on a cold launch.
 			if platform == "ios" && offline != "" {
@@ -551,7 +564,7 @@ func TestPhoneSimulator(t *testing.T) {
 		case "/api/tasks/live/events":
 			// The final quota request closes the window for reading the new
 			// event. Reopening the thread must already have it in memory.
-			if quotaReads.Load() >= 2 && r.URL.Query().Get("after") != "3" {
+			if !withdrawal.reopened.Load() && quotaReads.Load() >= 2 && r.URL.Query().Get("after") != "3" {
 				http.Error(w, "progress no longer available", http.StatusServiceUnavailable)
 				return
 			}
@@ -624,7 +637,7 @@ func TestPhoneSimulator(t *testing.T) {
 		}
 	}
 	closed := make(chan error, 2)
-	if home != nil && (platform == "android" || os.Getenv("MOKI_TEST_LINKED_PHONE") == "1") {
+	if home != nil && (platform == "android" || linkedPhone) {
 		// Pair a regular phone directly to the executor's private workbench.
 		// This uses the same browser panel as the actual desktop below.
 		home.lan.app = desktop.PhoneHandler()
@@ -664,6 +677,7 @@ func TestPhoneSimulator(t *testing.T) {
 		case <-progressTimer:
 			progressTimer = nil
 			if !progressStage.CompareAndSwap(1, 2) {
+				must(t, queueOnDesktop(t, app, "queued121"))
 				progressStage.Store(0)
 			}
 			app.Notify("nodes")

@@ -22,17 +22,20 @@ type PendingInput struct {
 }
 
 type TaskControls struct {
-	Ticket  string        `json:"ticket,omitempty"`
-	Queue   bool          `json:"queue"`
-	Pending *PendingInput `json:"pending,omitempty"`
+	Ticket          string        `json:"ticket,omitempty"`
+	Queue           bool          `json:"queue"`
+	Pending         *PendingInput `json:"pending,omitempty"`
+	WithdrawReceipt bool          `json:"withdraw_receipt,omitempty"`
 }
 
 type TaskAction struct {
-	Mode   string     `json:"mode"`
-	Ticket string     `json:"ticket"`
-	TurnAt *time.Time `json:"turn_at"`
-	Text   string     `json:"text"`
-	Effort *string    `json:"effort"`
+	Mode       string     `json:"mode"`
+	Ticket     string     `json:"ticket"`
+	TurnAt     *time.Time `json:"turn_at"`
+	Text       string     `json:"text"`
+	Effort     *string    `json:"effort"`
+	Recover    bool       `json:"recover,omitempty"`
+	ReceiptKey string     `json:"-"` // Set only by the host after claiming the operation.
 }
 
 func ordinaryTask(task store.Task) bool {
@@ -43,6 +46,7 @@ func (m *Manager) TaskControls(ctx context.Context, task store.Task) TaskControl
 	var controls TaskControls
 	if value, ok := m.pendingInputs.Load(task.ID); ok {
 		controls.Pending = value.(*PendingInput)
+		controls.WithdrawReceipt = true
 	}
 	if !ordinaryTask(task) || task.PendingApprovals != 0 || (task.Status != store.TaskRunning && task.Status != store.TaskQueued) {
 		return controls
@@ -61,15 +65,31 @@ func (m *Manager) TaskControls(ctx context.Context, task store.Task) TaskControl
 	return controls
 }
 
+// Pending inputs are kept out of the transcript until delivery. Refresh
+// controls on other devices as soon as their durable state changes.
+func (m *Manager) notifyInputChange() {
+	if m.store.OnChange != nil {
+		m.store.OnChange("tasks")
+	}
+}
+
 func (m *Manager) TaskAction(ctx context.Context, id string, action TaskAction) error {
 	if action.Mode == "withdraw" {
 		m.inputMu.Lock()
 		defer m.inputMu.Unlock()
 		if value, ok := m.pendingInputs.Load(id); ok && value.(*PendingInput).ID == action.Ticket {
-			if err := m.store.SavePendingInput(ctx, id, nil); err != nil {
+			if action.Recover {
+				if action.ReceiptKey == "" {
+					return errors.New("缺少撤回操作编号")
+				}
+				if err := m.store.WithdrawPendingInput(ctx, id, action.Ticket, action.ReceiptKey); err != nil {
+					return errors.New("未能保存撤回内容，请刷新核对待发消息")
+				}
+			} else if err := m.store.SavePendingInput(ctx, id, nil); err != nil {
 				return err
 			}
 			m.pendingInputs.Delete(id)
+			m.notifyInputChange()
 			return nil
 		}
 		return errors.New("待发消息已变化，请刷新核对")
@@ -99,6 +119,7 @@ func (m *Manager) TaskAction(ctx context.Context, id string, action TaskAction) 
 			m.pendingInputs.Delete(id)
 			return err
 		}
+		m.notifyInputChange()
 		return nil
 	}
 	if action.Mode != "steer" || action.Effort != nil || action.Ticket == "" {
@@ -158,6 +179,7 @@ func (m *Manager) finishInput(id string, pending *PendingInput, state string) {
 				slog.Error("clear dispatched input", "task", id, "err", err)
 			}
 			m.pendingInputs.Delete(id)
+			m.notifyInputChange()
 			return
 		} else {
 			failed.Error = err.Error()
@@ -167,6 +189,7 @@ func (m *Manager) finishInput(id string, pending *PendingInput, state string) {
 		slog.Error("save failed input", "task", id, "err", err)
 	}
 	m.pendingInputs.Store(id, &failed)
+	m.notifyInputChange()
 }
 
 type savedInput struct {
@@ -194,6 +217,9 @@ func (m *Manager) claimInput(ctx context.Context, id string, pending *PendingInp
 // event can deliver the pending turn. A prior Hub may have committed that
 // terminal event but exited before the follow-up goroutine ran.
 func (m *Manager) RestorePendingInputs(ctx context.Context) error {
+	if err := m.store.RejectInterruptedWithdrawals(ctx); err != nil {
+		return err
+	}
 	rows, err := m.store.PendingInputs(ctx)
 	if err != nil {
 		return err

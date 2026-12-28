@@ -39,6 +39,14 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE INDEX IF NOT EXISTS tasks_updated ON tasks(updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS task_pending_input (task_id TEXT PRIMARY KEY, payload BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS task_withdrawals (
+  operation TEXT PRIMARY KEY REFERENCES client_ops(key) ON DELETE CASCADE,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  effort TEXT,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS task_withdrawals_expiry ON task_withdrawals(expires_at);
 CREATE TABLE IF NOT EXISTS task_restart (task_id TEXT PRIMARY KEY, payload BLOB NOT NULL);
 
 CREATE TABLE IF NOT EXISTS task_events (
@@ -249,7 +257,10 @@ type Approval struct {
 var ErrAlreadyDecided = errors.New("已被处理")
 
 func (s *Store) migrateTasks() error {
-	_, err := s.db.Exec(taskSchema)
+	if _, err := s.db.Exec(taskSchema); err != nil {
+		return err
+	}
+	_, err := s.db.Exec("DELETE FROM task_withdrawals WHERE expires_at <= ?", time.Now().UnixMilli())
 	return err
 }
 

@@ -174,3 +174,55 @@ test("the host waits for phone commit, cancels stale requests and retains a fail
   assert.equal(calls.length,2);
   assert.equal(drafts.read(task).text,"edited");
 });
+
+test("a paired phone without a working transaction store must not ask the Hub to remove a queued message", async t => {
+  const server = await createServer({configFile:false,envFile:false,server:{middlewareMode:true,hmr:false,watch:null},
+    optimizeDeps:{noDiscovery:true},appType:"custom"});
+  t.after(() => server.close());
+  phone(t);
+  window.indexedDB = undefined;
+  const {drafts,withdrawalCommit} = await server.ssrLoadModule("/src/lib/useSessionDraft.ts");
+  const {createWithdrawals} = await server.ssrLoadModule("/src/packages/composer/withdrawal.ts");
+  await drafts.loaded;
+  write(drafts,"Y");
+  const calls = [];
+  const op = createWithdrawals(drafts, {
+    newKey:() => "key", commit:withdrawalCommit, uncertain:() => false,
+    async withdraw() { calls.push("withdraw"); }, async saved() { calls.push("saved"); },
+  });
+  assert.equal(await op.start("original",{id:"ticket",text:"X"},true),"blocked");
+  assert.equal(op.current("original"),undefined);
+  assert.equal(drafts.read(task).text,"Y");
+  assert.deepEqual(calls,[]);
+});
+
+test("when the merge and the next edit both fail to save, keep the phone warning and the last usable receipt", async t => {
+  const {start,controls} = phone(t);
+  const {store,book} = await start();
+  const {createWithdrawals} = await import("../src/packages/composer/withdrawal.ts");
+  write(book,"Y");
+  assert.equal(await store.flush(),true);
+  const acks = [];
+  const port = {
+    newKey:() => "original-op", uncertain:() => false, commit:store.flush,
+    async withdraw() { controls.abort = true; },
+    async saved(_,key) { acks.push(key); },
+    async receipt() { return {text:"X"}; },
+  };
+  const first = createWithdrawals(book,port);
+  assert.equal(await first.start("original",{id:"ticket",text:"X"},true),"unsaved");
+  assert.equal(book.read(task).text,"Y\nX");
+  assert.equal(store.limited(),true);
+  write(book,"Y\nX\nunsaved");
+  assert.equal(await store.flush(),false);
+  assert.equal(store.limited(),true);
+  assert.deepEqual(acks,[]);
+  controls.abort = false;
+  const next = await start();
+  assert.equal(next.book.read(task).text,"Y");
+  const second = createWithdrawals(next.book,{...port,commit:next.store.flush});
+  assert.equal(second.current("original"),"original-op");
+  assert.equal(await second.check("original","original-op"),"restored");
+  assert.equal(next.book.read(task).text,"Y\nX");
+  assert.deepEqual(acks,["original-op"]);
+});

@@ -400,9 +400,16 @@ Hub 每 5 分钟后台查询已授权工具的账号周期。普通任务、小�
 
 [停止本轮](../tasks/context/TASK-131.md)由当前执行方处理。工作台任务按任务 ID 提交 `POST /api/tasks/{id}/cancel`，独立原窗口通过已有连接提交 `interrupt` 或经校验的 Claude `abort`。执行时发送键原位变为停止，停止键不提交表单。有草稿时另显示本轮支持的插话、排队等操作。缺少输入框时，已授权的停止操作放在详情底部。失败后保留原目标和草稿，不向另一条通道补发。普通会话停止后待发保留给用户取回，小刺主会话和原窗口各自沿用原有队列规则。
 
-普通会话详情通过 `GET /api/tasks/{id}` 的 `controls` 判断可用操作。`POST /api/tasks/{id}/action` 的 `mode` 为 `steer`、`queue` 或 `withdraw`。插话提交当前票据，复用本机节点 `InputTicket` 和 `Steer`，不自动降级。普通 Codex 走 app-server，Claude Code 走 stream-json，默认沿用各自权限。小刺、团队、工作流、交付与只读任务保留各自入口。
+普通会话详情通过 `GET /api/tasks/{id}` 的 `controls` 判断可用操作。`POST /api/tasks/{id}/action` 的 `mode` 支持 `steer`、`queue`、`withdraw` 和下文的撤回核对操作。插话提交当前票据，复用本机节点 `InputTicket` 和 `Steer`，不自动降级。普通 Codex 走 app-server，Claude Code 走 stream-json，默认沿用各自权限。小刺、团队、工作流、交付与只读任务保留各自入口。
 
 排队提交 `turn_at`，Hub 每个普通任务只接收一条待发。撤回必须带待发编号作为 `ticket`。待发写入 Hub 的 SQLite。正常结束且获得原生会话 ID 后沿用续聊校验。发送前持久化占用标记，结果不明时保留文本供核对，避免重发。未派发的输入在节点重新对账后继续处理。`/input` 仍只负责空闲时续聊。共享输入包 `web/src/packages/composer` 的 `browserAction(input)` 处理旧界面操作记录，缺少完整标题时隐藏脚本。新记录由 `pkg/agent` 提取标题，宿主负责展示状态和发起请求。
+
+**取回跨端待发**（[TASK-121](../tasks/context/TASK-121.md)）。排队、撤回和派发状态变化后通知其他端更新会话。只有 `controls.withdraw_receipt` 为真时，才在撤回请求附加 `recover: true`。设备先在当前工作台的草稿簿写入随机操作号，发起时用作 `Idempotency-Key`。工作台核对原任务和待发编号，将删除待发、暂存文字与思考等级、写入成功回执放在同一事务内。一般操作记录不留正文，旧版撤回请求的指纹不变。
+
+- 工作台启动时先把上次只登记、未完成的可恢复撤回标为失败，再恢复待发队列。成功回执和移出队列在一个事务中提交，因而未提交的操作可以明确提示用户重新核对待发，已提交的仍可按原操作号取回。
+- 点「核对撤回」沿用原任务的 `POST /api/tasks/{id}/action`、原授权和操作号，正文只含 `mode: "withdraw-receipt"`。成功返回原文及可选的思考等级。处理中返回 409 和 `unconfirmed`，明确拒绝返回 409。未找到、任务不匹配、已清理或已过 24 小时返回 404。核对不重做撤回，不消费新待发。
+- 设备把取回的文字接在现有草稿后。只有原稿为空才采用取回的思考等级。正文、等级、移除操作号一起落盘，手机等配对对应的写入确认。若支持持久存储的手机不能确认落盘，先保留工作台的待发。合并时写满会保留已提交的可恢复快照，提示先复制文字。成功后用同一操作号和 `mode: "withdraw-saved"` 幂等清除暂存。未清除的正文到期不能再取，工作台启动或下次可恢复撤回时删除过期行。
+- [输入包](../web/src/packages/composer/withdrawal.ts)的 `createWithdrawals(book, port)` 只依赖草稿簿和宿主提供的操作号、传输、持久化及失败判断。宿主用同一会话提交锁串行执行 `start(task, item, recover)` 或显式 `check(task, key)`。浏览器同一标签页和支持持久草稿的配对手机可以重开核对。老工作台仅在文档内存保留原票据，用户可手动重试原操作，刷新后无法恢复。
 
 - **hook 不能放行失败的调用。** Claude Code 的 PreToolUse hook 超时或异常退出时，默认不阻止工具调用。所以 `lifeagent hook` 的任何错误路径都输出明确的拒绝并以 0 退出，并且在 Claude 自己的 hook 超时之前给出答复。
 - **非交互任务**。`codex exec` 没有工作台逐步审批通道。需要在工作台确认命令时使用普通交互会话或小刺。节点启动前要核对执行账号和工具权限，`worktree` 只隔离各自的文件改动。

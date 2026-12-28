@@ -13,10 +13,12 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/internal/work"
 	"github.com/yintamaa/life-agent/pkg/workbench"
 )
 
 const assistantMessageOp = "assistant-message"
+const taskActionOp = "task-action"
 
 // Reserve a single user intent on the workbench that owns the thread. Every
 // client sees the same result, including when the first connection was lost.
@@ -35,8 +37,12 @@ func (s *Server) beginTaskOp(w http.ResponseWriter, r *http.Request, kind string
 		return "", false
 	}
 	digest := sha256.Sum256(raw)
+	fingerprint := hex.EncodeToString(digest[:])
+	if action, ok := value.(work.TaskAction); ok && action.Recover {
+		fingerprint = store.WithdrawalScope(r.PathValue("id")) + fingerprint
+	}
 	key = kind + "|" + key
-	prev, err := s.Store.BeginBoundOp(r.Context(), key, hex.EncodeToString(digest[:]))
+	prev, err := s.Store.BeginBoundOp(r.Context(), key, fingerprint)
 	if errors.Is(err, store.ErrOpMismatch) {
 		writeErr(w, http.StatusConflict, "发送内容或目标已变化，请核对原会话后再提交。")
 		return "", false
@@ -50,6 +56,45 @@ func (s *Server) beginTaskOp(w http.ResponseWriter, r *http.Request, kind string
 	}
 	s.replayTaskOp(w, r, *prev)
 	return "", false
+}
+
+// These two modes use the original task-action authorization and key.
+// Neither may reserve an operation, replay a write or touch the next ticket.
+func (s *Server) withdrawalReceipt(w http.ResponseWriter, r *http.Request, action work.TaskAction) {
+	w.Header().Set("Cache-Control", "no-store")
+	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if key == "" || action != (work.TaskAction{Mode: action.Mode}) {
+		writeErr(w, http.StatusBadRequest, "请仅提供原撤回操作编号。")
+		return
+	}
+	key = taskActionOp + "|" + key
+	id := r.PathValue("id")
+	if action.Mode == "withdraw-saved" {
+		if err := s.Store.ClearWithdrawal(r.Context(), id, key); err != nil {
+			writeErr(w, http.StatusInternalServerError, "撤回内容暂时无法清理。")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	item, status, err := s.Store.GetWithdrawal(r.Context(), id, key)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeErr(w, http.StatusNotFound, "未查到可恢复的撤回内容，请核对原会话和草稿。")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "暂时无法读取撤回内容，请重试。")
+		return
+	}
+	w.Header().Set("Idempotent-Replayed", "true")
+	switch status {
+	case 0:
+		workbench.WriteUnconfirmed(w, http.StatusConflict, "正在确认撤回结果，请稍后核对。")
+	case http.StatusNoContent:
+		writeJSON(w, item)
+	default:
+		writeErr(w, http.StatusConflict, "撤回未成功，请刷新核对原会话的待发消息。")
+	}
 }
 
 // Once a different device has opened a new topic, retrying a draft with the

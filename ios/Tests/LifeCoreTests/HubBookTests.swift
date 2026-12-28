@@ -210,7 +210,7 @@ final class HubBookTests: XCTestCase {
         func post(_ path: String, _ payload: Object, status: Int = 200, requestID: String = UUID().uuidString) async throws -> Object {
             let body = try JSONSerialization.data(withJSONObject: payload)
             var headers = ["x-lifeagent-admin": "1", "content-type": "application/json"]
-            if path == "tasks" || path.hasSuffix("/input") { headers["idempotency-key"] = requestID }
+            if path == "tasks" || path.hasSuffix("/input") || path.hasSuffix("/action") { headers["idempotency-key"] = requestID }
             let envelope: Object = ["id": 1, "path": "/api/" + path, "method": "POST",
                 "headers": headers,
                 "body": String(decoding: body, as: UTF8.self)]
@@ -278,6 +278,21 @@ final class HubBookTests: XCTestCase {
         let uncertain = try await post("tasks/" + id + "/input", ["text":"again182"], status:502, requestID:requestID)
         XCTAssertEqual(uncertain["unconfirmed"] as? Bool, true)
         try await waitForReply("desktop-replied")
+        func queued(_ expected: String) async throws -> String {
+            let detail = try await client.send("/api/tasks/live")
+            XCTAssertEqual(detail.status, 200)
+            let row = try XCTUnwrap(JSONSerialization.jsonObject(with: detail.data) as? Object)
+            let controls = try XCTUnwrap(row["controls"] as? Object)
+            XCTAssertEqual(controls["withdraw_receipt"] as? Bool, true)
+            let item = try XCTUnwrap(controls["pending"] as? Object)
+            XCTAssertEqual(item["text"] as? String, expected)
+            return try XCTUnwrap(item["id"] as? String)
+        }
+        let original = try await queued("queued121")
+        let withdrawID = UUID().uuidString
+        let lost = try await post("tasks/live/action", ["mode":"withdraw", "ticket":original, "recover":true],
+                                  status:502, requestID:withdrawID)
+        XCTAssertEqual(lost["unconfirmed"] as? Bool, true)
         // Cold launch using the legacy single-pair record. A failed document
         // request must not invalidate its draft or replay the previous input.
         client.close()
@@ -288,6 +303,14 @@ final class HubBookTests: XCTestCase {
         XCTAssertEqual(interrupted.status, 503)
         let retry = try await client.send("/")
         XCTAssertEqual(retry.status, 200)
+        let replacement = try await queued("next121")
+        XCTAssertNotEqual(original, replacement)
+        let restored = try await post("tasks/live/action", ["mode":"withdraw-receipt"], requestID:withdrawID)
+        XCTAssertEqual(restored["text"] as? String, "queued121")
+        XCTAssertNil(restored["id"])
+        _ = try await post("tasks/live/action", ["mode":"withdraw-saved"], status:204, requestID:withdrawID)
+        let unchanged = try await queued("next121")
+        XCTAssertEqual(unchanged, replacement)
         try await waitForReply("desktop-replied")
         _ = try await post("tasks/" + id + "/input", ["text":"again182"], status:204, requestID:requestID)
         _ = try await post("tasks/" + id + "/input", ["text":"back186"], status:204)

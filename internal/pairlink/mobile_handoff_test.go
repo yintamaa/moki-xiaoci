@@ -341,3 +341,73 @@ func checkMobileDenial(t *testing.T, app *api.Server, db *store.Store, link work
 	w.WriteHeader(reply.Code)
 	_, _ = w.Write(reply.Body.Bytes())
 }
+
+// The desktop queues a message while the phone is editing a different one.
+// After a real withdrawal, lose its response and queue another message before
+// the phone reloads. Its original operation ID must survive a cold launch.
+type mobileWithdrawal struct {
+	key                      atomic.Pointer[string]
+	reopened, checked, saved atomic.Bool
+}
+
+func queueOnDesktop(t *testing.T, app *api.Server, text string) error {
+	ctx := t.Context()
+	task, err := app.Store.GetTask(ctx, "live")
+	if err != nil {
+		return err
+	}
+	if err = app.Work.TaskAction(ctx, task.ID, work.TaskAction{Mode: "queue", Text: text, TurnAt: task.TurnAt}); err != nil {
+		return err
+	}
+	app.Notify("tasks")
+	return nil
+}
+
+func (m *mobileWithdrawal) forward(t *testing.T, app *api.Server, w http.ResponseWriter, r *http.Request,
+	phone func(bool, http.ResponseWriter, *http.Request)) {
+	t.Helper()
+	body, err := io.ReadAll(r.Body)
+	r.Body.Close()
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	key := r.Header.Get("Idempotency-Key")
+	var action work.TaskAction
+	if key == "" || err != nil || json.Unmarshal(body, &action) != nil {
+		t.Error("missing phone withdrawal action or key")
+		http.Error(w, "missing withdrawal", http.StatusBadRequest)
+		return
+	}
+	if action.Mode == "withdraw" && action.Recover && m.key.Load() == nil {
+		response := httptest.NewRecorder()
+		phone(false, response, r)
+		if response.Code != http.StatusNoContent || !m.key.CompareAndSwap(nil, &key) {
+			t.Errorf("phone failed to withdraw the original pending input: %d", response.Code)
+			http.Error(w, "withdrawal failed", http.StatusConflict)
+			return
+		}
+		if err := queueOnDesktop(t, app, "next121"); err != nil {
+			t.Errorf("second desktop message: %v", err)
+		}
+		workbench.WriteUnconfirmed(w, http.StatusBadGateway, "未收到撤回回执")
+		return
+	}
+	if original := m.key.Load(); original != nil && *original == key && m.reopened.Load() {
+		if action.Mode == "withdraw-receipt" && m.checked.CompareAndSwap(false, true) {
+			phone(false, w, r)
+			return
+		}
+		if action.Mode == "withdraw-saved" && m.checked.Load() && m.saved.CompareAndSwap(false, true) {
+			response := httptest.NewRecorder()
+			phone(false, response, r)
+			pending := app.Work.TaskControls(t.Context(), store.Task{ID: "live"}).Pending
+			if response.Code != http.StatusNoContent || pending == nil || pending.Text != "next121" {
+				t.Error("saving the recovered text disturbed the new pending message")
+			} else {
+				fmt.Println("Simulator recovered original withdrawal after restart and kept the next message")
+			}
+			w.WriteHeader(response.Code)
+			return
+		}
+	}
+	t.Error("unexpected retry, new operation or check before restart")
+	http.Error(w, "unexpected action", http.StatusConflict)
+}

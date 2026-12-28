@@ -75,10 +75,14 @@ if [ -n "$pid" ]; then
   wait "$pid"
   pid=
   grep -q "Simulator test device paired" "$tmp/hub.log"
+  grep -q "Simulator recovered original withdrawal after restart and kept the next message" "$tmp/hub.log"
 fi
 if [ "$MOBILE_TEST_PLATFORM" = android ] || [ -n "$linked" ]; then
   grep -q "Simulator secondary phone paired" "$tmp/second.log"
 fi
 grep -q "Simulator test device paired" "$tmp/second.log"
+if [ -n "$linked" ]; then
+  grep -q "Simulator recovered original withdrawal after restart and kept the next message" "$tmp/second.log"
+fi
 grep -q "Simulator restarted phone reused the missing receipt" "$tmp/second.log"
 grep -q "Simulator desktop and phone shared four turns" "$tmp/second.log"

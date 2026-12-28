@@ -282,16 +282,29 @@ func (s *Server) taskAction(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "消息格式错误或内容过长")
 		return
 	}
-	key, proceed := s.beginTaskOp(w, r, "task-action", action)
+	if action.Mode == "withdraw-receipt" || action.Mode == "withdraw-saved" {
+		s.withdrawalReceipt(w, r, action)
+		return
+	}
+	if action.Recover && (action.Mode != "withdraw" || action.Ticket == "" || strings.TrimSpace(r.Header.Get("Idempotency-Key")) == "") {
+		writeErr(w, http.StatusBadRequest, "可恢复撤回需要原待发消息和操作编号。")
+		return
+	}
+	key, proceed := s.beginTaskOp(w, r, taskActionOp, action)
 	if !proceed {
 		return
+	}
+	if action.Recover {
+		action.ReceiptKey = key
 	}
 	if err := s.Work.TaskAction(r.Context(), r.PathValue("id"), action); err != nil {
 		s.finishTaskOp(r, key, http.StatusConflict, err.Error())
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}
-	s.finishTaskOp(r, key, http.StatusNoContent, "")
+	if !action.Recover { // A recoverable withdrawal already committed the receipt with the move.
+		s.finishTaskOp(r, key, http.StatusNoContent, "")
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
