@@ -247,3 +247,12 @@
 | --- | --- |
 | `b4e2caf98d73` | [TASK-186](context/TASK-186.md)、[TASK-121](context/TASK-121.md) |
 | `bb8b56e948ab` | [TASK-186](context/TASK-186.md)、[TASK-121](context/TASK-121.md) |
+
+## 2026-12-29 本地检查点补录
+
+逐项比对父提交与工作树，以下本地快照均包含会话来源、等待说明和前端回归测试。只推送主线交付提交。
+
+| 检查点 | 对应任务 |
+| --- | --- |
+| `4fcc6a3fa9e2` | [TASK-186](context/TASK-186.md) |
+| `04874666f870` | [TASK-186](context/TASK-186.md) |

@@ -21,7 +21,7 @@ export function workMessages(tasks: Task[], outside: (OutsideSession & SessionOr
       t.status === "queued" || t.status === "running" ? "running" :
       t.status === "idle" && t.result?.trim() ? "reply" : null;
     if (!kind || t.team?.retired) continue;
-    const wait = progress?.(taskExecutor(t));
+    const wait = kind === "running" || kind === "approval" || kind === "plan" ? progress?.(taskExecutor(t)) : undefined;
     const summary = kind === "unconfirmed" ? tr("执行电脑已重连，无法确认这轮任务是否完成。请先核对结果，再决定是否重试。") :
       kind === "failed" ? t.error : kind === "reply" ? t.result : wait?.line ?? t.activity;
     items.push({ id: t.id, source: [t.node && computerName(t.node), t.team?.role === "main" ? tr("小刺") : t.agent,

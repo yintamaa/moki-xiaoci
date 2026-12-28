@@ -29,6 +29,10 @@ function setup(platform) {
       if (pathname.endsWith("/start")) state.mode = "login";
       return new Response(null, {status:204});
     }
+    if (pathname === "/api/nodes") {
+      const nodes = await (await fallback(path, init)).json();
+      return Response.json(nodes.map(node => ({ ...node, display_name:"共享工作台长名称验收用的书房电脑甲" })));
+    }
     if (pathname === "/api/sources") {
       if (mode === "sources-error") return error();
       if (paused && history && !searchParams.has("counts")) return Response.json([]);
@@ -111,6 +115,10 @@ try {
     };
     const checkActivity = async picker => {
       await picker.locator(".activity-item").getByText("审批测试").waitFor();
+      const source = picker.locator(".activity-source").filter({hasText:"书房电脑甲"}).first();
+      await source.waitFor();
+      assert.match(await source.innerText(), /书房电脑甲.*project/);
+      assert.ok(await source.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1));
       assert.ok(await picker.evaluate(el => el.scrollWidth <= el.clientWidth));
       const tabs = picker.locator(".session-tabs button");
       assert.ok(await tabs.evaluateAll(nodes => nodes.every(b => b.scrollWidth <= b.clientWidth + 1)));

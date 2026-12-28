@@ -683,7 +683,7 @@ button.wall-title:hover { color: var(--text); }
 .agent-row-main { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .agent-row-title { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-row-sub { font-size: 12.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent-row-sub.with-delay, .agent-row.with-delay .activity-summary { white-space: normal; overflow-wrap: anywhere; }
+.agent-row-sub.with-delay { white-space: normal; overflow-wrap: anywhere; }
 .agent-row.is-needs .agent-row-sub { color: var(--badge-fg); }
 .agent-row.is-failed .agent-row-sub { color: var(--err); }
 .agent-row-meta { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -343,6 +343,15 @@ test("会话动态按原电脑区分同名会话，掉线和核对时不把旧�
   const render = items => renderToStaticMarkup(createElement(ActivityInbox, {items, state:"ok", onOpen(){}, onRefresh(){}, onCreate(){}}));
   const match = (rows, term) => filterActivity(rows,"all",term,new Set()).map(row => row.id);
   const rows = load(laptop);
+  const longName = "共享工作台长名称验收用的书房电脑";
+  for (const suffix of ["甲", "乙"]) {
+    const display_name = longName + suffix;
+    const offlineRows = load({ ...laptop, display_name });
+    const page = render(offlineRows.slice(1));
+    assert.ok(page.includes(display_name + " · Codex · sample"));
+    assert.ok(page.includes("「" + display_name + "」未连接"));
+    assert.equal(page.match(/class="activity-item with-delay"/g)?.length, 2);
+  }
   assert.deepEqual(match(rows,"主电脑"), ["a"]);
   assert.deepEqual(match(rows,"笔记本"), ["b","x:node-7f33beef:window"]);
   assert.deepEqual(match(rows,"进行中"), ["a"]);
@@ -351,10 +360,12 @@ test("会话动态按原电脑区分同名会话，掉线和核对时不把旧�
   assert.doesNotMatch(render(rows.slice(1)), /进行中|旧终端活动|两小时前开始读取|node-7f33beef/);
   const syncing = load({ ...laptop, online:true, syncing_tasks:true });
   assert.match(render(syncing.slice(1)), /核对进度中/);
+  assert.match(render(syncing.slice(1)), /activity-item with-delay/);
   assert.doesNotMatch(render(syncing.slice(1)), /进行中|等待连接|旧终端活动/);
   const seen = new Set(rows.map(row => JSON.stringify([row.id,row.kind,row.time])));
   assert.deepEqual(filterActivity(syncing,"new","",seen), []);
   const restored = load({ ...laptop, online:true, display_name:"书房" });
+  assert.doesNotMatch(render(restored), /activity-item with-delay/);
   assert.deepEqual(match(restored,"笔记本"), []);
   assert.match(render(restored.slice(1)), /两小时前开始读取/);
   assert.match(render(restored), /旧终端活动/);
@@ -368,8 +379,9 @@ test("会话动态按原电脑区分同名会话，掉线和核对时不把旧�
   assert.deepEqual(filterActivity(details,"action","",seen).map(row => row.id), ["approve"]);
   assert.match(render(details.slice(2,3)), /待审批/);
   assert.match(render(details.slice(2,3)), /「笔记本」未连接/);
+  assert.match(render(details.slice(2,3)), /activity-item with-delay/);
   assert.match(render(details.slice(3,4)), /已经完成的答复/);
-  assert.doesNotMatch(render(details.slice(3,4)), /等待连接|未连接/);
+  assert.doesNotMatch(render(details.slice(3,4)), /等待连接|未连接|with-delay/);
   const uncertain = load(laptop, [
     { ...task, id:"unknown", node:laptop.name, status:"failed",
       error:"节点重连后未找到运行中的任务，也没有收到结束回执，请检查已有产物后决定是否重试" },
