@@ -249,13 +249,14 @@ func (d *desktopClient) open(parent context.Context, op string) (*pairing.Channe
 	if err != nil {
 		return nil, hello{}, err
 	}
-	// A slow private route may be the only one the node could verify.
-	// Match its six-second probe window, plus one second for fallback,
-	// inside the local panel's eight-second status timeout.
+	// A hotspot can put both Tailscale and the public relay several seconds
+	// away. A second verified path must not shorten the first path's budget.
 	total := 5 * time.Second
-	if len(order) > 0 && order[0].State == "online" && (len(order) == 1 || order[1].State != "online") {
+	slow := false
+	if len(order) > 0 && order[0].State == "online" {
 		observed := time.Duration(order[0].LatencyMS) * time.Millisecond
-		if observed+observed/2 > total-time.Second {
+		slow = observed+observed/2 > total-time.Second
+		if slow {
 			total = 7 * time.Second
 		}
 	}
@@ -264,6 +265,14 @@ func (d *desktopClient) open(parent context.Context, op string) (*pairing.Channe
 	stop := context.AfterFunc(d.ctx, cancel)
 	defer stop()
 	var last error
+	if slow && len(order) > 1 && order[1].State == "online" {
+		ch, reply, err := d.openSlowPair(ctx, p, routes, order[:2], op)
+		if err == nil || routeDenied(err) {
+			return ch, reply, err
+		}
+		last = err
+		order = order[2:]
+	}
 	for i, path := range order {
 		if err := d.ctx.Err(); err != nil {
 			return nil, hello{}, err
@@ -307,6 +316,51 @@ func (d *desktopClient) open(parent context.Context, op string) (*pairing.Channe
 	}
 	if last == nil {
 		last = errors.New("工作台没有可用线路")
+	}
+	return nil, hello{}, last
+}
+
+// Only the authenticated handshake overlaps. The HTTP transport receives one
+// channel and sends the request once. Cancel or close the unused connection.
+func (d *desktopClient) openSlowPair(parent context.Context, p Peer, routes pairing.Routes, paths []pairing.Check, op string) (*pairing.Channel, hello, error) {
+	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
+	defer cancel()
+	type result struct {
+		ch    *pairing.Channel
+		reply hello
+		err   error
+	}
+	done := make(chan result)
+	for _, path := range paths {
+		go func() {
+			ch, reply, err := d.paths.n.connect(ctx, via(p, path.Kind, routes.Address(path.Kind)), op, "")
+			select {
+			case done <- result{ch, reply, err}:
+			case <-ctx.Done():
+				if ch != nil {
+					ch.Close()
+				}
+			}
+		}()
+	}
+	var last error
+	for range paths {
+		select {
+		case <-ctx.Done():
+			return nil, hello{}, ctx.Err()
+		case r := <-done:
+			if r.err == nil {
+				if err := ctx.Err(); err != nil {
+					r.ch.Close()
+					return nil, hello{}, err
+				}
+				return r.ch, r.reply, nil
+			}
+			if routeDenied(r.err) {
+				return nil, hello{}, r.err
+			}
+			last = r.err
+		}
 	}
 	return nil, hello{}, last
 }

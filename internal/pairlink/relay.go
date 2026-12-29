@@ -23,13 +23,13 @@ var routePattern = regexp.MustCompile("^(?:[0-9]{9}|[0-9a-f]{64})$")
 
 const frameLimit = 65536
 
-// A phone's WebView can open several independent TLS connections at once.
-// Negotiate additional waiting sockets only for the private phone listener.
+// Desktops and phones each open several independent connections at startup.
+// Keep the original wire name so existing private relays can serve both pools.
 // Old relays ignore the offer, and old Hubs never send it.
-const phonePoolProtocol = "moki.phone-pool.v1"
-const phonePoolSize = 12
+const relayPoolProtocol = "moki.phone-pool.v1"
+const relayPoolSize = 12
 
-type phonePoolKey struct{}
+type relayPoolKey struct{}
 
 // Relay matches a waiting Hub socket with one dialing node. Only a relay
 // operator can register routes. No HTTP or TCP destination is supplied by peers.
@@ -88,7 +88,7 @@ func newRelay(secret string, managed *managedLimits) http.Handler {
 		}
 		up := upgrade
 		if managed == nil && role == "wait" && len(key) == 64 {
-			up.Subprotocols = []string{phonePoolProtocol}
+			up.Subprotocols = []string{relayPoolProtocol}
 		}
 		c, err := up.Upgrade(w, r, nil)
 		if err != nil {
@@ -104,8 +104,8 @@ func newRelay(secret string, managed *managedLimits) http.Handler {
 			defer close(entry.started)
 			mu.Lock()
 			queue := waiting[key]
-			compatible := len(queue) == 0 || c.Subprotocol() == phonePoolProtocol && queue[0].socket.Subprotocol() == phonePoolProtocol
-			if !compatible || len(queue) >= phonePoolSize {
+			compatible := len(queue) == 0 || c.Subprotocol() == relayPoolProtocol && queue[0].socket.Subprotocol() == relayPoolProtocol
+			if !compatible || len(queue) >= relayPoolSize {
 				mu.Unlock()
 				return
 			}
@@ -303,8 +303,8 @@ func dialTransport(ctx context.Context, address, path, key, secret string, lan b
 		h.Set("Authorization", "Bearer "+secret)
 	}
 	d := websocket.Dialer{HandshakeTimeout: 8 * time.Second, Proxy: http.ProxyFromEnvironment}
-	if path == "/link/wait" && secret != "" && ctx.Value(phonePoolKey{}) == true {
-		d.Subprotocols = []string{phonePoolProtocol}
+	if path == "/link/wait" && secret != "" && ctx.Value(relayPoolKey{}) == true {
+		d.Subprotocols = []string{relayPoolProtocol}
 	}
 	if lan {
 		// LAN's outer WebSocket is only a transport. No credentials, names

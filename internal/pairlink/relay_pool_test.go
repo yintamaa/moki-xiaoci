@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/yintamaa/life-agent/pkg/pairing"
 )
 
 // A cold phone loads CSS, scripts, API data and an event stream concurrently.
@@ -19,8 +20,9 @@ func TestPrivatePhoneRelayBurst(t *testing.T) {
 	srv := httptest.NewServer(Relay("secret"))
 	defer srv.Close()
 	var waits atomic.Int32
+	var nodeKey string
 	dialer := func(ctx context.Context, addr, path, key, secret string) (*websocket.Conn, error) {
-		if ctx.Value(phonePoolKey{}) == true && waits.Add(1) > phonePoolSize {
+		if key != nodeKey && ctx.Value(relayPoolKey{}) == true && waits.Add(1) > relayPoolSize {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}
@@ -30,14 +32,15 @@ func TestPrivatePhoneRelayBurst(t *testing.T) {
 	defer cancel()
 	h, err := newHub(ctx, t.TempDir(), "test", nil, dialer)
 	must(t, err)
+	nodeKey = h.id.ID
 	h.ConfigureNetwork(func(bool, http.ResponseWriter, *http.Request) { t.Error("health check reached workbench") })
 	must(t, h.act(Action{Op: "relay", Address: srv.URL, Secret: "secret"}))
-	until(t, func() bool { return waits.Load() >= phonePoolSize && h.view().Status == "中继在线" })
+	until(t, func() bool { return waits.Load() >= relayPoolSize && h.view().Status == "中继在线" })
 	h.Lock()
 	pin := h.lan.pin
 	h.Unlock()
-	results := make(chan error, phonePoolSize)
-	for range phonePoolSize {
+	results := make(chan error, relayPoolSize)
+	for range relayPoolSize {
 		client := relayPhoneClient(t, srv.URL, pin, pin)
 		go func() {
 			resp, err := client.Get("https://127.0.0.1/link/health")
@@ -50,7 +53,7 @@ func TestPrivatePhoneRelayBurst(t *testing.T) {
 			results <- err
 		}()
 	}
-	for range phonePoolSize {
+	for range relayPoolSize {
 		if err := <-results; err != nil {
 			t.Error(err)
 		}
@@ -68,7 +71,7 @@ func TestRelayPoolNegotiation(t *testing.T) {
 		key           string
 		want          int
 	}{
-		{"phone", true, false, strings.Repeat("a", 64), phonePoolSize},
+		{"phone", true, false, strings.Repeat("a", 64), relayPoolSize},
 		{"old Hub", false, false, strings.Repeat("b", 64), 1},
 		{"old proxy or relay", true, true, strings.Repeat("c", 64), 1},
 		{"matching code", true, false, "123456789", 1},
@@ -82,7 +85,7 @@ func TestRelayPoolNegotiation(t *testing.T) {
 				service.ServeHTTP(w, r)
 			}))
 			defer srv.Close()
-			ctx := context.WithValue(t.Context(), phonePoolKey{}, tc.offer)
+			ctx := context.WithValue(t.Context(), relayPoolKey{}, tc.offer)
 			for i := 0; i <= tc.want; i++ {
 				c, err := dial(ctx, srv.URL, "/link/wait", tc.key, "secret")
 				must(t, err)
@@ -96,7 +99,7 @@ func TestRelayPoolNegotiation(t *testing.T) {
 					break
 				}
 				must(t, err)
-				if string(b) != "ready" || (c.Subprotocol() == phonePoolProtocol) != (tc.want > 1) {
+				if string(b) != "ready" || (c.Subprotocol() == relayPoolProtocol) != (tc.want > 1) {
 					t.Fatal("unexpected negotiation")
 				}
 			}
@@ -105,7 +108,7 @@ func TestRelayPoolNegotiation(t *testing.T) {
 }
 
 // A phone route derived from a nine-digit invitation is also 64 hex digits.
-// The Hub must only request spares on its permanent phone route, release them
+// The Hub must only request spares on its two permanent routes, release them
 // when switching services, and keep using a relay behind an older proxy.
 func TestPrivatePhonePoolSwitch(t *testing.T) {
 	type service struct {
@@ -144,9 +147,46 @@ func TestPrivatePhonePoolSwitch(t *testing.T) {
 			if s == old {
 				return old.active.Load() == 4 && current.active.Load() == 0
 			}
-			return current.active.Load() == 3+phonePoolSize && old.active.Load() == 0
+			return current.active.Load() == 2+2*relayPoolSize && old.active.Load() == 0
 		})
 	}
 	must(t, h.act(Action{Op: "relay"}))
 	until(t, func() bool { return current.active.Load() == 0 && old.active.Load() == 0 })
+}
+
+// The task link, probes, event stream and API requests all use the computer
+// route. A slow upstream must not serialize the initial desktop connections.
+func TestPrivateDesktopRelayBurst(t *testing.T) {
+	srv := httptest.NewServer(Relay("secret"))
+	defer srv.Close()
+	f, m := desktopPaths(t)
+	h := f.h
+	var waits atomic.Int32
+	h.dialRelay = func(ctx context.Context, addr, path, key, secret string) (*websocket.Conn, error) {
+		if key == h.id.ID && waits.Add(1) > relayPoolSize {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return dial(ctx, addr, path, key, secret)
+	}
+	must(t, h.act(Action{Op: "relay", Address: srv.URL, Secret: "secret"}))
+	defer func() { must(t, h.act(Action{Op: "relay"})) }()
+	until(t, func() bool { return waits.Load() >= relayPoolSize && h.view().Status == "中继在线" })
+	f.n.dial = dialTransport
+	p := via(m.target, pairing.Relay, srv.URL)
+	results := make(chan error, relayPoolSize)
+	for range relayPoolSize {
+		go func() {
+			ch, _, err := f.n.connect(t.Context(), p, "workbench", "")
+			if err == nil {
+				ch.Close()
+			}
+			results <- err
+		}()
+	}
+	for range relayPoolSize {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
 }

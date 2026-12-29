@@ -433,15 +433,16 @@ func (h *Hub) waitFor(ctx context.Context, key, alias string, phone bool) {
 	route := relayRoute{addr: h.data.Address, secret: h.data.Secret, key: key, alias: alias, phone: phone, managed: h.data.Managed}
 	if route.managed {
 		route.secret = ""
-	} else if phone && key == h.lan.pin {
-		ctx = context.WithValue(ctx, phonePoolKey{}, true)
+	} else if alias == "" && (phone && key == h.lan.pin || !phone && key == h.id.ID) {
+		// Reserve connections on each permanent route, never invitation codes.
+		ctx = context.WithValue(ctx, relayPoolKey{}, true)
 	}
 	go h.wait(ctx, route, false)
 }
 
 func (h *Hub) startSpares(ctx context.Context, route relayRoute) context.CancelFunc {
 	group, cancel := context.WithCancel(ctx)
-	for i := 1; i < phonePoolSize; i++ {
+	for i := 1; i < relayPoolSize; i++ {
 		go h.wait(group, route, true)
 	}
 	return cancel
@@ -480,7 +481,7 @@ func (h *Hub) wait(ctx context.Context, route relayRoute, spare bool) {
 	for ctx.Err() == nil {
 		c, err := h.dialRelay(ctx, route.addr, "/link/wait", key, route.secret)
 		if err == nil {
-			pooled := c.Subprotocol() == phonePoolProtocol && ctx.Value(phonePoolKey{}) == true
+			pooled := c.Subprotocol() == relayPoolProtocol && ctx.Value(relayPoolKey{}) == true
 			if !pooled && spare {
 				c.Close()
 				return

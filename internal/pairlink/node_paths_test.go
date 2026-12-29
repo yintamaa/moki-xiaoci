@@ -427,3 +427,55 @@ func TestNodeRoamsWithoutSwitchingHub(t *testing.T) {
 		t.Fatal("revocation failed", err)
 	}
 }
+
+// A hotspot can leave both probes green even though neither handshake fits
+// into a sequential 4s + 1s split. Hold one path until the other has won.
+func TestDesktopTwoSlowPathsSendOnce(t *testing.T) {
+	for _, winner := range []pairing.Path{pairing.Tailscale, pairing.Relay} {
+		t.Run(string(winner), func(t *testing.T) {
+			f, m := desktopPaths(t)
+			m.active = pairing.Tailscale
+			m.target.Routes.Relay = "https://relay.example.org"
+			m.checks = []pairing.Check{{Kind: pairing.Tailscale, State: "online", LatencyMS: 5200}, {Kind: pairing.Relay, State: "online", LatencyMS: 4500}}
+			var writes atomic.Int32
+			f.h.ConfigureDesktop(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/api/tasks" {
+					t.Error("unexpected request")
+				}
+				writes.Add(1)
+				w.WriteHeader(http.StatusCreated)
+			}), nil)
+			waiting, stopped := make(chan struct{}), make(chan struct{})
+			orig := f.n.dial
+			f.n.dial = func(ctx context.Context, addr, path, key, secret string, lan bool) (*websocket.Conn, error) {
+				if addr != nodeRoutes(m.target).Address(winner) {
+					close(waiting)
+					<-ctx.Done()
+					close(stopped)
+					return nil, ctx.Err()
+				}
+				deadline, ok := ctx.Deadline()
+				if !ok || time.Until(deadline) < 5500*time.Millisecond {
+					return nil, context.DeadlineExceeded
+				}
+				select {
+				case <-waiting:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				return orig(ctx, f.row.Address, "/link/direct", "", "", true)
+			}
+			client := newDesktopClient(t.Context(), m)
+			rec := httptest.NewRecorder()
+			client.proxy.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/tasks", nil))
+			if rec.Code != http.StatusCreated || writes.Load() != 1 {
+				t.Fatalf("HTTP %d, writes %d", rec.Code, writes.Load())
+			}
+			select {
+			case <-stopped:
+			case <-time.After(time.Second):
+				t.Fatal("unused handshake was not cancelled")
+			}
+		})
+	}
+}
