@@ -10,7 +10,7 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 
 [项目主页](https://yintamaa.github.io/moki-xiaoci/)沿用下载二维码的地址。GitHub 置顶卡片使用仓库 About 的 Description，修改 README 不会同步它。保留 `#demo`、`#start`、`#download`、`#update`、`#verify` 和 `#versions`。静态素材按 [build.py](../../site/build.py) 的清单发布，正式版和历史版本仍由[发布校验](../../site/downloads/__init__.py)生成。工作台改版后用隔离的示例数据复核中英文 README、截图、动图和视频。见 [TASK-170](../../tasks/context/TASK-170.md)。
 
-最近整理：2026-12-29
+最近整理：2026-12-30
 
 [产品定位](../product-life.md#1-定位)与[独立启动](../guide.md#macos-独立启动)。小刺是轻量的协同平台，和 Persona 独立部署。复用开源实现时保留许可，兼容插件协议时保留协议标识。用空白用户目录和仅含系统工具的 PATH 复验工作台与本机节点启动。排查 macOS 权限提示时，分别核对访问程序、系统认定的责任程序和实际启动方式。普通进程组（PGID）分开后，子进程仍可能[沿用上级的系统资源分组](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_fork.c)（coalition）。检查服务归属要覆盖启动器、Hub、节点和执行器，具体权限请求以系统隐私记录为准。见 [TASK-178](../../tasks/context/TASK-178.md)。
 
@@ -53,7 +53,7 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 | [memory-dev.md](memory-dev.md) | 近期常提方向和原话、已保存偏好、答复回执、项目范围、改口和撤销、资料同步与研发订阅 | 接入仓库或检查小刺记忆、自动化行为时 |
 | [memory-comparison.md](memory-comparison.md) | 小刺记忆实测与 Multica、Persona 源码对照 | 判断换话题、切项目、改口或派给其他 Agent 后，哪些记忆会生效时 |
 | [project-workflow.md](project-workflow.md) | Claude Code 项目工作流的 12 条做法与小刺对照 | 从持续推进到团队复核、定时维护和研发交付，判断哪里仍需本人介入 |
-| [managed-workflows.md](managed-workflows.md) | AI 原生自动托管作业流与流程看板（规划，未上线） | 了解下一步优先级、Agent 如何分工、何时找用户及首版验收场景 |
+| [managed-workflows.md](managed-workflows.md) | 项目记忆、托管作业、流程看板和成果统计 | 批量挂需求、定制[内部测试](../managed-tests.md)、处理受阻、核对证据及本人验收 |
 | [工作台设置](../guide.md#工作台设置) | 本机偏好、工作台规则和管理授权 | 找设置入口、核对生效时间和草稿范围时 |
 | [用量统计](../guide.md#用量统计) | 三端入口、套餐余量与重置周期、Token、缓存和费用口径 | 核对未上报、升级前记录或[用量包](tech-stack.md#能力包的移植与验收)时 |
 | [自建公网中继](../../deploy/relay/README.md#复用已有-nginx-入口) | 复用 HTTPS 站点或固定隧道，只转发两个 WebSocket 入口。服务端配置、配对实测和回退见 [TASK-188](../../tasks/context/TASK-188.md) | 核对中继上线、管理入口隔离和断线恢复时 |

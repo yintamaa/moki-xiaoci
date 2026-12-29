@@ -268,6 +268,7 @@ func (s *Server) handler(paired bool) http.Handler {
 	s.registerConnections(mux)
 	s.registerWork(mux)
 	s.registerAutomation(mux)
+	s.registerManaged(mux)
 	s.registerPush(mux)
 	s.registerDevice(mux)
 	s.registerAssistant(mux)
@@ -390,6 +391,10 @@ func (s *Server) counts(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Work != nil {
 		if c["memory_pending"], c["dev_pending"], err = s.Store.StudioCounts(r.Context()); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		if c["managed_waiting"], err = s.Store.WaitingManaged(r.Context()); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}

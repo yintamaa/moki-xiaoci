@@ -198,6 +198,9 @@ func TestPhoneSimulator(t *testing.T) {
 	}
 	link := work.LocalLink{N: n}
 	app.Work.Attach(link)
+	if offline == "" || linkedPhone {
+		managedPhoneSample(t, ctx, db, preview)
+	}
 	const terminal = "11111111-1111-1111-1111-111111111111"
 	const thread = "22222222-2222-2222-2222-222222222222"
 	const controlPath = "/api/outside/simulator/codex:" + thread
@@ -341,6 +344,13 @@ func TestPhoneSimulator(t *testing.T) {
 		// Only the second isolated Hub has a manager phone and a paired
 		// temporary project node. Never grant the general management API.
 		if manager && offline != "" {
+			// The native Swift test can inspect and accept the specific
+			// read-only fixture. No project creation or real execution.
+			if linkedPhone && (r.Method == http.MethodGet && r.URL.Path == "/api/managed" ||
+				r.URL.Path == "/api/managed/runs/fixture-job") {
+				phone(true, w, r)
+				return
+			}
 			// Leave the parent on screen while the first attempt to open
 			// the child fails. This test may only register the child.
 			if r.Method == http.MethodPost && r.URL.Path == "/api/nodes/projects" {

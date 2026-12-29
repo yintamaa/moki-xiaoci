@@ -165,7 +165,23 @@ func invokePack(ctx context.Context, grant PackGrant, run store.WorkflowRun) (ma
 		}
 		return item.Fields(), nil
 	}
-	data, err := json.Marshal(workflow.Invocation{Operation: run.Steps[run.Current].TaskID, Target: step.Target, Action: step.Action, Actor: step.Actor, Args: args})
+	data, err := callReadAdapter(ctx, grant, workflow.Invocation{Operation: run.Steps[run.Current].TaskID, Target: step.Target, Action: step.Action, Actor: step.Actor, Args: args})
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]string
+	if json.Unmarshal(data, &fields) != nil {
+		return nil, errors.New("读取插件返回了无效的 JSON 字段")
+	}
+	if step.Action == "issue.read@1" && fields["id"] != args["id"] {
+		return nil, errors.New("需求编号与请求不符")
+	}
+	return fields, nil
+}
+
+// Only the operator-configured executable is launched. Inputs always use stdin.
+func callReadAdapter(ctx context.Context, grant PackGrant, invocation workflow.Invocation) ([]byte, error) {
+	data, err := json.Marshal(invocation)
 	if err != nil {
 		return nil, err
 	}
@@ -182,14 +198,7 @@ func invokePack(ctx context.Context, grant PackGrant, run store.WorkflowRun) (ma
 		}
 		return nil, errors.New("读取插件执行失败，请检查插件、登录和项目权限")
 	}
-	var fields map[string]string
-	if json.Unmarshal(out.data.Bytes(), &fields) != nil {
-		return nil, errors.New("读取插件返回了无效的 JSON 字段")
-	}
-	if step.Action == "issue.read@1" && fields["id"] != args["id"] {
-		return nil, errors.New("需求编号与请求不符")
-	}
-	return fields, nil
+	return out.data.Bytes(), nil
 }
 
 func (m *Manager) queuePack(parent context.Context, snapshot store.WorkflowRun) {

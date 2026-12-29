@@ -238,6 +238,26 @@ final class HubBookTests: XCTestCase {
             let text = try XCTUnwrap(reply["body"] as? String)
             return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? Object)
         }
+        // Use the paired transport and the native web bridge on the same
+        // fixture seen by the phone UI tests. Never run a real model here.
+        let board = try await client.send("/api/managed")
+        let dashboard = try XCTUnwrap(JSONSerialization.jsonObject(with: board.data) as? Object)
+        XCTAssertEqual(dashboard["can_manage"] as? Bool, true)
+        let cards = try XCTUnwrap(dashboard["runs"] as? [Object])
+        let card = try XCTUnwrap(cards.first { $0["id"] as? String == "fixture-job" })
+        XCTAssertEqual(card["state"] as? String, "ready")
+        XCTAssertEqual(card["reviewed"] as? Bool, true)
+        let detail = try await client.send("/api/managed/runs/fixture-job")
+        let job = try XCTUnwrap(JSONSerialization.jsonObject(with: detail.data) as? Object)
+        let pinned = try XCTUnwrap(job["head"] as? String)
+        let revision = try XCTUnwrap(job["revision"] as? Int)
+        let evidence = try XCTUnwrap(job["steps"] as? [Object])
+        XCTAssertTrue(evidence.contains { $0["kind"] as? String == "review" && $0["version"] as? String == pinned })
+        let decision: Object = ["action":"accept", "revision":revision, "version":pinned]
+        _ = try await post("managed/runs/fixture-job", ["action":"accept", "revision":revision, "version":"stale"], status:409)
+        let accepted = try await post("managed/runs/fixture-job", decision)
+        XCTAssertEqual(accepted["state"] as? String, "accepted")
+        _ = try await post("managed/runs/fixture-job", decision, status:409)
         let nodes = try await client.send("/api/nodes")
         let list = try XCTUnwrap(JSONSerialization.jsonObject(with: nodes.data) as? [Object])
         let computer = try XCTUnwrap(list.first { $0["name"] as? String == "studio" })

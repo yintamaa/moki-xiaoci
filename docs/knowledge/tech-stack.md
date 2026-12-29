@@ -118,6 +118,10 @@ if !immediate {
 
 定时运行使用 `scheduler.NextDeadline(due, now, interval)`，周期必须为正。保留原节奏并跳过错过的周期。工作流有上次定时记录时，`scheduler.AfterRun` 对已完成、失败或取消、仍未结束的运行分别返回 `Start`、`Pause`、`Skip`。宿主负责数据库事务、防重、派发和暂停后的人工恢复。
 
+**项目托管**使用标准库包 `pkg/managed`。先调用 `p.Normalize()` 和 `d.Normalize()`，再用 `r := managed.New(id,p,d,now)` 构建作业。宿主保存 `r.Begin(now,taskID)` 后按 `r.Role()`、`r.Prompt()` 派发，将结束结果交给 `r.Result(text,now)`。宿主负责持久化、锁、审批、计时、实际版本核对、平台查询和本人确认。标准库包 `pkg/checkout` 依赖本地 Git。以 `c := checkout.Candidate{Dir: dir, Branch: branch}` 配合 `c.Clone(ctx,src,"")`、`c.Seal(ctx,base)`、`c.Inspect(ctx,base)` 和 `c.Verify(ctx,head)` 隔离及核对候选。授权来源、独占目录、清理和部署归宿主。
+
+前端 `web/src/packages/managed` 导出 `Managed` 和数据类型。宿主提供 `source`、`route`、`navigate`、`names`、`picker`、`drafts`、`peek`，见 [ManagedPage](../../web/src/components/ManagedPage.tsx)。依赖 React、lucide-react、语言包、工作台主题变量和按钮基础样式。纯 TypeScript 的 `samples(cards,asOf,days)`、`groups(cards,history)`、`validateBatch(demands)` 可独立调用。用 `make test-packages` 和 `cd web && node --experimental-strip-types --test tests/managed.test.mjs` 核对独立包。
+
 **执行适配器**从 `pkg/agent` 导入。`agent.Runtime` 的 `Name`、`Detect`、`Run` 统一 CLI 调用及 `agent.Event` 事件。`var runtime agent.Runtime = &agent.Codex{}` 可替换为 `&agent.ClaudeCode{}` 或 `&agent.Agy{}`。执行单轮用 `runtime.Run(ctx, spec, emit)`。实际执行依赖已安装、已登录的对应 CLI。移植时宿主须提供工作目录、权限策略、审批通道和取消上下文，尤其是 Claude Code 的 `Spec.HookCommand`。原生外部会话接管仍由节点负责。
 
 **日常对话**用标准库包 `pkg/dialog` 的 `dialog.Eligible(text)` 初筛，`dialog.Prompt(text, history, memory)` 组装对话，`dialog.Visible(partial)` 隐藏动作块。宿主检查目标与工作状态、限制记忆与历史、保留升级提示并校验结果来源。独立的 `pkg/agent` 通过 `spec.Chat = &agent.Chat{Instructions: identity, Prompt: prompt, Escalate: marker}` 给交互式 Codex 提供可选无工具尝试。仍须设置完整的 `spec.Prompt` 和 `PublishInput`，可传 `Preview` 回调和 `NativeWorkdir` 延迟创建执行目录。前端 `web/src/packages/topics/progress.ts` 的 `turnProgress(events, preview)` 只依赖 TypeScript，宿主提供按序事件、刷新、滚动和最终答案。协议和回退见[小刺](../design-agents.md#36-小刺常驻主会话)。

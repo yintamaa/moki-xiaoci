@@ -6,8 +6,8 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| TASK-195 | Agent 团队托管作业与流程看板首版 | pending | P0 | agent | 2026-12-30 | [context](context/TASK-195.md) | 待实现。先跑通一项无人催办的作业，再按同一记录核对进度、例外与成果 |
-| TASK-194 | 明确 AI 原生自动托管作业流的产品方向和首版验收 | completed | P0 | agent | 2026-12-30 | [context](context/TASK-194.md) | [产品规划](../docs/knowledge/managed-workflows.md)已核对，现有机制 40 项回归通过。功能待 TASK-195 实现 |
+| TASK-195 | Agent 团队托管、项目记忆、可定制节点与成果看板 | in_progress | P0 | agent | 2026-12-30 | [context](context/TASK-195.md) | [项目记忆与作业看板](../docs/knowledge/managed-workflows.md)已实现。保留 iOS 界面和 TRAE CLI 等实测缺口 |
+| TASK-194 | 明确 AI 原生自动托管作业流的产品方向和首版验收 | completed | P0 | agent | 2026-12-30 | [context](context/TASK-194.md) | [产品规划](../docs/knowledge/managed-workflows.md)已核对，现有机制 40 项回归通过。实现见 TASK-195 |
 | TASK-193 | 工作区首响应和长任务等待 | completed | P0 | agent | 2026-12-29 | [context](context/TASK-193.md) | 本机新开 6.5 秒、续聊 7.0 秒，35 秒作业一次 shell 等完 |
 | TASK-189 | 会话上下键找回历史发言与终端编辑快捷键 | in_progress | P1 | agent | 2026-12-29 | [context](context/TASK-189.md) | 已上线，Chrome 与 Android 15 模拟器按键通过，签名版可找回电脑发言。iOS 设备、Windows 和 TRAE CLI 真会话仍缺验收 |
 | TASK-188 | 自建公网中继接入在用工作台 | in_progress | P0 | agent | 2026-12-29 | [context](context/TASK-188.md) | 两台 Mac 的 Hub 与笔记本常驻 bcb1e198。热点实机自动选路列表 4/4，仅公网 8/8，空闲恢复和双向项目浏览通过。iOS 原生界面仍缺运行环境 |

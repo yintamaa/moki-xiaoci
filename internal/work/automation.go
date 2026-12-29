@@ -327,6 +327,7 @@ func (m *Manager) RunAutomation(ctx context.Context) {
 }
 
 func (m *Manager) tickAutomation(ctx context.Context, now time.Time) {
+	m.tickManaged(ctx, now)
 	stops, err := m.store.OwnerStops(ctx)
 	if err != nil {
 		slog.Warn("list owner stops", "err", err)
@@ -486,7 +487,7 @@ func (m *Manager) PrepareHubUpgrade(ready func() error) error {
 		return errors.New("工作台正在处理会话输入，请稍后重试")
 	}
 	defer m.inputMu.Unlock()
-	if len(m.delivery.active) != 0 || len(m.packs.active) != 0 {
+	if len(m.delivery.active) != 0 || len(m.packs.active) != 0 || len(m.managedActive) != 0 {
 		return errors.New("工作台正在执行交付或插件步骤，请在本步骤结束后重试")
 	}
 	if err := ready(); err != nil {

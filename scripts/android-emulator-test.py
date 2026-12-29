@@ -356,6 +356,33 @@ def check_phone_actions():
     print("Phone actions", centers, flush=True)
 
 
+def open_managed_sample():
+    # WebView can expose an off-screen row and ancestors whose description
+    # includes the title. Only tap the visible button above the fixed nav.
+    title = "同名照片验收样例"
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1])
+    previous = None
+    for _ in range(8):
+        nodes = snapshot(reader)
+        nav = next((n for n in nodes if "主导航" in (n.get("text"), n.get("content-desc"))), None)
+        bottom_edge = int(re.findall(r"-?\d+", nav["bounds"])[1]) if nav else height * 4 // 5
+        sample = next((n for n in nodes if n.get("clickable") == "true" and
+                       any(n.get(k, "").startswith(title) for k in ("text", "content-desc"))), None)
+        if sample:
+            left, top, right, bottom = map(int, re.findall(r"-?\d+", sample["bounds"]))
+            if left < right and top < bottom <= bottom_edge:
+                if previous == sample["bounds"]:
+                    shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+                    print("Opened managed sample", previous, "above navigation", bottom_edge, flush=True)
+                    return
+                previous = sample["bounds"]
+                time.sleep(0.25)
+                continue
+        previous = None
+        shell("input", "swipe", str(width // 2), str(height * 3 // 4), str(width // 2), str(height // 3), "380")
+    raise RuntimeError("No visible managed sample above the navigation bar")
+
+
 def open_approval_preview(source, action):
     # On a narrow screen the second action can be below the fold. Match
     # the computer and its button in the same snapshot after every scroll.
@@ -1183,7 +1210,18 @@ shell("input", "keyevent", "KEYCODE_BACK")
 find("更多页面", tap=True)
 find("切换工作台，当前为测试工作台", match="contains")
 check_phone_actions()
-find("Agent", tap=True, clickable=True)
+# Android WebView joins the navigation label and its pending-decision badge.
+find(("Agent 1", "Agent"), tap=True, clickable=True)
+find(("托管 1", "托管"), tap=True, clickable=True)
+find("近 30 天", tap=True)
+find("成果统计", match="contains")
+open_managed_sample()
+find("核对文件名和格式", match="contains")
+if any("确认验收" in str(n) for n in snapshot(reader)):
+    raise RuntimeError("Read-only phone offered a management action")
+find("返回看板", tap=True)
+find("成果统计", match="contains")
+print("Managed work: paired read-only phone checked the 30-day board, evidence and return path", flush=True)
 find("运行记录", tap=True, match="contains")
 find("原会话暂不可用", match="contains")
 find("android.widget.EditText", tap=True, clickable=True)

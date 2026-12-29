@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/workflow"
@@ -159,6 +160,10 @@ func (s *Store) FilterWorkflowHistory(ctx context.Context, filter WorkflowFilter
 }
 
 func (s *Store) WorkflowOwnsTask(ctx context.Context, id string) (bool, error) {
+	// Managed steps are immutable evidence, including after the run ends.
+	if strings.HasPrefix(id, "managed-") {
+		return true, nil
+	}
 	var active bool
 	if id == "" {
 		return false, nil

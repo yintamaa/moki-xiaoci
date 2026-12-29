@@ -153,6 +153,7 @@ type WorkspaceInfo struct {
 
 // TurnReq asks the node to run one turn of a task.
 type TurnReq struct {
+	Managed         *ManagedRequest     `json:"managed,omitempty"`
 	WorkspaceTarget *workspace.Location `json:"workspace_target,omitempty"`
 	ResumeDir       string              `json:"resume_dir,omitempty"` // precondition only, never a directory to run in
 
@@ -518,6 +519,11 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 	ws, ok := n.workspace(req.Workspace)
 	if !ok {
 		return fmt.Errorf("节点 %s 没有工作区 %s", n.cfg.Name, req.Workspace)
+	}
+	if req.Managed != nil {
+		if err := n.bindManaged(ctx, &req); err != nil {
+			return err
+		}
 	}
 	var workdir string
 	if req.ResumeDir != "" {

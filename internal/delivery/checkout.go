@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/checkout"
 	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
@@ -54,7 +55,7 @@ func command(ctx context.Context, dir string, args ...string) (string, error) {
 	return strings.TrimSpace(out.data.String()), nil
 }
 func git(ctx context.Context, dir string, args ...string) (string, error) {
-	return command(ctx, dir, append([]string{"git", "-c", "core.hooksPath=/dev/null"}, args...)...)
+	return checkout.Git(ctx, dir, args...)
 }
 func (c Checkout) remote(ctx context.Context) (string, error) {
 	remote, err := git(ctx, c.Workspace, "config", "--get", "remote.origin.url")
@@ -78,65 +79,33 @@ var sha = regexp.MustCompile("^[0-9a-f]{40}([0-9a-f]{24})?$")
 
 // Clone from the configured source, never from a URL supplied by Meegle.
 // The model gets neither a push remote nor the operator's uncommitted files.
+func (c Checkout) candidate() checkout.Candidate {
+	return checkout.Candidate{Dir: c.Dir, Branch: c.D.Branch}
+}
+
 func (c Checkout) Prepare(ctx context.Context) error {
-	if _, err := os.Lstat(c.Dir); os.IsNotExist(err) {
-		root := filepath.Dir(c.Dir)
-		if err = os.MkdirAll(root, 0700); err != nil {
-			return err
-		}
-		tmp, err := os.MkdirTemp(root, "prepare-")
+	src, target := c.Workspace, ""
+	if c.D.Repo != "" {
+		remote, err := c.remote(ctx)
 		if err != nil {
 			return err
 		}
-		defer os.RemoveAll(tmp)
-		src := c.Workspace
-		args := []string{"clone", "--no-local", "--single-branch"}
-		if c.D.Repo != "" {
-			src, err = c.remote(ctx)
-			if err != nil {
-				return err
-			}
-			args = append(args, "--branch", c.D.Target)
-		}
-		if _, err = git(ctx, root, append(args, "--", src, tmp)...); err != nil {
-			return err
-		}
-		if _, err = git(ctx, tmp, "remote", "remove", "origin"); err != nil {
-			return err
-		}
-		if _, err = git(ctx, tmp, "switch", "-c", c.D.Branch); err != nil {
-			return err
-		}
-		if err = os.Rename(tmp, c.Dir); err != nil {
-			return err
-		}
+		src, target = remote, c.D.Target
 	}
-	base, err := git(ctx, c.Dir, "rev-parse", "HEAD")
-	if err != nil || !sha.MatchString(base) {
-		return errors.New("无法确认基线提交")
+	base, err := c.candidate().Clone(ctx, src, target)
+	if err == nil {
+		c.D.Base = base
 	}
-	c.D.Base = base
-	return c.clean(ctx, base)
+	return err
 }
 
 func (c Checkout) clean(ctx context.Context, want string) error {
-	head, err := git(ctx, c.Dir, "rev-parse", "HEAD")
-	if err != nil || head != want || !sha.MatchString(want) {
-		return errors.New("交付版本发生变化，请重新开发和验证")
-	}
-	out, err := git(ctx, c.Dir, "status", "--porcelain", "--untracked-files=all")
-	if err != nil || out != "" {
-		return errors.New("交付目录存在未提交的改动，请重新验证")
-	}
-	return nil
+	return c.candidate().Verify(ctx, want)
 }
 
 // Tree records the actual file set, including newly created tests.
 func (c Checkout) Tree(ctx context.Context) (string, error) {
-	if _, err := git(ctx, c.Dir, "add", "-A"); err != nil {
-		return "", err
-	}
-	return git(ctx, c.Dir, "write-tree")
+	return c.candidate().Tree(ctx)
 }
 
 func (c Checkout) Commit(ctx context.Context) (string, error) {

@@ -48,7 +48,7 @@ function navigationTabs(counts: Counts | null, homeBadge = 0, notesNeeds = 0) {
     { key: "xiaoci", label: tr("小刺"), icon: Sparkles, badge: notesNeeds, alert: notesNeeds > 0 },
     { key: "personal", label: tr("待办"), icon: ListTodo, badge: 0 },
     { key: "messages", label: tr("消息"), icon: MessageSquareText, badge: counts?.needs ?? 0 },
-    { key: "agents", label: "Agent", icon: Bot, badge: counts?.workflow_waiting ?? 0, alert: true },
+    { key: "agents", label: "Agent", icon: Bot, badge: (counts?.workflow_waiting ?? 0) + (counts?.managed_waiting ?? 0), alert: true },
     { key: "memory", label: tr("记忆"), icon: BookOpen, badge: 0 },
     { key: "dev", label: tr("研发"), icon: GitPullRequest, badge: counts?.dev_pending ?? 0 },
     { key: "settings", label: tr("设置"), icon: Settings, badge: 0 },
@@ -458,7 +458,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
       }
       return;
     }
-    location.hash = k === "agents" && counts?.workflow_waiting ? "/agents?tab=runs" : `/${k}`;
+    location.hash = k === "agents" && counts?.managed_waiting ? "/agents?tab=managed" : k === "agents" && counts?.workflow_waiting ? "/agents?tab=runs" : `/${k}`;
   };
   // Push a distinct entry for each selection, including previews. Only go back
   // from a page we pushed ourselves; pasted deep links must stay in the app.
@@ -598,7 +598,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
         : tr("本机存储不可用，刷新前请复制草稿。")}</div>}
       <Sidebar active={route} onNavigate={navigate} onSearch={showSearch} mood={mood}
         sessions={sessions} onSessions={setSearch} onNewSession={newSession} peek={peek ?? session} onPeek={openRow}
-        devBadge={counts?.dev_pending} workflowBadge={counts?.workflow_waiting ?? 0} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
+        devBadge={counts?.dev_pending} workflowBadge={(counts?.workflow_waiting ?? 0) + (counts?.managed_waiting ?? 0)} homeBadge={homeBadge} xiaociBadge={notesNeeds} messageBadge={counts?.needs ?? 0} approvalAlert={approvals > 0} />
       {route === "settings" && <main className="main">
         <SettingsPage pages={pages} value={preferences} onChange={setPreferences}
           params={hash.params} settings={settings} checkingPairing={checkingPairing} open={openSettings}/>
@@ -636,7 +636,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
         ) : route === "dev" ? (
           <DeveloperPage onPeek={openPreview} />
         ) : route === "agents" ? (
-          <AgentsPage templateID={hash.params.get("template")} conversation={hash.params.get("conversation")} onOpenConversation={openConversation} tasks={ts} onPeek={openPreview} section={hash.params.get("tab")} runID={hash.params.get("run")}
+          <AgentsPage params={hash.params} managedWaiting={counts?.managed_waiting} templateID={hash.params.get("template")} conversation={hash.params.get("conversation")} onOpenConversation={openConversation} tasks={ts} onPeek={openPreview} section={hash.params.get("tab")} runID={hash.params.get("run")}
             onLaunch={(template) => setHandoff({ template })} />
         ) : null}
       </main>}

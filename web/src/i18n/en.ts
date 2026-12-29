@@ -1,3 +1,4 @@
+import { managed } from "./managed";
 import { shell } from "./shell";
 import { settings } from "./settings";
 import { chat } from "./chat";
@@ -6,7 +7,7 @@ import { manage } from "./manage";
 import { rest } from "./rest";
 
 export const english = {
-  ...shell, ...settings, ...chat, ...inbox, ...manage, ...rest,
+  ...shell, ...settings, ...chat, ...inbox, ...managed, ...manage, ...rest,
   "更多 · 剩 {0} 条": "More · {0} left",
   "收起到 {0} 条": "Show only {0}",
   "再显示 {0} 条": "Show {0} more",

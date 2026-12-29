@@ -555,6 +555,8 @@ func (c *Client) dispatch(ctx context.Context, f Frame, slot *sharedSlot) (any, 
 			return c.readLocalQuota(ctx, runtime), nil
 		}
 		return c.node.Quota(ctx, runtime), nil
+	case "managed_checkout":
+		return c.handleManaged(ctx, f)
 	case "project_browse", "project_bind", "project_create", "project_tool", "project_models":
 		return c.handleProject(ctx, f)
 	case "model_catalog":

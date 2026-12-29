@@ -28,6 +28,7 @@ all)
     exit "$failed" ;;
 checks)
     python3 -m unittest discover -s scripts/ci
+    python3 -B -m unittest discover -s integrations/managed-tests
     python3 scripts/test-task-delivery.py
     python3 scripts/test-android-pairing.py
     python3 scripts/check-task-history.py --delivery-only

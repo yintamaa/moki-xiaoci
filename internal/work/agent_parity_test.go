@@ -102,4 +102,14 @@ func TestAgentEntryParity(t *testing.T) {
 	if !slices.Equal(got, want) || len(assistantRuntimes(info, "other")) != 0 {
 		t.Fatalf("assistant and Today: want %v in repo only, got %v", want, got)
 	}
+	workers, reviewers := managedRoles(info, "repo")
+	slices.Sort(workers)
+	slices.Sort(reviewers)
+	if !slices.Equal(workers, want) || !slices.Equal(reviewers, slices.DeleteFunc(slices.Clone(want), func(s string) bool { return !supportsReadOnly(s) })) {
+		t.Fatalf("managed job roles: workers=%v reviewers=%v", workers, reviewers)
+	}
+	info.ReadOnlyTurns = false
+	if _, reviewers := managedRoles(info, "repo"); len(reviewers) != 0 {
+		t.Fatalf("old executor offered read-only roles %v", reviewers)
+	}
 }

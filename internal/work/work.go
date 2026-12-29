@@ -98,13 +98,14 @@ type Manager struct {
 	// Never wait for an RPC response under this lock.
 	remoteMu sync.Mutex
 	// Serialize durable dispatch decisions across browser actions and the scheduler.
-	automationMu sync.Mutex
-	updating     bool // write under both automationMu and inputMu, read under either
-	packs        packRegistry
-	devMu        sync.Mutex
-	delivery     deliveryRunner
-	digestMu     sync.Mutex
-	inputMu      sync.Mutex
+	automationMu  sync.Mutex
+	managedActive map[string]context.CancelFunc
+	updating      bool // write under both automationMu and inputMu, read under either
+	packs         packRegistry
+	devMu         sync.Mutex
+	delivery      deliveryRunner
+	digestMu      sync.Mutex
+	inputMu       sync.Mutex
 
 	pendingInputs sync.Map
 	// activity caches each task's last activity line to skip redundant writes.
@@ -378,6 +379,7 @@ type CreateReq struct {
 	routeReason     string
 	roleName        string
 	reviewOf        string
+	managed         *node.ManagedRequest
 	deliveryDir     string
 	workflowContext bool // include history without exposing an independent task reply button
 	reservedID      string
@@ -643,6 +645,9 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		m.prepareMemory(ctx, t, &turn, req.Instruction, event)
 	}
 	turn.DeliveryDir, turn.ForkFrom = req.deliveryDir, source.SessionID
+	if req.managed != nil {
+		turn.Managed, turn.ResumeDir = req.managed, node.ManagedMarker
+	}
 	if req.ResumeOriginal {
 		turn.SessionID, turn.ForkFrom = source.SessionID, ""
 	}
@@ -742,7 +747,7 @@ func (m *Manager) buildPrompt(ctx context.Context, req CreateReq, standing strin
 	b.WriteString("\n## 用户的指示\n")
 	b.WriteString(strings.TrimSpace(req.Instruction))
 	b.WriteString("\n")
-	if req.deliveryDir != "" {
+	if req.deliveryDir != "" || req.managed != nil {
 		return b.String(), "", nil
 	}
 	if req.Team {

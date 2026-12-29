@@ -1,3 +1,4 @@
+import { ManagedPage } from "./ManagedPage";
 import { tr, locale } from "@life-agent/language/locale";
 import { DeskActions } from "../packages/desk";
 import { audience, LearningSwitch, MemoryActivity, MemoryReceipt, RecentInterests, memoryError, memoryHref, memorySource, preferenceOrigin, preferenceTitle, type Activity, type Interests } from "../packages/memory";
@@ -17,7 +18,7 @@ type Entry = { automatic?: boolean; shared?: boolean; replaces?: boolean; task?:
 type Review = { day: string; at: number; added: number; pending: number };
 type Library = { learning?: boolean; items: Entry[]; activity?: Record<string, Activity>; interests?: Interests; interests_unavailable?: boolean; last: Review; handoff: boolean; auto?: boolean; digest?: { state: string; id: string; added: number } };
 const kinds = ["知识", "偏好", "经验", "目标", "技能"];
-const states = { active: "生效中", library: "知识库", pending: "建议", archive: "已归档" };
+const states = { active: "生效中", projects:"项目", library: "知识库", pending: "建议", archive: "已归档" };
 export const admin = { "X-Lifeagent-Admin": "1" };
 const undo = (id: string, updated: number, restore: boolean) => postJSON<void>(restore ? "/api/knowledge/restore" : "/api/knowledge/undo", { id, updated }, admin);
 export function TurnMemory({ payload }: { payload: TaskEventPayload }) {
@@ -82,7 +83,9 @@ export function Contribute({ text = "", source = "", compact = false, project = 
 const readMemory = (url: string, signal: AbortSignal) => req<Library>(url, { signal });
 
 export function MemoryPage({ params }: { params: URLSearchParams }) {
-  const [state, select] = useState(params.get("tab") === "library" ? "library" : "active");
+  const initial = params.get("tab") || "active";
+  const [state, select] = useState(Object.hasOwnProperty.call(states,initial) ? initial : "active");
+  const projects = state === "projects";
   const item = state === "active" ? params.get("item") : null;
   const personal = state === "active" && !item && params.get("tab") === "preferences";
   const [reviewing, setReviewing] = useState(false);
@@ -98,7 +101,7 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
   if (item) filters.set("item", item);
   if (personal) filters.set("tab", "preferences");
   if (personal && !q) filters.set("interests", "1");
-  const query = useQueryRecovery(state === "library" ? null : "/api/knowledge?" + filters,
+  const query = useQueryRecovery(state === "library" || projects ? null : "/api/knowledge?" + filters,
     readMemory, q ? 180 : 0, v => v.digest?.state === "running" ? 6000 : 0);
   const { data, refresh } = query;
   const visible = data?.items.filter(k => (!item || item === k.id) && (!personal || k.kind === "偏好" && !k.project));
@@ -140,7 +143,7 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
   return <div className="page studio memory-page">
     <header className={personal ? "page-head preference-head" : "page-head"}>
       <div className="page-title-row"><h1>{personal ? tr("我的偏好") : tr("长期记忆")}</h1>
-        {personal ? <button className="btn btn-ghost" onClick={addPreference} aria-label={tr("添加偏好")}><Plus size={16}/><span>{tr("添加偏好")}</span></button> :
+        {personal ? <button className="btn btn-ghost" onClick={addPreference} aria-label={tr("添加偏好")}><Plus size={16}/><span>{tr("添加偏好")}</span></button> : projects ? null :
         <div className="studio-meta">
           {state !== "library" && <button className="btn btn-quiet" onClick={() => { say(""); setReviewing(true); }}><Clock3 size={16}/>{tr("复盘")}</button>}
           <button className="btn btn-ghost" onClick={() => { select("library"); show(true); }}><Link2 size={16}/>{tr("挂链接")}</button>
@@ -148,9 +151,9 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
         </div>}
         <DeskActions/>
       </div>
-      {!personal && <div className="tabs">{Object.entries(states).map(([s, label]) => <button key={s} className={"tab" + (state === s ? " is-active" : "")} onClick={() => { select(s); show(false); fail(""); say(""); }}>{tr(label)}</button>)}</div>}
+      {!personal && <div className="tabs">{Object.entries(states).map(([s, label]) => <button key={s} className={"tab" + (state === s ? " is-active" : "")} onClick={() => { if (projects || s==="projects") {location.hash="/memory?tab="+s; return;} select(s); show(false); fail(""); say(""); }}>{tr(label)}</button>)}</div>}
     </header>
-    {state === "library" ? <LibraryView attach={attach} show={show}/> : <div className="studio-scroll"><div className="memory-list">
+    {projects ? <ManagedPage memory params={params}/> : state === "library" ? <LibraryView attach={attach} show={show}/> : <div className="studio-scroll"><div className="memory-list">
       <section>
         {state === "active" && learning !== undefined &&
           <LearningSwitch compact={personal} enabled={learning} busy={writing || query.busy || !data} change={on => act("learning", { state: on ? "yes" : "no" })}/>}

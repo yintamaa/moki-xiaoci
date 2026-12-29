@@ -1,3 +1,4 @@
+import { ManagedPage } from "./ManagedPage";
 import { useComputerName } from "../packages/workspace-picker/computer";
 import { useComputerProgress } from "../packages/workspace-picker/progress";
 import { taskExecutor } from "../lib/agents";
@@ -6,7 +7,7 @@ import { messageText } from "../packages/message-display";
 import { pairedPhone } from "../packages/phone";
 import { DeskActions } from "../packages/desk";
 import { ActionMenu } from "../packages/controls";
-import { Bot, ChartColumn, Clock3, History, Pencil, Play, Plus, Trash2, Users, Workflow } from "lucide-react";
+import { Bot, PanelsTopLeft, ChartColumn, Clock3, History, Pencil, Play, Plus, Trash2, Users, Workflow } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, newOpKey, subscribe } from "../api";
 import { actionName, ConfirmInputs, PackLauncher, StepLabel } from "../packages/workflow-packs";
@@ -24,6 +25,7 @@ import { TemplateEditor, templateLabel } from "./TemplateEditor";
 
 const tabs = [
   { key: "resident", icon: Bot, label: templateLabel.resident, hint: "给常用的 Agent 留一个固定会话，随时续聊，也可以让它定时执行指令。" },
+  { key: "managed", icon: PanelsTopLeft, label: "托管", hint: "" },
   { key: "team", icon: Users, label: "团队", hint: "写下目标，团队自动拆解、执行并汇总。也可以先看计划。" },
   { key: "workflow", icon: Workflow, label: "工作流", hint: "按步骤安排 Agent 和团队接力。要用新消息触发，请在对应会话打开「消息规则」。" },
   { key: "runs", icon: History, label: "运行记录", hint: "查看工作流的每一步，确认下一步或重试失败的步骤。" },
@@ -40,7 +42,9 @@ const runStatus = {
   done: ["已完成", "ok"], cancelled: ["已取消", "off"],
 };
 
-export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, section, runID, conversation, templateID }: {
+export function AgentsPage({ params, managedWaiting = 0, tasks, onLaunch, onPeek, onOpenConversation, section, runID, conversation, templateID }: {
+  params?: URLSearchParams;
+  managedWaiting?: number;
   templateID: string | null;
   tasks: Task[];
   onOpenConversation: (conv: Conversation) => void;
@@ -51,7 +55,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
   conversation: string | null;
 }) {
   const tab = tabs.find((t) => t.key === (runID ? "runs" : section)) ?? tabs[0];
-  const showingUsage = tab.key === "usage";
+  const showingUsage = tab.key === "usage" || tab.key === "managed";
   const computerName = useComputerName();
   const progress = useComputerProgress();
   const [data, setData] = useState<{ templates: Template[]; presets: AgentPreset[]; runs: WorkflowRun[]; rules: MessageRule[] }>();
@@ -104,7 +108,7 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
       <div className="page-title-row">
         <h1>Agent</h1>
         <div className="page-title-actions">
-          {kind !== "runs" && kind !== "usage" && (templates.length > 0 || kind === "workflow") && <button className="btn btn-ghost" disabled={!data?.presets.length} onClick={() => setEdit({ kind })}><Plus size={15} />{tr("新建")}{tab.label}</button>}
+          {kind !== "runs" && kind !== "usage" && kind !== "managed" && (templates.length > 0 || kind === "workflow") && <button className="btn btn-ghost" disabled={!data?.presets.length} onClick={() => setEdit({ kind })}><Plus size={15} />{tr("新建")}{tab.label}</button>}
         </div>
         <DeskActions/>
       </div>
@@ -120,17 +124,18 @@ export function AgentsPage({ tasks, onLaunch, onPeek, onOpenConversation, sectio
             (e.currentTarget.parentElement!.children[next] as HTMLElement).focus();
             select(tabs[next].key);
           }} onClick={() => select(key)}>
-          <Icon size={15} />{tr(label)}{key === "runs" && waiting > 0 && <span className="tab-count">{waiting}</span>}
+          <Icon size={15} />{tr(label)}{key === "managed" && managedWaiting > 0 && <span className="tab-count">{managedWaiting}</span>}{key === "runs" && waiting > 0 && <span className="tab-count">{waiting}</span>}
         </button>)}
       </div>
     </header>
-    {kind === "usage" ? <div className="agent-library" key={kind}>
+    {kind === "managed" ? <ManagedPage params={params ?? new URLSearchParams()} peek={onPeek}/> : kind === "usage" ? <div className="agent-library" key={kind}>
       <UsagePanel load={api.usage} quota={api.quota} names={RUNTIME_LABEL} computerName={computerName}/>
     </div> : <div className="agent-library" key={kind + runID}>
       {(loadError || error) && <div role="alert" className="notice">{loadError || error} <button className="btn btn-ghost" onClick={() => { setError(""); load(); }}>{tr("刷新")}</button></div>}
       {!data && !loadError && <p>{tr("加载中…")}</p>}
       {data && <>
         <p className="library-hint">{tr(tab.hint)}</p>
+        {kind === "workflow" && <p><a className="mg-link" href="#/agents?tab=managed">{tr("让团队自动拆分、执行和复核需求")}</a></p>}
         {kind === "workflow" && (pairedPhone() ? <p>{tr("请在电脑工作台的「工作流」中管理业务流程包。手机可查看运行记录。")}</p> : <PackLauncher storage={packStorage} list={api.packs} preview={api.previewPack} start={api.startPack}
           newKey={newOpKey} onRun={id => { location.hash = "/agents?tab=runs&run=" + encodeURIComponent(id); }}/>)}
         {kind === "workflow" && <article className="library-item"><div className="library-heading"><h2>{tr("飞书项目交付")}</h2><a className="btn btn-ghost" href="#/dev?delivery=new">{tr("从需求开始")}</a></div><p>{tr("写方案、独立评审、开发、测试与受保护的分支合入。方案和合入版本由你确认。")}</p></article>}

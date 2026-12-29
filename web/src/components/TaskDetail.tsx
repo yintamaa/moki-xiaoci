@@ -398,7 +398,7 @@ export function TaskDetail({ summary, pageActive, displayTitle, taskId, version,
   const { text: input, edit: setInput, value: draft } = editor;
   const reviewSteer = steeringUnconfirmed(draft);
   const [pendingEffort, setPendingEffort] = useSessionDraft("task-effort:" + taskId);
-  const adjustable = task?.id === taskId && task.team?.role !== "main" && !task.id.startsWith("delivery-") && task.status !== "done";
+  const adjustable = task?.id === taskId && task.team?.role !== "main" && !task.id.startsWith("delivery-") && !task.id.startsWith("managed-") && task.status !== "done";
   const { catalog, retry, enabled } = useSessionCatalog(adjustable ? task.node : undefined, task?.workspace, task?.runtime);
   const savedEffort = task?.team?.selection?.effort ?? task?.effort ?? "";
   const effort = pendingEffort ? pendingEffort.slice(1) : savedEffort;
@@ -540,7 +540,8 @@ export function TaskDetail({ summary, pageActive, displayTitle, taskId, version,
   const { idleKeys, liveKeys, queueKeys, noSteer } = composerHints(tr);
   const keys = editor.hint(reviewSteer ? tr("请先核对上次插话。") : pageWait ? tr("{0} 留在本页等待 · Shift+Enter 换行", queueKey) :
     ticket ? liveKeys : canQueue ? queueKeys : live ? tr("Shift+Enter 换行") : idleKeys);
-  const delivery = task.id.startsWith("delivery-");
+  const managed = task.id.startsWith("managed-");
+  const delivery = managed || task.id.startsWith("delivery-");
   const queued = pending && pending.id !== withdrawal.legacy?.id ? pending : undefined;
   const checkMessage = withdrawal.key && !busy && (withdrawal.legacy
     ? <>{tr("撤回未确认。旧版工作台仅支持在本页重试原消息。")} · {withdrawal.legacy.text}</>
@@ -572,7 +573,7 @@ export function TaskDetail({ summary, pageActive, displayTitle, taskId, version,
           </span>
         </div>
         <div className="thread-actions">
-          {canContinue(task.status) && (
+          {!managed && canContinue(task.status) && (
             <button className="btn btn-quiet task-close" aria-label={tr("关闭任务")} title={tr("关闭任务")} disabled={busy} onClick={confirmClose.show}><Ban size={16} /><span>{tr("关闭任务")}</span></button>
           )}
         </div>
@@ -632,7 +633,7 @@ export function TaskDetail({ summary, pageActive, displayTitle, taskId, version,
 
       {live && <RunningBar task={task} wait={wait}/>}
       {delivery ? <div className="composer turn-footer">
-        <span>{tr("交付步骤只供查阅。需要修改时请在飞书项目交付页退回。")}</span>
+        <span>{managed ? tr("托管步骤只供查阅。需要修改时请返回流程看板。") : tr("交付步骤只供查阅。需要修改时请在飞书项目交付页退回。")}</span>
         {feedback}
         {stopAction && <TurnStop {...stopAction} describedBy={composerError ? feedbackId : undefined}/>}
       </div> : <div className="composer task-composer">
