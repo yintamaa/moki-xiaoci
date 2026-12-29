@@ -170,6 +170,10 @@ func (h *Hub) describeDesktopLocked(id string, reply *hello) {
 	}
 }
 
+// Keep a small idle pool across pauses when another handshake can take
+// several seconds. Retire the client socket before the server's idle limit.
+const desktopIdleTimeout = 2 * time.Minute
+
 // Isolate net/http's short read deadlines from the underlying WebSocket.
 // The stream lives only as long as the original grant. Recheck on every
 // request, including reused connections; revoke also closes long-lived SSE.
@@ -205,6 +209,7 @@ func (h *Hub) serveDesktop(c *stream, ch *pairing.Channel) {
 		r.Header.Del("User-Agent")
 		handler.ServeHTTP(w, r.WithContext(workbench.WithComputer(r.Context(), peer.Name)))
 	}))
+	srv.IdleTimeout = desktopIdleTimeout + 15*time.Second
 	serveHTTPStream(h.ctx, srv, ch, nil)
 }
 
@@ -228,7 +233,7 @@ func newDesktopClient(ctx context.Context, paths *nodePaths) *desktopClient {
 			}
 			return ch, nil
 		},
-		MaxIdleConnsPerHost: 4, MaxConnsPerHost: 14, IdleConnTimeout: 30 * time.Second,
+		MaxIdleConnsPerHost: 4, MaxConnsPerHost: 14, IdleConnTimeout: desktopIdleTimeout,
 		ResponseHeaderTimeout: 130 * time.Second, // remote video downloads may take up to two minutes
 	}
 	context.AfterFunc(ctx, tr.CloseIdleConnections)
@@ -244,7 +249,8 @@ func (d *desktopClient) open(parent context.Context, op string) (*pairing.Channe
 	m.mu.Lock()
 	p := m.target
 	routes := nodeRoutes(p)
-	order, err := routes.DialOrder(m.active, m.checks)
+	active := m.active
+	order, err := routes.DialOrder(active, m.checks)
 	m.mu.Unlock()
 	if err != nil {
 		return nil, hello{}, err
@@ -256,9 +262,14 @@ func (d *desktopClient) open(parent context.Context, op string) (*pairing.Channe
 	if len(order) > 0 && order[0].State == "online" {
 		observed := time.Duration(order[0].LatencyMS) * time.Millisecond
 		slow = observed+observed/2 > total-time.Second
-		if slow {
-			total = 7 * time.Second
-		}
+	}
+	// A cold probe can time out even while the paired task stream works.
+	// With no verified alternative, allow the last cross-network route its
+	// full handshake. Never change a check or infer access from that stream.
+	retryActive := len(order) > 0 && order[0].State == "offline" && order[0].Kind == active &&
+		(active == pairing.Relay || active == pairing.Tailscale)
+	if slow || retryActive {
+		total = 7 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(parent, total)
 	defer cancel()
@@ -286,7 +297,7 @@ func (d *desktopClient) open(parent context.Context, op string) (*pairing.Channe
 		var finish context.CancelFunc
 		if i+1 < len(order) {
 			budget := 1700 * time.Millisecond
-			if path.State == "online" {
+			if path.State == "online" || retryActive && path.Kind == active {
 				// Allow for normal variation around the last successful
 				// handshake, while keeping one second for a backup.
 				if order[i+1].State == "online" {
@@ -350,6 +361,10 @@ func (d *desktopClient) openSlowPair(parent context.Context, p Peer, routes pair
 			return nil, hello{}, ctx.Err()
 		case r := <-done:
 			if r.err == nil {
+				if err := d.ctx.Err(); err != nil {
+					r.ch.Close()
+					return nil, hello{}, err
+				}
 				if err := ctx.Err(); err != nil {
 					r.ch.Close()
 					return nil, hello{}, err

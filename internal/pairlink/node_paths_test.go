@@ -161,6 +161,14 @@ func TestDesktopOnlyHealthyPathGetsTimeToConnect(t *testing.T) {
 	m.checks[0].LatencyMS = 3641
 	minimum = 5300 * time.Millisecond
 	readDesktop(t, m)
+	// The probe itself can miss its deadline on a working cellular route.
+	// Still validate the real workbench connection, without marking it up.
+	m.checks[0] = pairing.Check{Kind: pairing.Tailscale, State: "offline"}
+	readDesktop(t, m)
+	if pairing.Preferred(m.checks) != "" {
+		t.Fatal("desktop access changed the probe result")
+	}
+	m.checks[0].State = "online"
 	minimum = 2 * time.Second
 	// A second healthy but even slower path is not a reason to give the
 	// first one less time than its last successful handshake required.
