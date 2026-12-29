@@ -344,11 +344,12 @@ func TestPhoneSimulator(t *testing.T) {
 		// Only the second isolated Hub has a manager phone and a paired
 		// temporary project node. Never grant the general management API.
 		if manager && offline != "" {
-			// The native Swift test can inspect and accept the specific
-			// read-only fixture. No project creation or real execution.
-			if linkedPhone && (r.Method == http.MethodGet && r.URL.Path == "/api/managed" ||
-				r.URL.Path == "/api/managed/runs/fixture-job") {
-				phone(true, w, r)
+			// Preserve the approved device's permission on the dashboard.
+			// Only the linked Swift test can act on the one prepared job.
+			// Project creation and real execution stay disabled here.
+			if r.Method == http.MethodGet && r.URL.Path == "/api/managed" ||
+				linkedPhone && r.URL.Path == "/api/managed/runs/fixture-job" {
+				phone(manager, w, r)
 				return
 			}
 			// Leave the parent on screen while the first attempt to open

@@ -637,8 +637,10 @@ def verify_remote_project():
     if any(n.get("text") in ("使用「Shared」", "使用「existing」") for n in snapshot(reader)):
         raise RuntimeError("A directory can still be registered after a failed read")
     find("重试", tap=True, clickable=True, alongside="取消")
-    # Wait for the actual child, not the parent's same-position action.
-    find("使用「existing」", tap=True, clickable=True)
+    # A new title can appear before the folder read has finished. Require
+    # the child's loaded body and the enabled bind action in the same dialog.
+    find("这里没有子文件夹")
+    find("使用「existing」", tap=True, clickable=True, alongside="取消")
     find("执行电脑 / 工作区，笔记本 / existing", tap=True, match="contains")
     find("添加工作区", tap=True)
     find("新建项目", tap=True)
@@ -861,6 +863,18 @@ def verify_workspaces(draft):
     find("继续对话", tap=True, match="contains")
     find("已保存的偏好", tap=True, match="contains")
     find("手动整理", match="contains")
+    find("今天", tap=True, clickable=True)
+    # This new workbench grants management. Open its empty project editor
+    # without copying the other workbench's project or saving a fixture.
+    find("更多页面", tap=True)
+    find("记忆", tap=True, clickable=True)
+    find("项目", tap=True, clickable=True)
+    find("让 Agent 记住项目的做法", match="contains")
+    find("添加项目", tap=True, clickable=True)
+    find("执行电脑与项目目录", match="contains")
+    find("全部项目", tap=True, clickable=True)
+    find("添加项目", clickable=True)
+    print("Managed work: managing phone opened and left the new workbench's empty project editor", flush=True)
     find("今天", tap=True, clickable=True)
     find("新建会话", clickable=True)
     verify_remote_project()

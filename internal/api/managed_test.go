@@ -77,6 +77,17 @@ func TestManagedWorkbenchAndPhoneGrants(t *testing.T) {
 	if len(board.Targets) != 1 || !board.Manage {
 		t.Fatal(board)
 	}
+	for _, c := range []string{"android", "ios"} {
+		for _, allowed := range []bool{false, true} {
+			var view struct {
+				Manage *bool `json:"can_manage"`
+			}
+			call(c, "", nil, allowed, 200, &view)
+			if view.Manage == nil || *view.Manage != allowed {
+				t.Fatalf("%s dashboard did not reflect the paired grant %v", c, allowed)
+			}
+		}
+	}
 	p := managed.Project{Name: "Demo", Mode: managed.Report, Target: board.Targets[0].Target, Memory: "project-only", Reviewer: "claude-code", Worker: "claude-code"}
 	for _, c := range []string{"web", "android", "ios"} {
 		call(c, "/projects/check", p, false, 403, nil)
