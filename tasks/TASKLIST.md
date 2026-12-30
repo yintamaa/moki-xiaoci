@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-196 | 美化仓库中英文 README，对标开源项目首页结构 | completed | P1 | agent | 2026-12-30 | [context](context/TASK-196.md) | 中英文 README 已同步重排，GitHub GFM API 渲染、全量本地路径与锚点、徽章与公开链接 200、站点 11 项单测及远端 main 回读通过 |
 | TASK-195 | Agent 团队托管、项目记忆、可定制节点与成果看板 | in_progress | P0 | agent | 2026-12-30 | [context](context/TASK-195.md) | [托管指南](../docs/knowledge/managed-workflows.md)与[节点接入](../docs/managed-tests.md)。工作台已更新至 aca81788。保留 iOS 界面和 TRAE CLI 等实测缺口 |
 | TASK-194 | 明确 AI 原生自动托管作业流的产品方向和首版验收 | completed | P0 | agent | 2026-12-30 | [context](context/TASK-194.md) | [产品规划](../docs/knowledge/managed-workflows.md)已核对，现有机制 40 项回归通过。实现见 TASK-195 |
 | TASK-193 | 工作区首响应和长任务等待 | completed | P0 | agent | 2026-12-29 | [context](context/TASK-193.md) | 本机新开 6.5 秒、续聊 7.0 秒，35 秒作业一次 shell 等完 |
