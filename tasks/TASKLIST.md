@@ -7,7 +7,7 @@
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-201 | 核实远程工作台流量并减少列表重复下载 | in_progress | P0 | agent | 2026-12-31 | [context](context/TASK-201.md) | 已复现大列表重复下载。核对摘要、增量、压缩和手机后台恢复 |
-| TASK-200 | 整理 Agent 与记忆页，优先看成员与记忆正文 | in_progress | P1 | agent | 2026-12-31 | [context](context/TASK-200.md) | 两页已热更。跟进记忆与小刺页头的写笔记入口。iOS 界面与电脑浏览器实屏待验 |
+| TASK-200 | 整理 Agent 与记忆页，优先看成员与记忆正文 | in_progress | P1 | agent | 2026-12-31 | [context](context/TASK-200.md) | 已上线纸笔图标。Web 328 项与 Android 窄屏保存重试通过。iOS 界面与电脑浏览器实屏待验 |
 | TASK-199 | 精简记忆栏目并让托管按需求取用项目知识 | in_progress | P0 | agent | 2026-12-31 | [context](context/TASK-199.md) | 知识库与托管引用已在本机上线。Web 328 项、Android 15 模拟器和四种执行工具验证通过。待补 iOS 界面、桌面实屏与 TRAE 登录验证 |
 | TASK-198 | 强化角色验收与结构化回执校验 | in_progress | P0 | agent | 2026-12-31 | [context](context/TASK-198.md) | 复核结论、标准匹配、计划纠正与回执竞态回归通过，保留真实工具和手机验收缺口 |
 | TASK-197 | 确立根目录 Elastic License 2.0 许可并同步双语 README 与知识库 | completed | P1 | agent | 2026-12-31 | [context](context/TASK-197.md) | 根目录已写入标准 Elastic License 2.0 原文，中英文 README、orca.md 与 6 处子目录 MIT 声明核验通过，已推送远端 main 并待/回读协议识别 |
