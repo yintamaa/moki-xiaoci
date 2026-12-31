@@ -1,12 +1,12 @@
 package work
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/agentjson"
 )
 
 func deliveryPrompt(r *store.WorkflowRun) string {
@@ -49,8 +49,11 @@ func reviewVerdict(text string) error {
 		Evidence string
 		Blockers []string
 	}
-	if json.Unmarshal([]byte(text), &v) != nil || strings.TrimSpace(v.Evidence) == "" || v.Blockers == nil {
+	if agentjson.Decode(text, &v) != nil || strings.TrimSpace(v.Evidence) == "" || v.Blockers == nil {
 		return errors.New("评审格式或证据不完整，请重试")
+	}
+	if v.Verdict == "pass" && len(v.Blockers) == 0 && agentjson.BareVerdict(v.Evidence) {
+		return errors.New("评审缺少具体依据，请补充位置和核查结果")
 	}
 	if v.Verdict != "pass" || len(v.Blockers) > 0 {
 		return fmt.Errorf("%w：%s %s", errReviewBlocked, v.Evidence, strings.Join(v.Blockers, "；"))

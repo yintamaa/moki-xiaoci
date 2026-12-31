@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/yintamaa/life-agent/pkg/agentjson"
 )
 
 type Draft struct {
@@ -109,7 +111,7 @@ func (current Note) Decide(decision Decision) (Patch, error) {
 	if !decision.User && current.State == NeedsUser {
 		return Patch{}, fmt.Errorf("便签「%s」在等用户决定，只有用户能处理它", current.Title)
 	}
-	checks, err := current.AlignChecks(decision.Checks)
+	checks, err := current.alignChecks(decision.Checks, decision.RequireEvidence && !decision.User)
 	var patch Patch
 	switch decision.Verdict {
 	case Accepted:
@@ -125,6 +127,11 @@ func (current Note) Decide(decision Decision) (Patch, error) {
 			if decision.RequireEvidence {
 				if !decision.Successful || current.State != Review {
 					return Patch{}, errors.New("角色便签需要成功回报并逐项验收")
+				}
+				for _, check := range checks {
+					if agentjson.BareVerdict(check.Evidence) {
+						return Patch{}, fmt.Errorf("请补充「%s」的实际核查依据，不能只写通过", check.Criterion)
+					}
 				}
 				if !complete(checks) {
 					return Patch{}, errors.New("角色便签每项都需要达标且附有证据")

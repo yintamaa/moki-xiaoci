@@ -341,3 +341,25 @@ func TestDeliveryReviewer(t *testing.T) {
 		}
 	}
 }
+
+func TestAmbiguousAgentReplies(t *testing.T) {
+	for _, raw := range []string{
+		`{"verdict":"block","verdict":"pass","evidence":"checked hello","blockers":[]}`,
+		`{"verdict":"pass","evidence":"checked hello","blockers":["missing test"],"blockers":[]}`,
+		`{"verdict":"pass","evidence":"OK","blockers":[]}`,
+	} {
+		if reviewVerdict(raw) == nil {
+			t.Error(raw)
+		}
+	}
+	for _, raw := range []string{"null", `[{"op":"ask","op":"cancel"}]`, `[{"op":"ask","Op":"cancel"}]`, "[]\n```\n```xiaoci\n["} {
+		if _, found, err := parseActions("```xiaoci\n" + raw + "\n```"); !found || err == nil {
+			t.Error(raw)
+		}
+	}
+	for _, raw := range []string{"```team-plan\n{", "\n```team-plan\n{}\n```\n```team-plan\n{", "```team-plan\n{\"subtasks\":[],\"subtasks\":[]}\n```"} {
+		if _, found, err := parsePlan(raw); !found || err == nil {
+			t.Error(raw)
+		}
+	}
+}

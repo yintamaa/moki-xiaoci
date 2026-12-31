@@ -319,3 +319,43 @@ func TestUncertainTestSubmissionUsesOriginalOperation(t *testing.T) {
 		t.Fatal("receipt mismatch")
 	}
 }
+
+func TestBarePass(t *testing.T) {
+	if _, err := ReadDecision(`{"status":"pass","version":"v","evidence":"ok"}`, "v", ""); err == nil {
+		t.Fatal("bare pass")
+	}
+}
+
+func TestCriteriaCoverage(t *testing.T) {
+	criteria := "断网重试\n\n旧版升级"
+	for _, bad := range []string{"1. 断网重试成功", "1. 断网重试成功\n1. 覆盖安装成功", "1. 重连成功\n2. ok"} {
+		if checkCoverage(criteria, bad) == nil {
+			t.Error(bad)
+		}
+	}
+	if err := checkCoverage(criteria, "1. 断网重试成功\n2. 覆盖安装保留配对"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCoverageRetry(t *testing.T) {
+	r := demand(t, Report)
+	r.Criteria = "断网重试\n旧版升级"
+	result(&r, single)
+	result(&r, "分析报告")
+	seal(&r)
+	full := strings.Replace(decision(&r, "pass"), "三份文件内容均已核对", `1. 断网重试成功\n2. 升级保留配对`, 1)
+	for _, kind := range []string{Test, Review} {
+		if !strings.Contains(r.Prompt(), "共 2 项") {
+			t.Fatal(r.Prompt())
+		}
+		result(&r, decision(&r, "pass"))
+		if r.Step().Kind != kind || r.FormatRetries != 1 {
+			t.Fatal(r.Step())
+		}
+		result(&r, full)
+	}
+	if err := r.Evidence(); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -53,7 +53,8 @@ type Patch struct {
 	Checks                                 *[]Check
 }
 
-func (n Note) AlignChecks(checks []Check) ([]Check, error) {
+func (n Note) AlignChecks(checks []Check) ([]Check, error) { return n.alignChecks(checks, false) }
+func (n Note) alignChecks(checks []Check, strict bool) ([]Check, error) {
 	if len(checks) == 0 {
 		return nil, fmt.Errorf("要通过「%s」，checks 必须逐条给出每条完成标准的结论和证据", n.Title)
 	}
@@ -73,10 +74,14 @@ func (n Note) AlignChecks(checks []Check) ([]Check, error) {
 	for i, crit := range n.DoneWhen {
 		c, ok := byText[crit]
 		if !ok {
+			if strict {
+				return nil, fmt.Errorf("缺少标准「%s」的验收证据，请原样填写 criterion", crit)
+			}
 			exact = false
 			break
 		}
 		out[i] = c
+		delete(byText, crit)
 	}
 	if exact {
 		return out, nil

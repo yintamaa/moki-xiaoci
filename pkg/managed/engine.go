@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/yintamaa/life-agent/pkg/agentjson"
 )
 
 type item struct {
@@ -29,64 +30,9 @@ type Decision struct {
 	Operation string `json:"operation,omitempty"`
 }
 
-// encoding/json accepts repeated keys and case-insensitive matches. Reject
-// ambiguous decisions before decoding, including keys inside plan items.
-func uniqueFields(d *json.Decoder, depth int) bool {
-	if depth > 4 {
-		return false
-	}
-	t, err := d.Token()
-	if err != nil || t == nil {
-		return false
-	}
-	switch t {
-	case json.Delim('{'):
-		seen := map[string]bool{}
-		for d.More() {
-			k, err := d.Token()
-			key, ok := k.(string)
-			if err != nil || !ok || seen[key] || strings.ToLower(key) != key || !uniqueFields(d, depth+1) {
-				return false
-			}
-			seen[key] = true
-		}
-		t, err = d.Token()
-		return err == nil && t == json.Delim('}')
-	case json.Delim('['):
-		for d.More() {
-			if !uniqueFields(d, depth+1) {
-				return false
-			}
-		}
-		t, err = d.Token()
-		return err == nil && t == json.Delim(']')
-	}
-	_, ok := t.(string)
-	return ok
-}
-
-func decode(text string, out any) error {
-	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "```") && strings.HasSuffix(text, "```") && len(text) >= 6 {
-		header, body, ok := strings.Cut(text, "\n")
-		if ok && (header == "```json" || header == "```") {
-			text = strings.TrimSpace(strings.TrimSuffix(body, "```"))
-		}
-	}
-	if !utf8.ValidString(text) || !uniqueFields(json.NewDecoder(strings.NewReader(text)), 0) {
-		return errors.New("回执缺少明确的 JSON 字段，或包含重复、空值或无效字段")
-	}
-	d := json.NewDecoder(strings.NewReader(text))
-	d.DisallowUnknownFields()
-	if d.Decode(out) != nil || d.Decode(new(any)) != io.EOF {
-		return errors.New("未收到约定的完整 JSON，请检查工具输出或节点说明")
-	}
-	return nil
-}
-
 func parsePlan(text string) ([]Step, string, error) {
 	var p plan
-	if err := decode(text, &p); err != nil {
+	if err := agentjson.Decode(text, &p); err != nil {
 		return nil, "", err
 	}
 	if strings.TrimSpace(p.Blocked) != "" && len(p.Items) == 0 {
@@ -120,7 +66,7 @@ func ReadDecision(text, version, operation string) (Decision, error) {
 	if operation != "" && !strings.HasPrefix(strings.TrimSpace(text), "{") {
 		return d, errors.New("测试插件须返回一个完整 JSON 对象")
 	}
-	if err := decode(text, &d); err != nil {
+	if err := agentjson.Decode(text, &d); err != nil {
 		return d, err
 	}
 	if version == "" || d.Version != version || d.Operation != operation {
@@ -128,6 +74,9 @@ func ReadDecision(text, version, operation string) (Decision, error) {
 	}
 	if err := clean(&d.Evidence, "验收依据", 5000, true); err != nil {
 		return d, err
+	}
+	if d.Status == "pass" && operation == "" && agentjson.BareVerdict(d.Evidence) {
+		return d, errors.New("请给出实际操作、观察结果和依据，不能只写通过")
 	}
 	switch d.Status {
 	case "pass", "rework", "blocked":
@@ -251,6 +200,9 @@ func (r *Run) Result(text string, now time.Time) {
 			}
 		}
 		d, err := ReadDecision(text, r.Head, operation)
+		if err == nil && d.Status == "pass" && s.Kind != Receipt {
+			err = checkCoverage(r.Criteria, d.Evidence)
+		}
 		if err != nil {
 			r.invalid(err, now)
 			return
@@ -435,5 +387,33 @@ func (r *Run) Control(q Command, now time.Time) error {
 		return errors.New("当前状态不能这样操作，请刷新核对")
 	}
 	r.Interventions++
+	return nil
+}
+
+func criteriaCount(criteria string) int {
+	count := 0
+	for line := range strings.SplitSeq(criteria, "\n") {
+		if strings.TrimSpace(line) != "" {
+			count++
+		}
+	}
+	return count
+}
+
+func checkCoverage(criteria, evidence string) error {
+	count := criteriaCount(criteria)
+	if count <= 1 {
+		return nil
+	}
+	lines := strings.Split(evidence, "\n")
+	if len(lines) != count {
+		return fmt.Errorf("验收共 %d 项，请按顺序逐项返回编号和核查依据，每项一行", count)
+	}
+	for i, line := range lines {
+		body, ok := strings.CutPrefix(strings.TrimSpace(line), fmt.Sprintf("%d.", i+1))
+		if !ok || agentjson.BareVerdict(body) {
+			return fmt.Errorf("缺少第 %d 项的序号或具体核查依据", i+1)
+		}
+	}
 	return nil
 }
