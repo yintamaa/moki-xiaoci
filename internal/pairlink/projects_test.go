@@ -164,6 +164,19 @@ func TestPairedProjectsAcrossClients(t *testing.T) {
 			t.Fatal(client, page)
 		}
 	}
+	disk := fields{"node": "studio", "action": "browse", "disk": true}
+	for _, client := range []string{"cross", "no-header", "phone", "remote"} {
+		call(client, projects, disk, 403, nil)
+	}
+	for _, client := range []string{"web", "android", "ios"} {
+		var locations workspace.Page
+		call(client, projects, disk, 200, &locations)
+		if !locations.Disk || len(locations.Folders) != 1 || locations.Folders[0].Path != root {
+			t.Fatal("ignored disk scope or explicit roots", locations)
+		}
+	}
+	disk["path"] = filepath.Dir(root)
+	call("ios", projects, disk, 409, nil)
 	managed := page.Folders[0].Path
 	browse["path"] = filepath.Dir(root)
 	call("ios", projects, browse, 409, nil)
@@ -173,7 +186,9 @@ func TestPairedProjectsAcrossClients(t *testing.T) {
 		t.Fatal(page)
 	}
 	var status work.NodeStatus
-	bind := fields{"node": "studio", "action": "bind", "name": "old", "path": existing}
+	bind := fields{"node": "studio", "action": "bind", "disk": true, "name": "old", "path": existing}
+	call("phone", projects, bind, 403, nil)
+	call("remote", projects, bind, 403, nil)
 	call("ios", projects, bind, 200, &status)
 	if status.Local || len(status.Info.Workspaces) != 1 || status.Info.Workspaces[0].Path != existing {
 		t.Fatal(status)

@@ -71,7 +71,7 @@ test-packages:
 		awk '$$1 == "module" || $$1 == "go"' go.mod > "$$root/$$name/go.mod"; \
 		if [ "$${GOOS:-}" = windows ]; then \
 			case "$$name" in \
-				desktop|hubupdate|nodeupdate|localproc) \
+				desktop|hubupdate|nodeupdate|localproc|workspace) \
 					awk '$$1 == "golang.org/x/sys" {print "require", $$1, $$2}' go.mod >> "$$root/$$name/go.mod"; \
 					grep '^golang.org/x/sys ' go.sum > "$$root/$$name/go.sum" ;; \
 			esac; \

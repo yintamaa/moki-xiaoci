@@ -100,7 +100,7 @@ node:                         # 初次启动连接本机。多台电脑从「设
   traecli: {}                 # 公网独立版，先运行 traecli login
   agy: {}
   # 工作台和已配对 Hub 可直接在各自的「工作台项目」内建项目，也可浏览下方 worktree: false 的配置目录。
-  # 要指定可浏览的项目位置，在 roots 列出目录（替代默认的原目录列表）。不要填写主目录或磁盘根目录。
+  # 管理设备默认还能从个人文件夹和磁盘选择项目。设置 roots 可将两个入口限制到指定位置，保留工作台专用目录。
   # project_folders: { roots: [~/Projects] }  # disabled: true 关闭此电脑的目录浏览和新建。修改后重启节点。
   workspaces: []              # 把 [] 换成下方的项目列表
     # - { name: life-agent, path: ~/Project/life-agent, worktree: true }

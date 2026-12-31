@@ -11,8 +11,8 @@ codex: { enabled: true, path: codex }
 t3: { enabled: false, path: ~/.local/bin/t3, provider: codex, model: "" } # 使用 T3 模型 ID，项目按需登记，沿用 T3 权限
 traecli: { enabled: false, path: ~/.local/bin/traecli } # 先运行 traecli login
 agy: { enabled: false, path: ~/.local/bin/agy }  # 开启后可派活或继续原会话，使用本机 CLI 权限设置
-# 已配对 Hub 可直接使用各自的「工作台项目」，默认也能浏览下方 worktree: false 的目录。
-# project_folders: { roots: [~/Projects] }  # 指定可浏览目录，替代默认原目录列表。disabled: true 可关闭。修改后重启节点。
+# 已配对 Hub 可直接使用各自的「工作台项目」，默认也能从个人文件夹和磁盘选择项目。
+# project_folders: { roots: [~/Projects] }  # 限制可浏览目录，保留工作台专用目录。disabled: true 可关闭。修改后重启节点。
 workspaces:
   - name: client
     path: ~/Project/client

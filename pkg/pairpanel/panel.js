@@ -138,12 +138,12 @@ export function mountPairPanel(root, routes) {
   let english = (routes.language || stored(languageKey)) === 'en'
   const ui = (zh, en) => english ? en : zh
   const desktopAccess = [
-    '可查看消息、历史和会话，派发任务、审批、手动发送消息和文件，并管理项目、设置和渠道。仍需项目授权和系统审批。设备配对和选择未共享的目录需在对应电脑操作。',
-    'This includes messages, history, sessions, tasks, approvals, sending messages and files, and managing projects, settings and channels. Project permissions and system approvals still apply. Pairing devices and selecting unshared folders require local access.',
+    '可查看消息、历史和会话，派发任务、审批、手动发送消息和文件，并管理项目、设置和渠道。默认还可从已连接电脑的个人文件夹和磁盘选用项目。保留电脑上的目录限制和系统审批。',
+    'This includes messages, history, sessions, tasks, approvals, sending messages and files, and managing projects, settings and channels. By default this also lets you select projects from home folders and disks on connected computers. Folder restrictions and system approvals still apply.',
   ]
   const joinScope = [
-    '加入后，本机将改为给这个工作台接任务，并默认打开它。对方能使用本机已共享的会话和目录、创建项目并启用项目工具。原有会话和草稿留在原工作台。',
-    'Joining sets this as the default workspace and source of tasks. It can use shared sessions and folders on this computer, create projects and enable project tools. Existing sessions and drafts stay with their original workspace.',
+    '加入后，本机将改为给这个工作台接任务，并默认打开它。对方可使用已共享的会话，默认可浏览本机个人文件夹和磁盘、创建项目并启用项目工具。原有会话和草稿留在原工作台。',
+    'Joining sets this as the default workspace and source of tasks. It can use shared sessions and, by default, browse your home folder and disks, create projects and enable project tools. Existing sessions and drafts stay with their original workspace.',
   ]
   const labels = new Map()
   function bindText(node, zh, en) {
@@ -800,7 +800,7 @@ export function mountPairPanel(root, routes) {
         platform + (path && path + '。') + '只确认你手中的手机。配对后，它可以查看消息和会话、派发任务并审批。',
         platform + (route && route + '. ') + 'Confirm only the phone in your hand. Once paired, it can view messages and sessions, assign tasks and approve actions.')))
       const grant = make('label', '', 'grant')
-      grant.append(manage, caption('额外允许管理工作台设置、消息渠道、文件发送和交付配置', 'Also allow management of workspace settings, channels, file sending and delivery configuration'))
+      grant.append(manage, caption('额外允许浏览电脑磁盘、添加项目和管理工作台设置、消息渠道、文件发送及交付配置', 'Also allow browsing computer disks, adding projects and managing workspace settings, channels, file sending and delivery configuration'))
       form.append(grant)
     } else {
       section.append(make('small', caption('请在对方电脑上输入这 6 位数字。只允许你发起的配对。', 'Enter these 6 digits on the other computer. Only allow pairings you started.')), make('strong', q.Verify))
@@ -908,7 +908,7 @@ export function mountPairPanel(root, routes) {
         ? ui('只为「' + title + '」接任务？本机仍默认打开自己的工作台。', 'Receive tasks only from ' + title + '? The default page will stay local.')
         : ui('加入「' + title + '」？', 'Join ' + title + '?')
       const scope = tasksOnly
-        ? ui('对方可以使用本机已共享的会话和目录、创建项目并启用项目工具。', 'It can use shared sessions and folders on this computer, create projects and enable project tools.')
+        ? ui('对方可使用已共享的会话，默认可浏览本机个人文件夹和磁盘、创建项目并启用项目工具。', 'It can use shared sessions and, by default, browse your home folder and disks, create projects and enable project tools.')
         : ui(...joinScope)
       if (confirm(question + '\n' + target + '\n' + scope)) update(action)
     }
@@ -947,8 +947,8 @@ export function mountPairPanel(root, routes) {
     const actions = make('div', '', 'actions')
     if (hub && p.Mobile) {
       const label = p.Manage ? ui('关闭管理权限', 'Remove management access') : ui('允许管理', 'Allow management')
-      actions.append(button(label, () => confirm(ui(`为 ${target} ${label}？管理权限包括工作台设置、消息渠道、文件发送和交付配置。`,
-        `${label} for ${target}? This includes workspace settings, channels, sending files and delivery configuration.`)) &&
+      actions.append(button(label, () => confirm(ui(`为 ${target} ${label}？管理权限包括浏览电脑磁盘、添加项目、工作台设置、消息渠道、文件发送和交付配置。`,
+        `${label} for ${target}? This includes browsing computer disks, adding projects, workspace settings, channels, sending files and delivery configuration.`)) &&
         update({ Op:'manage', ID:p.ID, Manage:!p.Manage })))
     }
     if (hub && !p.Mobile) {
@@ -981,8 +981,8 @@ export function mountPairPanel(root, routes) {
       const stop = current ? ui(`将停止为「${sourceName(current)}」接任务。\n`, `Stop receiving tasks from ${sourceName(current)}.\n`) : ''
       const local = p.ID === 'local'
       const question = local ? ui('切回本机接任务？', 'Receive tasks locally again?') :
-        ui(`切换到「${title}」？\n${target} 可使用本机已共享的会话、在开放目录中创建或选择项目，并启用项目工具。`,
-           `Switch to ${title}?\n${target} can use shared sessions, create or select projects in shared folders and enable project tools.`)
+        ui(`切换到「${title}」？\n${target} 可使用本机已共享的会话，默认可浏览个人文件夹和磁盘、创建或选择项目并启用项目工具。`,
+           `Switch to ${title}?\n${target} can use shared sessions and, by default, browse your home folder and disks, create or select projects and enable project tools.`)
       const choose = button(local ? ui('切回本机', 'Switch back') : ui('切换', 'Switch'), () =>
         confirm(stop + question) && update({ Op:'switch', ID:p.ID }), 'go')
       choose.setAttribute('aria-label', local ? choose.textContent : choose.textContent + ' ' + title)

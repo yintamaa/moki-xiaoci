@@ -119,7 +119,7 @@ class Page:
             headers = {"Sec-Fetch-Site": "same-origin", "Referer": self.origin + self.prefix + "/"}
         else:
             headers = {"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate"}
-        if path in ("/api/this-node", "/api/pairing", "/api/nodes/projects", "/api/nodes/workspaces"):
+        if path.split("?", 1)[0] in ("/api/this-node", "/api/pairing", "/api/nodes/projects", "/api/nodes/workspaces"):
             headers["X-Lifeagent-Admin"] = "1"
         if path == "/api/events":
             headers["Accept"] = "text/event-stream"
@@ -496,6 +496,53 @@ def installations(binary, *, default_names=False, third=False, claude_cli=APPROV
             cleanup.callback(desktop.stop)
             desktop.start()
         yield tuple(desktops)
+
+
+def disk_workspaces(binary):
+    with installations(binary) as (host, laptop):
+        laptop.pair(host, Workbench=True)
+        shared = laptop.shared()
+        expected = {d.name: ["repo", "disk"] for d in (host, laptop)}
+        assert all(row.get("project_disks") for row in shared.api("nodes") if row["online"])
+        for computer in (laptop, host):
+            endpoint = "nodes/projects"
+            read = endpoint + ("?local_browse=1" if computer is laptop else "")
+            q = dict(node=computer.name, action="browse", disk=True)
+            project = computer.root / "disk project"
+            project.mkdir()
+            (project / "machine").write_text(computer.machine)
+            roots = shared.api(read, q)
+            [home] = [f for f in roots["folders"] if f.get("home")]
+            assert roots["disk"] and home["browse_only"] and Path(home["path"]).samefile(computer.root)
+            children = shared.api(read, dict(q, path=home["path"]))
+            [item] = [f for f in children["folders"] if f["name"] == project.name]
+            assert Path(item["path"]).samefile(project)
+            shared.deny(409, read, dict(q, path=str(project / "missing")))
+            selected = shared.api(read, dict(q, path=item["path"]))
+            assert selected["parent"] == home["path"] and selected["disk"]
+            change = dict(q, action="bind", name="disk", path=selected["path"])
+            for _ in range(2):
+                status = shared.api(endpoint, change)
+                assert status["name"] == computer.name and status["project_disks"]
+                assert [w["path"] for w in status["info"]["workspaces"] if w["name"] == "disk"] == [str(project)]
+            choice = dict(node=computer.name, workspace="disk", runtime="t3", instruction="probe-disk",
+                          workspace_target=dict(path=selected["path"], worktree=False))
+            task = shared.api("tasks", choice, key="disk-" + computer.name)["id"]
+            def finished():
+                result = host.api("tasks/" + task)
+                assert result["status"] not in ("failed", "cancelled"), result.get("error")
+                return result if result["status"] == "idle" else None
+            item = wait("disk turn", finished)
+            assert Path(item["workdir"]).samefile(project) and item["result"] == computer.machine + ":probe-disk"
+            shared.api("tasks/" + task + "/input", dict(text="probe-again"))
+            wait("disk continuation", lambda: host.api("tasks/" + task)["result"] == computer.machine + ":probe-again")
+            assert host.api("tasks/" + task)["session_id"] == item["session_id"]
+        assert host.projects() == expected
+        laptop.stop()
+        laptop.start()
+        wait("disk workspace restored after reconnect", lambda: host.projects() == expected)
+        assert laptop.shared(projects=expected).projects() == expected
+        print("PASS: shared disk picker, both desktops, same project names, retry, T3 continuation and restart")
 
 
 def steer_during_upgrade(binary):
@@ -963,6 +1010,7 @@ if __name__ == "__main__":
     parser.add_argument("binary", nargs="?", type=Path, default=Path("bin/lifeagent"))
     parser.add_argument("--upgrade-from", type=Path, metavar="OLD_BINARY")
     args = parser.parse_args()
+    disk_workspaces(args.binary)
     check(args.binary)
     steer_during_upgrade(args.binary)
     defaults(args.binary)

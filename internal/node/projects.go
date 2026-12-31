@@ -43,9 +43,9 @@ func (n *Node) projectAccess() bool {
 	return ok && (c.local || n.pairedProjects()) && !n.cfg.ProjectFolders.Disabled && n.localWorkspaces.Load() != nil
 }
 
-// The private area is always specific to this Hub. Never infer authority to
-// browse a checkout's siblings, the home folder, or a worktree's original.
-func (n *Node) projectDirectories(prepare bool) (workspace.Folders, error) {
+// The default project list stays narrow. Disk browsing is a separate
+// management action. Explicit project roots always take precedence.
+func (n *Node) projectDirectories(prepare, disk bool) (workspace.Folders, error) {
 	var result workspace.Folders
 	state := expandHome(n.cfg.DataDir)
 	if n.cfg.pairBase != "" {
@@ -63,20 +63,26 @@ func (n *Node) projectDirectories(prepare bool) (workspace.Folders, error) {
 		return result, errors.New("执行电脑的数据目录不可用，请检查磁盘后重试")
 	}
 	result.Protected = []string{protected}
-	data, err := resolve(expandHome(n.cfg.DataDir))
-	if err != nil {
-		return result, errors.New("执行电脑的工作台目录不可用，请检查磁盘后重试")
+	if disk && len(n.cfg.ProjectFolders.Roots) == 0 {
+		result.Roots = workspace.DiskRoots()
+		return result, nil
 	}
-	managed := filepath.Join(data, "projects")
-	if prepare {
-		if err := os.Mkdir(managed, 0700); err != nil && !errors.Is(err, os.ErrExist) {
-			return result, errors.New("无法准备项目目录，请检查执行电脑的磁盘和写入权限")
+	if !disk {
+		data, err := resolve(expandHome(n.cfg.DataDir))
+		if err != nil {
+			return result, errors.New("执行电脑的工作台目录不可用，请检查磁盘后重试")
 		}
-	}
-	if info, err := os.Lstat(managed); err == nil && info.IsDir() {
-		result.Roots = append(result.Roots, workspace.Folder{Name: "projects", Path: managed, Container: true})
-	} else if prepare {
-		return result, errors.New("项目目录不可用，请检查执行电脑的 projects 文件夹")
+		managed := filepath.Join(data, "projects")
+		if prepare {
+			if err := os.Mkdir(managed, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+				return result, errors.New("无法准备项目目录，请检查执行电脑的磁盘和写入权限")
+			}
+		}
+		if info, err := os.Lstat(managed); err == nil && info.IsDir() {
+			result.Roots = append(result.Roots, workspace.Folder{Name: "projects", Path: managed, Container: true})
+		} else if prepare {
+			return result, errors.New("项目目录不可用，请检查执行电脑的 projects 文件夹")
+		}
 	}
 	paths := slices.Clone(n.cfg.ProjectFolders.Roots)
 	if len(paths) == 0 {
@@ -103,6 +109,7 @@ func (n *Node) projectDirectories(prepare bool) (workspace.Folders, error) {
 }
 
 type ProjectRequest struct {
+	Disk     bool   `json:"disk,omitempty"`
 	Path     string `json:"path"`
 	Name     string `json:"name,omitempty"`
 	Worktree bool   `json:"worktree,omitempty"`
@@ -113,11 +120,13 @@ func (n *Node) BrowseProjects(ctx context.Context, q ProjectRequest) (workspace.
 	if !n.projectAccess() {
 		return workspace.Page{}, errors.New("这台电脑未开放项目目录")
 	}
-	dirs, err := n.projectDirectories(true)
+	dirs, err := n.projectDirectories(true, q.Disk)
 	if err != nil {
 		return workspace.Page{}, err
 	}
-	return dirs.Browse(ctx, q.Path, q.After)
+	page, err := dirs.Browse(ctx, q.Path, q.After)
+	page.Disk = q.Disk
+	return page, err
 }
 
 func (n *Node) RegisterProject(ctx context.Context, q ProjectRequest, create bool) (Info, error) {
@@ -129,7 +138,7 @@ func (n *Node) RegisterProject(ctx context.Context, q ProjectRequest, create boo
 	if !workspace.ValidName(q.Name) || q.Path == "" || create && q.Worktree {
 		return Info{}, errors.New("请选择项目位置并填写有效的工作区名称。新项目使用原目录。")
 	}
-	dirs, err := n.projectDirectories(true)
+	dirs, err := n.projectDirectories(true, q.Disk)
 	if err != nil {
 		return Info{}, err
 	}
@@ -166,7 +175,11 @@ func (n *Node) RegisterProject(ctx context.Context, q ProjectRequest, create boo
 		return Info{}, err
 	}
 	p := workspace.Project{Name: q.Name, Location: workspace.Location{Path: path, Worktree: q.Worktree}}
-	if err := registry.add(ctx, active, p, true); err != nil {
+	scope := projectScope
+	if q.Disk {
+		scope = diskScope
+	}
+	if err := registry.add(ctx, active, p, scope); err != nil {
 		if create {
 			return Info{}, errors.New("文件夹已创建，工作区未确认。请刷新后选择已有文件夹继续。")
 		}
@@ -219,8 +232,8 @@ func (c *Client) handleProject(ctx context.Context, f Frame) (any, error) {
 
 // BrowsePairedProjects uses the current executor (including a hot replacement)
 // and its per-Hub directory policy without a round trip through the Hub.
-func (c *Client) BrowsePairedProjects(ctx context.Context, path, after string) (any, error) {
-	params, err := json.Marshal(ProjectRequest{Path: path, After: after})
+func (c *Client) BrowsePairedProjects(ctx context.Context, path, after string, disk bool) (any, error) {
+	params, err := json.Marshal(ProjectRequest{Path: path, After: after, Disk: disk})
 	if err != nil {
 		return nil, err
 	}

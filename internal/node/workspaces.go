@@ -62,6 +62,9 @@ func (r *WorkspaceRegistry) open() (*sql.DB, error) {
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS local_workspaces (
 		node TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL, worktree INTEGER NOT NULL,
 		PRIMARY KEY (node, name), UNIQUE (node, path, worktree));
+		CREATE TABLE IF NOT EXISTS disk_workspaces (
+		node TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL, worktree INTEGER NOT NULL,
+		PRIMARY KEY (node, name), UNIQUE (node, path, worktree));
 		CREATE TABLE IF NOT EXISTS project_workspaces (
 		node TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL, worktree INTEGER NOT NULL,
 		PRIMARY KEY (node, name), UNIQUE (node, path, worktree))`); err != nil {
@@ -74,16 +77,24 @@ func (r *WorkspaceRegistry) open() (*sql.DB, error) {
 // Project browser registrations have a narrower grant than the local native
 // picker. Keep them in a separate table so an older executor after a rollback
 // never loads them as unrestricted local registrations.
+type registrationScope int
+
+const (
+	localScope registrationScope = iota
+	projectScope
+	diskScope
+)
+
 type registration struct {
 	workspace.Project
-	scoped bool
+	scope registrationScope
 }
 
 func (r *WorkspaceRegistry) Pending(active []WorkspaceInfo) ([]workspace.Project, error) {
 	entries, err := r.registrations(active)
 	var projects []workspace.Project
 	for _, p := range entries {
-		if !p.scoped {
+		if p.scope == localScope {
 			projects = append(projects, p.Project)
 		}
 	}
@@ -102,7 +113,8 @@ func (r *WorkspaceRegistry) registrations(active []WorkspaceInfo) ([]registratio
 	rows, err := db.Query(`SELECT name,path,worktree,scoped FROM (
 		SELECT rowid AS seq,name,path,worktree,0 AS scoped FROM local_workspaces WHERE node=?
 		UNION ALL SELECT rowid,name,path,worktree,1 FROM project_workspaces WHERE node=?
-	) ORDER BY scoped,seq`, r.name, r.name)
+		UNION ALL SELECT rowid,name,path,worktree,2 FROM disk_workspaces WHERE node=?
+	) ORDER BY scoped,seq`, r.name, r.name, r.name)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +122,7 @@ func (r *WorkspaceRegistry) registrations(active []WorkspaceInfo) ([]registratio
 	var list []registration
 	for rows.Next() {
 		var p registration
-		if err := rows.Scan(&p.Name, &p.Path, &p.Worktree, &p.scoped); err != nil {
+		if err := rows.Scan(&p.Name, &p.Path, &p.Worktree, &p.scope); err != nil {
 			return nil, err
 		}
 		if !workspace.ValidName(p.Name) || !filepath.IsAbs(p.Path) {
@@ -130,10 +142,10 @@ func (r *WorkspaceRegistry) registrations(active []WorkspaceInfo) ([]registratio
 }
 
 func (r *WorkspaceRegistry) Add(ctx context.Context, active []WorkspaceInfo, p workspace.Project) error {
-	return r.add(ctx, active, p, false)
+	return r.add(ctx, active, p, localScope)
 }
 
-func (r *WorkspaceRegistry) add(ctx context.Context, active []WorkspaceInfo, p workspace.Project, scoped bool) error {
+func (r *WorkspaceRegistry) add(ctx context.Context, active []WorkspaceInfo, p workspace.Project, scope registrationScope) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := p.Check(ctx); err != nil {
@@ -161,8 +173,11 @@ func (r *WorkspaceRegistry) add(ctx context.Context, active []WorkspaceInfo, p w
 	if err == nil {
 		defer db.Close()
 		insert := `INSERT INTO local_workspaces(node,name,path,worktree) VALUES(?,?,?,?)`
-		if scoped {
+		switch scope {
+		case projectScope:
 			insert = `INSERT INTO project_workspaces(node,name,path,worktree) VALUES(?,?,?,?)`
+		case diskScope:
+			insert = `INSERT INTO disk_workspaces(node,name,path,worktree) VALUES(?,?,?,?)`
 		}
 		_, err = db.ExecContext(ctx, insert, r.name, p.Name, p.Path, p.Worktree)
 	}
@@ -186,25 +201,25 @@ func (n *Node) loadWorkspaces() error {
 	if err != nil {
 		return err
 	}
-	var folders *workspace.Folders
+	scopes := make(map[registrationScope]*workspace.Folders)
 	for _, p := range saved {
 		var scope *workspace.Folders
-		if p.scoped || n.pairedProjects() {
+		if p.scope != localScope || n.pairedProjects() {
 			if n.cfg.ProjectFolders.Disabled {
 				continue
 			}
-			if folders == nil {
-				dirs, err := n.projectDirectories(false)
+			if scopes[p.scope] == nil {
+				dirs, err := n.projectDirectories(false, p.scope == diskScope)
 				if err != nil {
 					return err
 				}
-				folders = &dirs
+				scopes[p.scope] = &dirs
 			}
 			// An unmounted drive or a removed share cannot authorize a replacement.
-			if folders.Check(p.Path) != nil {
+			scope = scopes[p.scope]
+			if scope.Check(p.Path) != nil {
 				continue
 			}
-			scope = folders
 		}
 		list = append(list, Workspace{scope: scope, Name: p.Name, Path: p.Path, Worktree: p.Worktree, added: true})
 	}

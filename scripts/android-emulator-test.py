@@ -631,6 +631,8 @@ def verify_remote_project():
     find("执行电脑 · 笔记本", tap=True, match="contains")
     find("「笔记本」已连接，还没有可用项目")
     find("添加工作区", tap=True)
+    find("从磁盘打开", tap=True, match="contains")
+    find("磁盘位置")
     find("Shared", tap=True, match="contains")
     find("existing", tap=True, match="contains")
     find("读取子文件夹失败，请重试。")

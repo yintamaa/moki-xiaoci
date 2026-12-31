@@ -45,6 +45,7 @@ func (s *Server) browserNode(r *http.Request, status work.NodeStatus) work.NodeS
 		status.ProjectAccess = "restricted"
 	}
 	status.ProjectTools = status.ProjectAccess == "ready" && canManageTools(r)
+	status.ProjectDisks = status.ProjectAccess == "ready" && canManageTools(r)
 	if info := status.Info; info != nil {
 		// Wire capabilities are not UI permissions. Never mutate shared slices.
 		info.LocalWorkspaces, info.ProjectFolders, info.ProjectDisabled = false, false, false
@@ -77,6 +78,10 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request) {
 	if decoder.Decode(&q) != nil || decoder.Decode(new(any)) != io.EOF || q.Node == "" ||
 		(q.Action != "browse" && q.Action != "bind" && q.Action != "create") {
 		writeErr(w, 400, "工作区请求无效")
+		return
+	}
+	if q.Disk && !canManageTools(r) {
+		writeErr(w, 403, "要浏览磁盘，请使用已授权的电脑或有管理权限的手机。")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)

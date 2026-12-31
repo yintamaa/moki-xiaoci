@@ -1,7 +1,7 @@
 import { tr } from "@life-agent/language/locale";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronRight, Folder, FolderOpen, FolderPlus, Monitor, RefreshCw, X } from "lucide-react";
-import { compactPath, projectName, thisComputer, type Computer, type FolderPage, type Project } from "./choices";
+import { ArrowLeft, ChevronRight, Folder, FolderOpen, FolderPlus, HardDrive, Monitor, RefreshCw, X } from "lucide-react";
+import { compactPath, diskPath, projectName, thisComputer, type Computer, type FolderPage, type Project } from "./choices";
 import type { DialogComponent, FolderActions } from "./index";
 import { computerNames } from "./computer";
 
@@ -23,7 +23,7 @@ export function ComputerSelect({ nodes, value, onChange, all, disabled }: {
   const name = computerNames(nodes);
   const here = thisComputer(online);
   const remote = online.filter(n => !n.this_computer);
-  if (here && remote.length && (!value || online.some(n => n.name === value))) {
+  if (here && remote.length && online.some(n => n.name === value)) {
     const away = value !== here.name;
     const target = remote.find(n => n.name === value) ?? remote[0];
     return <>
@@ -71,10 +71,13 @@ function message(reason: unknown) {
   return reason instanceof Error && !(reason instanceof TypeError) ? tr(reason.message) : tr("操作未确认，请刷新列表后重试。");
 }
 
-export function FolderBrowser({ Dialog, nodes, computer, value, onChange, actions, onClose, onNative, onAdded }: {
+export function FolderBrowser({ Dialog, nodes, computer, value, onChange, actions, onClose, onNative, onAdded, disk, onDisk }: {
+  disk: boolean; onDisk: (disk: boolean) => void;
   Dialog: DialogComponent; nodes: readonly Computer[]; computer?: Computer; value: string; onChange: (name: string) => void;
   actions: FolderActions; onClose: () => void; onNative: () => void; onAdded: (project: Project) => void;
 }) {
+  const [address, setAddress] = useState("");
+  const home = useRef("");
   const [page, setPage] = useState<FolderPage>();
   const [retry, setRetry] = useState<{path: string; after: string}>();
   const [error, setError] = useState("");
@@ -92,10 +95,11 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
   const projects = computer?.info?.workspaces ?? [];
   const parent = page?.path ? page : page?.folders.find(folder => folder.container);
   const existing = page && projects.find(project => project.path === page.path && project.worktree === worktree);
-  const mayBind = page?.path && !page.container;
+  const mayBind = page?.path && !page.container && !page.browse_only;
+  const editing = disk && address !== (page?.path ?? "");
   // If a child folder could not be opened, the last visible page can
   // still be its parent. Never register that directory as a fallback.
-  const readingOrFailed = loading || !!retry;
+  const readingOrFailed = loading || !!retry || editing;
 
   function suggested(folder: FolderPage, copy = false) {
     return projectName({ name: folder.name, path: folder.path, worktree: copy }, projects);
@@ -107,9 +111,12 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
     setRetry(undefined);
     setLoading(true);
     try {
-      const result = await actions.browse(value, path, after, request.signal, !!computer?.this_computer);
+      const result = await actions.browse(value, path, after, request.signal, !!computer?.this_computer, disk);
       if (request.signal.aborted) return;
+      if (!!result.disk !== disk) throw Error(tr("请更新所选电脑上的小刺，再从磁盘打开。"));
       if (result.path !== path) throw Error(tr("项目位置已变化，请刷新后重新选择"));
+      if (disk && !path) home.current = result.folders.find(folder => folder.home)?.path ?? "";
+      setAddress(result.path);
       if (after && page?.path === path) {
         setPage({ ...result, folders: [...page.folders, ...result.folders] });
       } else {
@@ -137,6 +144,11 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
     void browse(retry?.path ?? page?.path ?? "", retry?.after);
   }
 
+  function go() {
+    if (loading || saving) return;
+    void browse(diskPath(address, home.current));
+  }
+
   function newProject(start: boolean) {
     setCreating(start);
     setError("");
@@ -151,7 +163,7 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
     setError("");
     try {
       const { project } = await actions.register(value, {
-        action: creating ? "create" : "bind", path: parent.path, name, worktree: !creating && worktree,
+        action: creating ? "create" : "bind", path: parent.path, name, worktree: !creating && worktree, disk: disk || undefined,
       });
       onAdded(project);
     } catch (e) {
@@ -177,20 +189,33 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
       : tr("电脑已离线，请刷新列表或另选电脑。")}</p>}
     {computer && !ready && <p>{projectHint(computer)}</p>}
     {ready && !creating && <>
+      {computer?.project_disks && <div className="workspace-sources" role="group" aria-label={tr("项目位置")}>
+        <button type="button" className="btn btn-quiet" aria-pressed={!disk} disabled={saving}
+          onClick={() => onDisk(false)}><Folder size={16}/>{tr("项目位置")}</button>
+        <button type="button" className="btn btn-quiet" aria-pressed={disk} disabled={saving}
+          onClick={() => onDisk(true)}><HardDrive size={16}/>{tr("从磁盘打开")}</button>
+      </div>}
+      {disk && <div className="workspace-address">
+        <input aria-label={tr("文件夹路径")} value={address} placeholder={tr("输入或粘贴文件夹的完整路径")}
+          spellCheck={false} autoComplete="off" autoCapitalize="off" readOnly={loading || saving}
+          onChange={e => { setAddress(e.target.value); setError(""); }}
+          onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }}/>
+        <button type="button" className="btn btn-ghost" onClick={go} disabled={loading || saving}>{tr("前往")}</button>
+      </div>}
       <div className="workspace-directory">
         {page?.path ? <button type="button" className="btn btn-quiet" onClick={() => void browse(page.parent)} disabled={loading || saving}
-          aria-label={tr("上一级")}><ArrowLeft size={17}/></button> : <span>{tr("项目位置")}</span>}
-        {page?.path && <b title={page.path}>{page.container ? tr("工作台项目") : page.name}</b>}
+          aria-label={tr("上一级")}><ArrowLeft size={17}/></button> : <span>{disk ? tr("磁盘位置") : tr("项目位置")}</span>}
+        {page?.path && <b title={page.path}>{page.container ? tr("工作台项目") : page.home ? tr("个人文件夹") : page.name}</b>}
         <button type="button" className="btn btn-quiet" title={tr("刷新目录")} aria-label={tr("刷新目录")}
           disabled={loading || saving} onClick={refresh}><RefreshCw size={16}/></button>
         {parent && <button type="button" className="btn btn-ghost" disabled={readingOrFailed || saving}
           onClick={() => newProject(true)}><FolderPlus size={16}/>{tr("新建项目")}</button>}
       </div>
-      {page?.path && <Location key={page.path} path={page.path}/>}
+      {!disk && page?.path && <Location key={page.path} path={page.path}/>}
       <div className="workspace-folders" ref={list} aria-busy={loading}>
         {page?.folders.map(folder => <button type="button" key={folder.path} disabled={loading || saving}
           onClick={() => void browse(folder.path)}>
-          <Folder size={17} aria-hidden/><span>{folder.container ? tr("工作台项目") : folder.name}
+          <Folder size={17} aria-hidden/><span>{folder.container ? tr("工作台项目") : folder.home ? tr("个人文件夹") : folder.name}
             {!page.path && <small title={folder.path}>{folder.container ? tr("仅供此工作台使用") : compactPath(folder.path)}</small>}</span><ChevronRight size={16} aria-hidden/>
         </button>)}
         {page?.next && <button type="button" disabled={loading || saving} onClick={() => void browse(page.path, page.next)}>
@@ -198,9 +223,10 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
         {loading ? <p role="status">{tr("正在读取…")}</p> : page && !page.folders.length &&
           <p>{tr("这里没有子文件夹")}</p>}
       </div>
-      {!page?.path && computer?.workspace_access && <button type="button" className="btn btn-quiet workspace-native" disabled={saving}
+      {!page?.path && !disk && computer?.workspace_access && <button type="button" className="btn btn-quiet workspace-native" disabled={saving}
         onClick={onNative}><FolderOpen size={16}/>{tr("另选本机文件夹")}</button>}
-      {!page?.path && <small>{tr("只显示已开放的目录。默认在「工作台项目」新建。")}</small>}
+      {disk && !page?.path && <small>{tr("浏览所选电脑上的文件夹。选择项目后，文件仍保留在那台电脑上。")}</small>}
+      {!disk && !page?.path && <small>{tr("只显示已开放的目录。默认在「工作台项目」新建。")}</small>}
     </>}
     {ready && creating && parent && <div className="workspace-path">
       {tr("创建位置 · {0}", parent.container ? tr("工作台项目") : compactPath(parent.path))}
@@ -222,8 +248,8 @@ export function FolderBrowser({ Dialog, nodes, computer, value, onChange, action
     <footer>
       <button type="button" className="btn btn-quiet" disabled={saving} onClick={() => creating ? newProject(false) : onClose()}>
         {creating ? tr("上一步") : tr("取消")}</button>
-      {ready && retry ? <button type="button" className="btn btn-primary" onClick={refresh}>{tr("重试")}</button>
-        : ready && (creating || mayBind) && <button type="button" className="btn btn-primary" disabled={loading || saving || !name.trim()} onClick={() => void submit()}>
+      {ready && retry && !editing ? <button type="button" className="btn btn-primary" onClick={refresh}>{tr("重试")}</button>
+        : ready && (creating || mayBind) && <button type="button" className="btn btn-primary" disabled={readingOrFailed || saving || !name.trim()} onClick={() => void submit()}>
           {saving ? tr("正在处理…") : creating ? tr("创建并选用") :
             <span className="workspace-bind" title={page?.path}>{tr("使用「{0}」", page?.name ?? "")}</span>}</button>}
     </footer>

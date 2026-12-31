@@ -119,6 +119,17 @@ test("scoped requests, SSE, drafts and image downloads keep the document identit
   await folderActions.browse("laptop", "", "", signal, true);
   await folderActions.browse("local", "", "", signal, false);
   assert.deepEqual(calls.splice(4), [path + "/api/nodes/projects?local_browse=1", path + "/api/nodes/projects"]);
+  await folderActions.browse("laptop", "/data", "", signal, true, true);
+  assert.equal(calls.pop(), path + "/api/nodes/projects?local_browse=1");
+  assert.deepEqual(JSON.parse(transport.mock.calls.at(-1).arguments[1].body),
+    {node:"laptop", action:"browse", path:"/data", after:"", disk:true});
+  transport.mock.mockImplementationOnce(async url => { calls.push(url); return Response.json({}, {status:400}); });
+  await folderActions.browse("laptop", "/data", "x", signal, true, true);
+  assert.deepEqual(calls.splice(4), [path + "/api/nodes/projects?local_browse=1", path + "/api/nodes/projects"]);
+  assert.deepEqual(JSON.parse(transport.mock.calls.at(-1).arguments[1].body),
+    {node:"laptop", action:"browse", path:"/data", after:"x", disk:true});
+  transport.mock.mockImplementationOnce(async () => Response.json({}, {status:403}));
+  await assert.rejects(folderActions.browse("laptop", "/data", "", signal, true, true), /403/);
   drafts.replace("new", drafts.read("new"), { text:"draft", fields:{} });
   lastWorkspace.save("node", { name:"app", path:"/app" });
   assert.ok(storage.has(path + "/life-agent.drafts.v1"));
@@ -788,4 +799,24 @@ test("a local notification never focuses a shared session with the same ID", asy
   await click("https://other.example/");
   await click(path + "/");
   assert.equal(opened.length, 2);
+});
+
+test("disk selection follows management access, including on a shared desktop without native access", async t => {
+  const load = await app(t);
+  const { WorkspaceSetup } = await load("packages/workspace-picker/index.tsx");
+  const { ComputerSelect } = await load("packages/workspace-picker/FolderBrowser.tsx");
+  const primary = { name:"local", workspace_host:true, online:true, project_disks:true, project_access:"ready" };
+  const laptop = { ...primary, name:"laptop", workspace_host:false, this_computer:true };
+  const nodes = [primary, laptop];
+  const setup = (nodes,initial) => render(h(WorkspaceSetup,{nodes,initial,Dialog:({children})=>h("div",null,children),actions:{}}));
+  for (const target of nodes) {
+    const html = setup(nodes,target.name);
+    assert.match(html,/从磁盘打开/);
+    assert.doesNotMatch(html,/另选本机文件夹/);
+    assert.doesNotMatch(setup([{...target,project_disks:false}],target.name),/从磁盘打开/);
+    assert.doesNotMatch(setup([{...target,project_access:"restricted"}],target.name),/从磁盘打开/);
+  }
+  const all = render(h(ComputerSelect, {nodes, value:"", all:true, onChange(){}}));
+  assert.match(all,/aria-pressed="true">全部电脑/);
+  assert.doesNotMatch(all,/aria-pressed="true"[^>]*>远程/);
 });

@@ -13,13 +13,16 @@ import (
 // Folder describes the actual directory on the executing computer. A
 // container can hold projects but cannot itself be registered as a project.
 type Folder struct {
-	Name      string `json:"name"`
-	Path      string `json:"path"`
-	Container bool   `json:"container,omitempty"`
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	Container  bool   `json:"container,omitempty"`
+	BrowseOnly bool   `json:"browse_only,omitempty"`
+	Home       bool   `json:"home,omitempty"`
 }
 
 type Page struct {
 	Folder
+	Disk    bool     `json:"disk,omitempty"`
 	Parent  string   `json:"parent"`
 	Folders []Folder `json:"folders"`
 	Next    string   `json:"next,omitempty"`
@@ -209,7 +212,7 @@ func (f Folders) Check(path string) error {
 		return err
 	}
 	dir.Close()
-	if path == root.Path && root.Container {
+	if path == root.Path && (root.Container || root.BrowseOnly) {
 		return errors.New("请选择项目文件夹，或在这里新建项目")
 	}
 	return nil

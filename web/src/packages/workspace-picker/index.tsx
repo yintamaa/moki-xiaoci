@@ -23,7 +23,7 @@ type MenuComponent = ComponentType<{
 }>;
 
 export type FolderActions<T = unknown> = {
-  browse: (node: string, path: string, after: string, signal: AbortSignal, here: boolean) => Promise<FolderPage>;
+  browse: (node: string, path: string, after: string, signal: AbortSignal, here: boolean, disk?: boolean) => Promise<FolderPage>;
   register: (node: string, change: ProjectChange) => Promise<{ project: Project; status: T }>;
   pick: (node: string) => Promise<{path: string}>;
   inspect: (node: string, path: string, worktree: boolean) => Promise<Project>;
@@ -161,12 +161,14 @@ export function WorkspaceSetup({ Dialog, nodes, initial = "", actions, onClose, 
   const [selected, setName] = useState(() => initial || thisComputer(nodes)?.name || (nodes.filter(n => n.online).length === 1 ? nodes.find(n => n.online)!.name : ""));
   const name = nodes.find(n => n.name === selected)?.name ?? "";
   const [native, useNative] = useState(false);
+  const [disks, showDisks] = useState(false);
   const computer = nodes.find(n => n.online && n.name === name);
   const legacy = computer?.workspace_access && computer.workspace_access !== "restart" && computer.project_access !== "ready";
   if (computer && (native || legacy)) {
     return <AddWorkspace Dialog={Dialog} computer={computer} label={computerNames(nodes)(name)} actions={actions} onClose={onClose} onAdded={p => onAdded(name, p)}/>;
   }
-  return <FolderBrowser key={name} Dialog={Dialog} nodes={nodes} computer={computer} value={name} onChange={setName}
+  const disk = disks && !!computer?.project_disks;
+  return <FolderBrowser key={JSON.stringify([name, disk])} disk={disk} onDisk={showDisks} Dialog={Dialog} nodes={nodes} computer={computer} value={name} onChange={setName}
     actions={actions} onClose={onClose} onNative={() => useNative(true)} onAdded={p => onAdded(name, p)}/>;
 }
 

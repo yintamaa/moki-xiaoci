@@ -119,14 +119,27 @@ const admin = { "X-Lifeagent-Admin": "1" };
 const projectURL = "/api/nodes/projects";
 const workspaceURL = "/api/nodes/workspaces";
 export const folderActions: import("./packages/workspace-picker").FolderActions<NodeStatus> = {
-  browse: (node, path, after, signal, here) => req(here && desk.scope ? projectURL + "?local_browse=1" : projectURL, { method: "POST", signal,
-    headers: { "Content-Type": "application/json", ...admin }, body: JSON.stringify({ node, action: "browse", path, after }) }),
+  browse: async (node, path, after, signal, here, disk) => {
+    const local = here && desk.scope;
+    const read = (url: string) => req<import("./packages/workspace-picker").FolderPage>(url, {
+      method: "POST", signal, headers: { "Content-Type": "application/json", ...admin },
+      body: JSON.stringify({ node, action: "browse", path, after, disk: disk || undefined }),
+    });
+    try {
+      return await read(local ? projectURL + "?local_browse=1" : projectURL);
+    } catch (error) {
+      // Older desktop relays reject the new field before calling the executor.
+      // Retry this read only, through the same workspace and node.
+      if (local && disk && !signal.aborted && error instanceof ApiError && error.status === 400) return read(projectURL);
+      throw error;
+    }
+  },
   register: async (node, change) => {
     const status = await postJSON<NodeStatus>(projectURL, { node, ...change }, admin);
     const project = status.info?.workspaces?.find(ws => ws.name === change.name && ws.worktree === change.worktree);
     if (!status.online || status.name !== node || !project ||
         (change.action === "bind" ? project.path !== change.path : !["/", "\\"].some(sep =>
-          project.path === change.path + sep + change.name))) {
+          project.path === change.path + (change.path.endsWith(sep) ? "" : sep) + change.name))) {
       throw Error(tr("操作未确认，请刷新列表后重试。"));
     }
     window.dispatchEvent(new CustomEvent("lifeagent:workspaces", { detail: status }));

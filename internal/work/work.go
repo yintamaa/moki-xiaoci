@@ -208,6 +208,7 @@ type NodeStatus struct {
 	ThisComputer      bool                `json:"this_computer,omitempty"`
 	SyncingTasks      bool                `json:"syncing_tasks,omitempty"`
 	ProjectAccess     string              `json:"project_access,omitempty"`
+	ProjectDisks      bool                `json:"project_disks,omitempty"`
 	ProjectTools      bool                `json:"project_tools,omitempty"`
 	WorkspaceAccess   string              `json:"workspace_access,omitempty"`
 	WorkspaceRestart  bool                `json:"workspace_restart,omitempty"`

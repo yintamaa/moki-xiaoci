@@ -126,3 +126,15 @@ dialog.workspace-add { padding: 20px; box-sizing: border-box; overflow-wrap: any
 
 .workspace-locations { background: var(--surface); border-radius: 11px; }
 .workspace-locations button { flex: 1; }
+
+.workspace-sources, .workspace-address {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 8px;
+}
+.workspace-sources { border-bottom: 1px solid var(--border); }
+.workspace-sources .btn { flex: 1; padding-inline: 4px; border-radius: 0; }
+.workspace-sources .btn[aria-pressed=true] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+.workspace-address input {
+  flex: 1; min-width: 0; box-sizing: border-box; padding: 9px 10px; color: var(--text); font: inherit;
+  font-size: 16px; background: var(--canvas); border: 1px solid var(--border-strong); border-radius: 9px;
+}
+.workspace-address input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

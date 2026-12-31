@@ -1,14 +1,14 @@
 export type Project = { name: string; path: string; worktree: boolean };
 export type ProjectAccess = "ready" | "update" | "disabled" | "restricted" | "pair";
-export type Folder = { name: string; path: string; container?: boolean };
-export type FolderPage = Folder & { parent: string; folders: Folder[]; next?: string };
-export type ProjectChange = { action: "create" | "bind"; name: string; path: string; worktree: boolean };
+export type Folder = { name: string; path: string; container?: boolean; browse_only?: boolean; home?: boolean };
+export type FolderPage = Folder & { parent: string; folders: Folder[]; next?: string; disk?: boolean };
+export type ProjectChange = { action: "create" | "bind"; disk?: boolean; name: string; path: string; worktree: boolean };
 export type Access = "path" | "picker" | "restart";
 export type ComputerIdentity = {
   name: string; display_name?: string; this_computer?: boolean; workspace_host?: boolean; paired?: boolean;
 };
 export type Computer = ComputerIdentity & {
-  online: boolean; syncing_tasks?: boolean; workspace_access?: Access; project_access?: ProjectAccess;
+  online: boolean; syncing_tasks?: boolean; workspace_access?: Access; project_access?: ProjectAccess; project_disks?: boolean;
   workspace_restart?: boolean; pending_workspaces?: readonly Project[];
   info?: { workspaces?: readonly Project[] | null };
 };
@@ -109,4 +109,12 @@ export function projectName(project: Project, current: readonly Project[]) {
   let name = project.name;
   for (let i = 2; names.has(name); i++) name = project.name + "-" + i;
   return name;
+}
+
+// Resolve the shortcut against the selected computer, never the browser OS.
+export function diskPath(address: string, home: string) {
+  let path = address.trim();
+  if (home && (path === "~" || /^~[\\/]/.test(path))) path = home + path.slice(1);
+  if (/^[A-Za-z]:[\\/]/.test(path)) path = path.replace(/\//g, "\\");
+  return /^(?:[A-Za-z]:)?[\\/]$/.test(path) ? path : path.replace(/[\\/]+$/, "");
 }

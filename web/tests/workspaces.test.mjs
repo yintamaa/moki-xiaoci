@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compactPath, defaultWorkspace, matchesSelection, onlyWorkspace, projectName, workspaceChoices, workspaceIdentity, workspaceKey, workspacePreference } from "../src/packages/workspace-picker/choices.ts";
+import { compactPath, diskPath, defaultWorkspace, matchesSelection, onlyWorkspace, projectName, workspaceChoices, workspaceIdentity, workspaceKey, workspacePreference } from "../src/packages/workspace-picker/choices.ts";
 import { draftStorage } from "../src/packages/phone/draftStorage.ts";
 
 const project = {name: "app", path: "/work/app", worktree: true};
@@ -111,4 +111,14 @@ test("shorten long paths without displaying the private Hub identifier as a proj
   const id = "x".repeat(64);
   assert.equal(compactPath("/work/hubs/"+id+"/projects"),"…/projects");
   assert.equal(compactPath("D:\\hubs\\"+id+"\\projects\\Demo"),"…\\projects\\Demo");
+});
+
+test("disk addresses use the execution computer's home and preserve drive roots", () => {
+  assert.equal(diskPath("~/work dir/", "/home/alice"), "/home/alice/work dir");
+  assert.equal(diskPath("~", "/home/alice"), "/home/alice");
+  assert.equal(diskPath("~/项目/", "D:\\home"), "D:\\home\\项目");
+  assert.equal(diskPath("D:/", ""), "D:\\");
+  assert.equal(diskPath("/", ""), "/");
+  assert.equal(diskPath("  /Volumes/Project A/code/  ", ""), "/Volumes/Project A/code");
+  assert.equal(diskPath("~/work", ""), "~/work");
 });

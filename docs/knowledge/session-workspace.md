@@ -2,7 +2,7 @@
 
 ## 已接入的选择和授权
 
-2026-12-28 · [TASK-186](../../tasks/context/TASK-186.md)、[TASK-183](../../tasks/context/TASK-183.md)、[TASK-182](../../tasks/context/TASK-182.md) 和 [TASK-166](../../tasks/context/TASK-166.md)。[使用步骤](../guide.md#新建会话选择工作区)。普通新建和指定工具入口共用上次的工作区。临时自定义派发只预选唯一目标，不读取或改变新会话偏好。
+2026-12-31 · [TASK-187](../../tasks/context/TASK-187.md)、[TASK-186](../../tasks/context/TASK-186.md)、[TASK-183](../../tasks/context/TASK-183.md)、[TASK-182](../../tasks/context/TASK-182.md) 和 [TASK-166](../../tasks/context/TASK-166.md)。[使用步骤](../guide.md#新建会话选择工作区)。普通新建和指定工具入口共用上次的工作区。临时自定义派发只预选唯一目标，不读取或改变新会话偏好。
 
 - [本机与远程目录](../../tasks/context/TASK-187.md)按浏览者的 `this_computer` 区分。共享桌面的本机浏览请求在当前工作台路径下带 `local_browse=1`，由本机常驻节点交给当前配对执行器，沿用该工作台的目录授权。远程目录、绑定和创建仍通过 Hub。手机不推断本机。更新页面和常驻节点后生效，只更新任务执行器不够。
 - 新建会话点「执行电脑 / 工作区」。电脑从已授权的工作台取项目。已配对、尚未连接的电脑可以在菜单中核对，连上之前不可选它的项目。撤销配对后清除已消失的电脑筛选条件，原稿不改派。见[主机重开和恢复](hub-selection.md#主机重开后仍能认出离线电脑)。
@@ -19,7 +19,9 @@
 - [节点](../../internal/node/projects.go) 默认提供当前工作台数据目录下的 `projects` 专用位置及配置中按原目录开放的工作区。`project_folders.roots` 替代默认的原目录列表，`disabled: true` 关闭浏览及相关登记。独立节点用顶层配置，内置节点在 `node` 下设置，完整重启生效。配对连接沿用 `hubs/<身份>` 隔离目录，工具授权和新增项目各自保存。工作台浏览登记在 `runtime-access/workspaces.db` 的 `project_workspaces` 表，与旧版可见的 `local_workspaces` 分开，执行前重新校验。目录边界不限制原生工具的进程权限。
 - 执行电脑连入、离线、重连和能力变化都通过 Hub 的 `nodes` 事件更新。在已打开的「新建会话」和设置中，`watchNodes` 复用工作台订阅。保留原选择和草稿，原目标恢复后按电脑、项目、路径和执行方式复核。iOS 合并原生通知。Android WebView 在已连接时也可能延迟交付事件，因此这些页面在前台每 5 秒复查一次，隐藏、读请求未返回或组件已退出时不追加检查。
 - 前端 [workspace-picker](../../web/src/packages/workspace-picker/index.tsx) 用 React、lucide-react、语言包和局部 CSS。`workspaceChoices(nodes)` 仅生成项目列表，电脑选择另用完整的 `nodes`。宿主传入 `WorkspacePicker` 的菜单、对话框及 `FolderActions`，或在设置用 `WorkspaceSetup`。读请求随切换取消，写入完成才通知宿主。登记按钮显示实际目录名，工作区改名不改变目录。浏览失败时，顶部刷新和底部重试都保留目标路径和分页位置。读完前禁用登记、创建和回车提交，避免误选上一次显示的文件夹。工具选择器根据 `choose_tool` 和当前工作区对应的键提供按项目启用，`project_tools` 控制停用。选择与实际发送分开，草稿保留原文。
-- 原生选择文件夹和手动输入绝对路径仍只从本机工作台调用 `POST /api/nodes/workspaces`。macOS 的 `pick` 由系统选文件夹，`inspect` 解析用户指定的路径与模式，只有 `add` 保存。配对手机、代理和远程节点不调用这三种操作，使用上面的目录浏览接口。
+- 「从磁盘打开」沿用 `POST /api/nodes/projects`。管理设备通过 `project_disks` 显示入口，读、绑定和新建都带 `disk: true`。执行器调用 [workspace.DiskRoots](../../pkg/workspace/disks.go) 提供个人文件夹和各平台磁盘位置。配置了 `roots` 时只用该列表。主目录和盘符带 `browse_only`，不沿用允许进入节点私有目录的 `container`。读响应必须回显磁盘模式。旧桌面代理不接受新字段时，只将同一节点的读请求交给 Hub，旧执行器需要更新。写入保持单次，按原名、路径和执行方式确认，单列 `disk_workspaces` 防止回退扩大旧登记范围。工作台切换不带入登记。
+- [工作区选择器](../../web/src/packages/workspace-picker/index.tsx) 的宿主传入 `WorkspaceSetup`、电脑列表和 `FolderActions`。读操作的最后一个参数指定磁盘模式。路径栏只展开目标电脑返回的个人目录，不调用网页所在设备的文件 API。切换电脑或入口卸载旧列表，中止请求。路径未确认、读失败时禁用登记。新建会话和设置共用。复测见 `scripts/test-shared-workbench.py` 的 `disk_workspaces`。
+- 系统选择器和不受项目列表限制的本机路径输入仍只从本机工作台调用 `POST /api/nodes/workspaces`。macOS 的 `pick` 由系统选文件夹，`inspect` 解析用户指定的路径与模式，只有 `add` 保存。配对手机、代理和远程节点不调用这三种操作，使用上面的目录浏览接口。
 - 同版本本机节点通过专用连接接收 `local_workspace`，在节点数据目录 `runtime-access/workspaces.db` 按节点名记录名称、真实路径和隔离方式。保存后重建工具清单，不复制旧项目的单独授权，不改 YAML。重试相同记录返回已有结果。切换到其他 Hub 时不分享这些目录。配置与已登记的同名目标不符时拒绝启动，先为配置中的另一个目录更名。
 - 仅热换 Hub、旧执行器还在运行时，本机弹窗明确提示重启，只有再次确认 `after_restart` 才能登记。待生效记录只供本机保存草稿，不进入执行器的 `info.workspaces`，不提供给手机，不创建任务。等所有回合和审批结束后，正常停止并在原目录启动新版。原节点实际上报后再启用项目工具。
 - 首发带可选 `workspace_target`，Hub 在建任务前比对，支持该字段的执行器在接收时再比对。执行目录来自节点记录。旧客户端仍可只报名称，旧节点无法做最后一次比对。已保存文件夹在执行和出队时重新验证，拒绝路径被改成别处的软链接。原目录的旧会话仍需满足原工具的恢复条件。

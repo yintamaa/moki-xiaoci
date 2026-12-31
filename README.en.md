@@ -237,6 +237,7 @@ Links: [Upgrade &amp; Rollback](docs/guide.md#更新工作台) · [APK Checksum 
 <br>
 
 - **Tool not listed**: Open [Settings → AI tools and projects](http://127.0.0.1:7788/#/settings?setup=agent), verify installation/sign-in on that machine, click **Check again**, and review the directory before choosing **Enable for project**.
+- **Open a folder on another computer**. In **New chat**, choose the computer, then **Add workspace → Open from disk**. Browse or paste a path on that computer. Files stay there.
 - **Port `7788` already in use**: Check for an existing Moki instance before starting another one.
 - **Windows unsigned build**: See the [Windows guide](docs/windows.md) for SHA-256 checks, usage, and rollback.
 

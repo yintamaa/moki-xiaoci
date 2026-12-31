@@ -59,6 +59,9 @@ func (m *Manager) BrowseProjects(ctx context.Context, name string, request node.
 	if json.Unmarshal(raw, &page) != nil || page.Path != request.Path {
 		return workspace.Page{}, errors.New("项目位置已变化，请刷新后重新选择")
 	}
+	if page.Disk != request.Disk {
+		return workspace.Page{}, errors.New("请更新所选电脑上的小刺，再从磁盘打开。")
+	}
 	return page, nil
 }
 

@@ -573,7 +573,10 @@ func (n *Node) browseHere(w http.ResponseWriter, r *http.Request, client *deskto
 		workbench.WriteError(w, 403, "请从本机工作台操作。")
 		return
 	}
-	var q struct{ Node, Action, Path, After string }
+	var q struct {
+		Node, Action, Path, After string
+		Disk                      bool
+	}
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
 	d.DisallowUnknownFields()
 	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF || q.Node != n.name || q.Action != "browse" {
@@ -587,7 +590,7 @@ func (n *Node) browseHere(w http.ResponseWriter, r *http.Request, client *deskto
 		workbench.WriteError(w, 409, "本机已切换工作台，请重新打开。原页面的操作未提交。")
 		return
 	}
-	page, err := rt.Client.BrowsePairedProjects(r.Context(), q.Path, q.After)
+	page, err := rt.Client.BrowsePairedProjects(r.Context(), q.Path, q.After, q.Disk)
 	if err != nil {
 		workbench.WriteError(w, 409, err.Error())
 		return
