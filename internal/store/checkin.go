@@ -22,7 +22,7 @@ func (s *Store) CheckIn(ctx context.Context, now time.Time, questions int, decis
  (SELECT count(*) FROM tasks t WHERE status NOT IN ('done','cancelled','failed')
  AND json_extract(NULLIF(t.team,''),'$.role')='lead'
  AND json_extract(t.team,'$.phase')='plan_ready'),
- (SELECT count(*) FROM workflow_runs WHERE state IN ('waiting','draft','uncertain'))`,
+ (SELECT count(*) FROM workflow_runs w WHERE `+waitingAction+`)`,
 		ms(now), NoteNeedsUser, NoteRunning, NoteReview).Scan(&c.Approvals, &c.Decisions, &c.Delegated, &c.Running, &c.Plans, &c.Workflows)
 	if err != nil {
 		return priority.CheckIn{}, err

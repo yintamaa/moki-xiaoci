@@ -91,3 +91,47 @@ func Style(card string, h Habits, lines []string) (string, []string) {
 	}
 	return profile, samples
 }
+
+// VoiceGuide keeps private example wording out of persistent Agent tasks.
+// Explicit preferences win. With enough examples use only aggregate habits.
+func VoiceGuide(in Input) string {
+	if in.Tone != "" || len(in.Samples) < 3 {
+		return in.Tone
+	}
+	var short, informal, punctuation, emoji, particle int
+	for _, s := range in.Samples {
+		if utf8.RuneCountInString(s) <= 16 {
+			short++
+		}
+		if !strings.Contains(s, "您") {
+			informal++
+		}
+		if strings.HasSuffix(s, "。") || strings.HasSuffix(s, "！") || strings.HasSuffix(s, ".") {
+			punctuation++
+		}
+		if strings.ContainsFunc(s, func(r rune) bool { return r >= 0x1f300 && r <= 0x1faff || r >= 0x2600 && r <= 0x27bf }) {
+			emoji++
+		}
+		if strings.ContainsAny(s, "啦呀哈哒哇哦呢") {
+			particle++
+		}
+	}
+	var terms []string
+	n := len(in.Samples)
+	if short*2 >= n {
+		terms = append(terms, "尽量简短")
+	}
+	if informal*2 < n {
+		terms = append(terms, "常用敬语")
+	}
+	if punctuation*2 < n {
+		terms = append(terms, "句末少用标点")
+	}
+	if emoji >= 2 {
+		terms = append(terms, "偶尔用表情")
+	}
+	if particle >= 2 {
+		terms = append(terms, "语气自然，常用语气词")
+	}
+	return strings.Join(terms, "，")
+}

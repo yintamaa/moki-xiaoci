@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/yintamaa/life-agent/internal/extension"
-	"github.com/yintamaa/life-agent/internal/work"
 	connector "github.com/yintamaa/life-agent/pkg/channel"
 )
 
@@ -52,6 +51,7 @@ func workbenchManagement(next http.HandlerFunc) http.HandlerFunc {
 }
 func (s *Server) registerConnections(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/auto-replies", workbenchManagement(s.replyList))
+	mux.HandleFunc("GET /api/command-chats", workbenchManagement(s.commandChats))
 	mux.HandleFunc("GET /api/conversations/{id}/auto-reply", workbenchManagement(s.replyView))
 	mux.HandleFunc("POST /api/conversations/{id}/auto-reply", workbenchManagement(s.replyAction))
 	mux.HandleFunc("GET /api/connections", workbenchManagement(s.connections))
@@ -167,56 +167,6 @@ func (s *Server) changeConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(204)
-}
-
-func (s *Server) commands(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	conv, err := s.Store.GetConversation(ctx, r.PathValue("id"))
-	if err != nil {
-		notFoundOr500(w, err)
-		return
-	}
-	source, ok := s.Connectors[conv.Source].(interface {
-		CommandDefaults() connector.CommandConfig
-	})
-	if !ok || conv.NativeID == "" || s.Work == nil {
-		writeErr(w, 404, "此会话不支持本人指令")
-		return
-	}
-	agents := []string{}
-	defaultAgent := ""
-	runtimes := map[string]string{}
-	for _, p := range s.Work.Agents(ctx) {
-		agents = append(agents, p.Name)
-		runtimes[p.Name] = p.Runtime
-		// Bind a conversation to a stable preset, independent of which
-		// machines happen to be online when the settings are opened.
-		if defaultAgent == "" && p.Runtime == work.DefaultRuntime {
-			defaultAgent = p.Name
-		}
-	}
-	if r.Method == "POST" {
-		var body struct {
-			Agent *string `json:"agent"`
-		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&body) != nil || body.Agent == nil || (*body.Agent != "" && !slices.Contains(agents, *body.Agent)) {
-			writeErr(w, 400, "请选择可用的 Agent")
-			return
-		}
-		if err := connector.SetCommands(ctx, s.Store, conv.Source, conv.NativeID, *body.Agent); err != nil {
-			writeErr(w, 500, "无法保存本人指令")
-			return
-		}
-	}
-	cfg, _, err := source.CommandDefaults().CommandsFor(ctx, s.Store, conv.Source, conv.NativeID)
-	if err != nil {
-		writeErr(w, 500, "无法读取本人指令")
-		return
-	}
-	writeJSON(w, map[string]any{
-		"agent": cfg.Agent, "agents": agents, "prefix": cfg.Prefix,
-		"default_agent": defaultAgent, "runtime": runtimes[cfg.Agent],
-	})
 }
 
 // LocalPanel protects both the standalone node UI and the Hub pairing page.

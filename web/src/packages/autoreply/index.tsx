@@ -56,7 +56,8 @@ export function useReplies(client: Client, version: number, enabled: boolean) {
   return { rows, error, loaded, refresh };
 }
 
-export function ReplyDialog({ client, chat, rows, error, loaded, refresh, choose, close, channels }: {
+export function ReplyDialog({ client, chat, rows, error, loaded, refresh, choose, close, channels, extra }: {
+  extra?: React.ReactNode;
   client: Client; chat?: Chat; rows: Summary[]; error: string;
   loaded?: boolean; refresh(): void; choose(chat: Chat): void; close(): void; channels?(): void;
 }) {
@@ -83,6 +84,7 @@ export function ReplyDialog({ client, chat, rows, error, loaded, refresh, choose
         </button>)}
         {!rows.length && !error && <strong role="status">{loaded ? tr("还没有托管的聊天") : tr("正在核对…")}</strong>}
         <p>{tr("先在电脑接入 LarkAgentX 并登录飞书。打开想托管的聊天，点「托管回复」，可以先观察效果。")}</p>
+        {extra}
         {channels && <button onClick={() => { close(); channels(); }}>{tr("打开渠道管理")}</button>}
       </>}
     </div>

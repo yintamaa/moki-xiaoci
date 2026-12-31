@@ -395,6 +395,7 @@ func runHub(parent context.Context, worker *hubupdate.Worker, cfg *config.Config
 	}
 	go srv.Work.RunAssistant(ctx)
 	go srv.Work.RunAutomation(ctx)
+	go srv.RunOwnerCommands(ctx)
 	go srv.Work.RunQuotaUpdates(ctx)
 	go srv.RunStudio(ctx)
 	defer func() {

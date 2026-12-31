@@ -465,7 +465,8 @@ export interface WorkflowRun {
   };
   scheduled_at?: string;
   team_phase?: TeamPhase;
-  trigger?: { owner?: boolean; is_bot?: boolean; rule_id: string; message_id: string; source: string; title: string; sender: string; text: string; sent_at: string };
+  trigger?: { owner?: boolean; direct?: boolean; placement?: string; topic?: boolean; missing?: boolean; proof?: string;
+    command_revision?: number; closing?: string; is_bot?: boolean; rule_id: string; message_id: string; source: string; title: string; sender: string; text: string; sent_at: string };
   draft_reply?: boolean;
   reply?: string;
   id: string;

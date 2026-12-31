@@ -59,14 +59,18 @@ type Conversation struct {
 
 // OwnerCommand is trusted connector metadata, never deserialized from an API request.
 type OwnerCommand struct {
-	Agent, Request, ParentID, Quote string
-	Stop                            bool
+	Agent, Request, ParentID, Quote     string
+	RootID, Placement, Proof, Closing   string
+	Stop, Direct, Reset, Topic, Missing bool
+	Revision                            int64
+	Background                          []CommandLine
 }
 
 // Message is one message inside a conversation.
 // ID is globally unique: "<source>:<native message id>".
 type Message struct {
 	Command            *OwnerCommand `json:"-"`
+	RichText           bool          `json:"-"`
 	HistoryPlaceholder string        `json:"-"` // exact old text a typed connector history row may replace
 
 	ImageCount     int       `json:"image_count,omitempty"`

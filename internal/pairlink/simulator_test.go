@@ -165,9 +165,14 @@ func TestPhoneSimulator(t *testing.T) {
 	offline := os.Getenv("MOKI_TEST_SECOND_OFFLINE")
 	const replyChat = "extension:larkx:larkx:c2FtcGxl"
 	const replyPath = "/api/conversations/" + replyChat + "/auto-reply"
+	const commandChat = "extension:larkx:larkx:Y29tbWFuZHM"
+	const commandPath = "/api/conversations/" + commandChat + "/commands"
 	if offline != "" {
-		// A disconnected, synthetic conversation. No connector or model is
-		// installed. The only permitted change is revoking its observation grant.
+		// Disconnected synthetic conversations. No connector or model is
+		// installed. Only revocation of the prepared grants is permitted.
+		room := channel.Conversation{ID: commandChat, Source: "extension:larkx:larkx", NativeID: "commands", Kind: "group", Platform: "feishu", Title: "指令样例"}
+		must(t, db.UpsertConversation(ctx, room))
+		must(t, db.ChangeCommands(ctx, room, channel.CommandConfig{Agent: "demo", Prefix: "/问", Mention: true, Placement: channel.UnderQuote}, 0))
 		must(t, db.UpsertConversation(ctx, channel.Conversation{ID: replyChat, Source: "extension:larkx:larkx", NativeID: "sample", Kind: "p2p", Platform: "feishu", Title: "托管样例"}))
 		must(t, db.ChangeReply(ctx, replyChat, 0, func(p *store.ReplySettings) error {
 			p.Binding = "isolated"
@@ -357,7 +362,23 @@ func TestPhoneSimulator(t *testing.T) {
 		// Only the second isolated Hub has a manager phone and a paired
 		// temporary project node. Never grant the general management API.
 		if manager && offline != "" {
-			if r.Method == http.MethodGet && (r.URL.Path == "/api/auto-replies" || r.URL.Path == replyPath) {
+			if r.Method == http.MethodGet && (r.URL.Path == "/api/auto-replies" || r.URL.Path == replyPath ||
+				r.URL.Path == "/api/command-chats" || r.URL.Path == commandPath) {
+				phone(true, w, r)
+				return
+			}
+			if r.Method == http.MethodPost && r.URL.Path == commandPath {
+				var op struct {
+					Agent    *string `json:"agent"`
+					Revision int64   `json:"revision"`
+					Direct   bool    `json:"direct"`
+				}
+				if json.NewDecoder(r.Body).Decode(&op) != nil || op.Agent == nil || *op.Agent != "" || op.Direct || op.Revision != 1 {
+					http.Error(w, "only revoke the sample shortcut", 403)
+					return
+				}
+				data, _ := json.Marshal(op)
+				r.Body = io.NopCloser(bytes.NewReader(data))
 				phone(true, w, r)
 				return
 			}

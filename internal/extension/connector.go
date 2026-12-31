@@ -251,7 +251,7 @@ func (a *Archive) ingest(ctx context.Context, sink connector.Sink, b ConnectorCh
 		}
 		msg.IsBot = msg.IsBot || ch.Bot || ch.Kind == "bot"
 		msg.AlreadyRead = initial || ch.Muted
-		if !initial && m.Mine && m.Type == "TEXT" && !a.started.IsZero() {
+		if !initial && m.Mine && (m.Type == "TEXT" || m.Type == "POST") && !a.started.IsZero() {
 			cfg, since, err := a.CommandDefaults().CommandsFor(ctx, sink, a.ID(), ch.ID)
 			if err != nil {
 				return err
@@ -259,7 +259,9 @@ func (a *Archive) ingest(ctx context.Context, sink connector.Sink, b ConnectorCh
 			if a.started.After(since) {
 				since = a.started
 			}
-			cfg.Attach(&msg, ch.ID, since, "", "")
+			if cfg.Enabled() {
+				a.attachCommand(ctx, cfg, since, ch.ID, m, &msg)
+			}
 		}
 		messages = append(messages, msg)
 	}

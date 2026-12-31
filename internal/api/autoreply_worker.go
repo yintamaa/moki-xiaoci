@@ -12,13 +12,22 @@ import (
 )
 
 type replyWorker struct {
-	wake  chan struct{}
-	model autoreply.Model
+	wake     chan struct{}
+	commands chan struct{}
+	model    autoreply.Model
 }
 
 func (w *replyWorker) signal() {
+	w.signalCommands()
 	select {
 	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (w *replyWorker) signalCommands() {
+	select {
+	case w.commands <- struct{}{}:
 	default:
 	}
 }

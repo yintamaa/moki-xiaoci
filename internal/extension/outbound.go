@@ -176,7 +176,7 @@ func (a *Archive) SendOnce(ctx context.Context, chat, reply, text, key string) e
 	if reply != "" || !a.CanSendTo(chat) {
 		return connector.ErrSendUnsupported
 	}
-	_, err := a.deliver(ctx, chat, text, key, "", "", nil)
+	_, err := a.deliver(ctx, chat, text, key, "", "", nil, nil)
 	return err
 }
 
@@ -199,7 +199,7 @@ func (a *Archive) SendManual(ctx context.Context, chat, reply, text, key, finger
 		a.login.mu.Lock()
 		defer a.login.mu.Unlock()
 	}
-	return a.deliver(ctx, chat, text, key, fingerprint, thread, nil)
+	return a.deliver(ctx, chat, text, key, fingerprint, thread, nil, nil)
 }
 
 // PrepareDelegation checks the owner's actual account, chat and scope. A
@@ -227,10 +227,10 @@ func (a *Archive) SendDelegated(ctx context.Context, chat, text, key, fingerprin
 	if a.ID() != LarkxSource || claim == nil || fingerprint == "" || !validThreadPart(chat) || !slices.Contains(a.pkg.Connector.Capabilities, "outbound_send") {
 		return "", connector.ErrSendUnsupported
 	}
-	return a.deliver(ctx, chat, text, key, fingerprint, "", claim)
+	return a.deliver(ctx, chat, text, key, fingerprint, "", claim, nil)
 }
 
-func (a *Archive) deliver(ctx context.Context, chat, text, key, fingerprint, thread string, claim func() error) (string, error) {
+func (a *Archive) deliver(ctx context.Context, chat, text, key, fingerprint, thread string, claim func() error, command *connector.CommandTarget) (string, error) {
 	s := a.live.Load()
 	if s == nil || strings.TrimSpace(key) == "" {
 		return "", connector.ErrSendUnsupported
@@ -290,6 +290,19 @@ func (a *Archive) deliver(ctx context.Context, chat, text, key, fingerprint, thr
 		if err := claim(); err != nil {
 			return "", err
 		}
+	}
+	if command != nil {
+		params := map[string]string{"contribution": s.contribution, "chat": chat, "proof": command.Proof,
+			"message_id": command.MessageID, "placement": command.Placement, "client_id": req.RequestKey, "text": text}
+		var ack struct {
+			ID string `json:"message_id"`
+		}
+		err := s.invoke(ctx, "connector.owner.reply", params, &ack)
+		s.wake()
+		if err != nil || !validThreadPart(ack.ID) {
+			return "", ErrDeliveryUnknown
+		}
+		return ack.ID, nil
 	}
 	err := s.invoke(ctx, "connector.outbound.send", req, &receipt)
 	s.wake()

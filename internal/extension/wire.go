@@ -6,6 +6,8 @@ package extension
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/channel"
 )
 
 type Engines struct {
@@ -52,8 +54,9 @@ type HubInfo struct {
 }
 
 type ConnectorStatus struct {
-	Account string `json:"account,omitempty"`
-	State   string `json:"state"`
+	OwnerCommands int    `json:"owner_commands,omitempty"`
+	Account       string `json:"account,omitempty"`
+	State         string `json:"state"`
 }
 
 type ConnectorParams struct {
@@ -107,18 +110,19 @@ type ConnectorArchiveChat struct {
 }
 
 type ConnectorArchiveMessage struct {
-	ID           string    `json:"id"`
-	Position     string    `json:"position,omitempty"`
-	SenderID     string    `json:"sender_id,omitempty"`
-	SenderName   string    `json:"sender_name,omitempty"`
-	SenderType   string    `json:"sender_type,omitempty"`
-	Mine         bool      `json:"mine,omitempty"`
-	MentionedAll bool      `json:"mentioned_all,omitempty"`
-	Mentioned    bool      `json:"mentioned,omitempty"`
-	Type         string    `json:"type,omitempty"`
-	Text         string    `json:"text,omitempty"`
-	At           time.Time `json:"at,omitzero"`
-	Media        []string  `json:"media,omitempty"`
+	OwnerEvent   *channel.CommandEvent `json:"owner_event,omitempty"`
+	ID           string                `json:"id"`
+	Position     string                `json:"position,omitempty"`
+	SenderID     string                `json:"sender_id,omitempty"`
+	SenderName   string                `json:"sender_name,omitempty"`
+	SenderType   string                `json:"sender_type,omitempty"`
+	Mine         bool                  `json:"mine,omitempty"`
+	MentionedAll bool                  `json:"mentioned_all,omitempty"`
+	Mentioned    bool                  `json:"mentioned,omitempty"`
+	Type         string                `json:"type,omitempty"`
+	Text         string                `json:"text,omitempty"`
+	At           time.Time             `json:"at,omitzero"`
+	Media        []string              `json:"media,omitempty"`
 }
 
 type ConnectorMediaParams struct {

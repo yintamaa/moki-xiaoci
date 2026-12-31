@@ -183,13 +183,9 @@ func (s *Store) SaveRun(ctx context.Context, r *WorkflowRun) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	// An already committed /stop wins even before the next scheduler tick.
-	if r.Trigger != nil && r.Trigger.Owner && (r.State == RunRunning || r.State == RunSending) {
-		var stopped bool
-		if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM owner_stops WHERE run_id=?)", r.ID).Scan(&stopped); err != nil {
+	if r.Trigger != nil && r.Trigger.Owner {
+		if err := s.checkOwnerRun(ctx, r); err != nil {
 			return err
-		}
-		if stopped {
-			return errors.New("该指令已请求停止")
 		}
 	}
 	err := saveRun(ctx, s.db, r)
@@ -248,8 +244,12 @@ func listRecords[T any](ctx context.Context, db recordReader, query string, args
 	return result, rows.Err()
 }
 
+const waitingAction = `(w.state IN ('draft','uncertain')
+ OR (w.state='waiting' AND COALESCE(json_extract(w.data,'$.trigger.direct'),0)=0)
+ OR (w.state='failed' AND json_extract(w.data,'$.trigger.direct')=1))`
+
 const waitingWorkflowRows = ` FROM workflow_runs w LEFT JOIN tasks t ON t.id=w.active_task
- WHERE w.state IN ('waiting','draft','uncertain')
+ WHERE ` + waitingAction + `
  OR (w.state='running' AND json_extract(NULLIF(t.team,''),'$.phase')='plan_ready')`
 
 func (s *Store) WaitingWorkflows(ctx context.Context) (int, error) {

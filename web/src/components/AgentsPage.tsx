@@ -10,7 +10,8 @@ import { MemberProfile } from "../packages/roles";
 import { ActionMenu } from "../packages/controls";
 import { Bot, PanelsTopLeft, ChartColumn, Clock3, History, MessageSquare, Pencil, Play, Plus, RotateCcw, Trash2, Users, Workflow } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, newOpKey, subscribe } from "../api";
+import { api, commandClient, newOpKey, subscribe } from "../api";
+import { commandSuffix, placementText } from "../packages/commands";
 import { actionName, ConfirmInputs, PackLauncher, StepLabel } from "../packages/workflow-packs";
 import { replyTarget, type ReplyTarget } from "../packages/workflow-packs/replyTarget";
 import { Hedgehog } from "../hedgehog/Hedgehog";
@@ -282,7 +283,7 @@ function RunRow({ r, display, busy, act, onPeek, phase, open, send }: {
   const [label, tone] = phase && phase !== "done" ? [TEAM_PHASE[phase].label, TEAM_PHASE[phase].tone] : runStatus[r.state];
   return <article className="library-item">
     <div className="library-heading">
-      <h2>{r.name}</h2><span className={`task-pill tone-${tone}`}>{tr(label)}</span>
+      <h2>{r.name}</h2><span className={`task-pill tone-${tone}`}>{r.trigger?.direct && r.state === "waiting" ? tr("正在回答") : tr(label)}</span>
       <span className="muted">{r.current}/{r.steps.length} {tr("步 ·")} {relTime(r.updated_at)}</span>
     </div>
     {r.scheduled_at && <div className="library-timer"><Clock3 size={14} />{tr("定时运行 · 计划于")} {new Date(r.scheduled_at).toLocaleString()}</div>}
@@ -298,7 +299,9 @@ function RunRow({ r, display, busy, act, onPeek, phase, open, send }: {
         <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => open(r.conversation_id!)}>{tr("查看原会话")}</button>
       </div>
       {r.trigger && <blockquote>{r.trigger.source === "extension:larkx:larkx" || r.trigger.source?.startsWith("feishu:") ? messageText(r.trigger.text) : r.trigger.text}</blockquote>}
-      {r.trigger && r.current === 0 && r.state === "waiting" && <span>{r.trigger.owner ? tr("确认后由 Agent 处理本人指令并生成草稿。发送前需另行确认。") : tr("请核对外部消息和下方步骤。确认后将按节点权限执行。")}</span>}
+      {r.trigger?.placement && <small>{placementText(r.trigger.placement, r.trigger.topic)}</small>}
+      {r.trigger?.missing && <small>{tr("引用或话题不完整，请先核对原消息。")}</small>}
+      {r.trigger && !r.trigger.direct && r.current === 0 && r.state === "waiting" && <span>{r.trigger.owner ? tr("确认后由 Agent 处理本人指令并生成草稿。发送前需另行确认。") : tr("请核对外部消息和下方步骤。确认后将按节点权限执行。")}</span>}
     </div>}
     {r.instruction && <p>{r.instruction}</p>}
     <ol className="library-steps">
@@ -317,7 +320,7 @@ function RunRow({ r, display, busy, act, onPeek, phase, open, send }: {
       r.delivery ? <a className="btn btn-primary" href={"#/dev?delivery=" + encodeURIComponent(r.id)}>{tr("查看飞书项目交付与确认")}</a> : <div className="library-actions">
       {r.state === "uncertain" && <button className="btn btn-ghost" disabled={busy} onClick={() => act("discard")}>{tr("已核实，归档")}</button>}
       {["running", "waiting", "failed"].includes(r.state) && <CancelRun key={r.id + r.revision} busy={busy} cancel={() => act("cancel")} />}
-      {r.state === "waiting" && <button disabled={busy} className="btn btn-primary" onClick={() => act("confirm")}>{r.pack ? tr("确认{0}", actionName(r.pack.plan.steps[r.current])) : tr("确认第 {0} 步", r.current + 1)}</button>}
+      {r.state === "waiting" && !r.trigger?.direct && <button disabled={busy} className="btn btn-primary" onClick={() => act("confirm")}>{r.pack ? tr("确认{0}", actionName(r.pack.plan.steps[r.current])) : tr("确认第 {0} 步", r.current + 1)}</button>}
       {r.state === "failed" && <button disabled={busy} className="btn btn-primary" onClick={() => act("retry")}>{r.steps[r.current]?.parallel ? tr("重试失败分支") : tr("重试当前步骤")}</button>}
     </div>}
   </article>;
@@ -345,7 +348,9 @@ function CancelRun({ busy, cancel }: { busy: boolean; cancel: () => void }) {
 function ReviewReply({ run, busy, send, discard }: {
   run: WorkflowRun; busy: boolean; send: (text: string) => void; discard: () => void;
 }) {
-  const [text, setText] = useState(run.reply ?? "");
+  const shortcut = run.trigger?.owner && run.trigger.source === "extension:larkx:larkx";
+  const suffix = shortcut ? commandSuffix(run.trigger?.closing) : "";
+  const [text, setText] = useState(() => suffix && run.reply?.endsWith(suffix) ? run.reply.slice(0, -suffix.length).trim() : run.reply ?? "");
   const [original] = useState(run.conversation_id);
   const [attempt, recheck] = useState(0);
   const [checked, setChecked] = useState<{ revision: number; attempt: number; target: ReplyTarget | null }>();
@@ -353,11 +358,16 @@ function ReviewReply({ run, busy, send, discard }: {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     let live = true;
-    replyTarget(original, run.conversation_id, api.conversation).catch(() => null).then(target => {
+    replyTarget(original, run.conversation_id, api.conversation).then(async target => {
+      if (!shortcut || !target || !original) return target;
+      const settings = await commandClient.read(original);
+      return { ...target, writable: !!run.trigger?.proof && settings.live && settings.writable && !settings.changed &&
+        settings.revision === (run.trigger.command_revision ?? 0) };
+    }).catch(() => null).then(target => {
       if (live) setChecked({ revision: run.revision, attempt, target });
     });
     return () => { live = false; };
-  }, [original, attempt, run.conversation_id, run.revision]);
+  }, [original, attempt, run.conversation_id, run.revision, shortcut, run.trigger?.proof, run.trigger?.command_revision]);
   const target = original !== run.conversation_id ? null :
     checked?.revision === run.revision && checked.attempt === attempt ? checked.target : undefined;
   return <div className="reply-review">
@@ -365,7 +375,7 @@ function ReviewReply({ run, busy, send, discard }: {
       <textarea rows={4} value={text} disabled={busy} onChange={(e) => { setText(e.target.value); setCopied(false); setCopyError(false); }}
         placeholder={tr("没有识别到明确的回复草稿，请核对上方结果后填写正文。")} />
     </label>
-    {run.trigger && target?.writable && <p className="handoff-hint">{tr("支持引用的渠道会直接回复触发消息。")}</p>}
+    {run.trigger && target?.writable && <p className="handoff-hint">{shortcut ? tr("发送时附加「{0}」。", suffix) : tr("支持引用的渠道会直接回复触发消息。")}</p>}
     {target === undefined && <span role="status">{tr("正在核对原会话…")}</span>}
     {target === null && <span role="alert">{tr("原会话暂不可用，仍可复制正文。")}</span>}
     {copyError && <span role="alert">{tr("无法访问剪贴板，请选中正文手动复制。")}</span>}
@@ -378,7 +388,8 @@ function ReviewReply({ run, busy, send, discard }: {
       {target !== undefined && !target?.writable && original && original === run.conversation_id &&
         <button className="btn btn-ghost" disabled={busy} onClick={() => recheck(n => n + 1)}>{tr("重新检查会话")}</button>}
       {target?.writable && <button className="btn btn-primary" disabled={busy || !text.trim()} onClick={() => {
-        if (confirm(tr("发送到「{0}」？\n\n{1}", target.label, text.trim()))) send(text.trim());
+        const preview = text.trim() + (suffix ? "\n\n" + suffix : "");
+        if (confirm(tr("发送到「{0}」？\n\n{1}", target.label, preview))) send(text.trim());
       }}>{tr("确认发送")}</button>}
     </div>
   </div>;

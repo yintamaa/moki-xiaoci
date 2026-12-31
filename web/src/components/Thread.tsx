@@ -14,6 +14,7 @@ import { FeishuBody, feishuPreview, messagePreview, FeishuSettings, useFeishuDis
 import { EmojiPicker, FeishuReactions, useEmotions, type Emotions } from "./FeishuReactions";
 import { inlineEmotions } from "../lib/feishuEmoji";
 import { ReplyLink, type Summary as ReplySummary } from "../packages/autoreply";
+import { CommandLink, type Summary as CommandSummary } from "../packages/commands";
 import { MessageRules } from "./MessageRules";
 import { ListPlus, ArrowDown, Workflow, Bot, Check, Copy, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -30,7 +31,9 @@ const TYPE_ICON: Partial<Record<Message["type"], typeof FileText>> = {
   image: ImageIcon, file: FileText, voice: Mic, video: Video, link: Link2,
 };
 
-export function Thread({ conv, source, replyRow, replyKnown, onReplySettings, pending = 0, version, onDone, onSent, agentReady = false, onHandoff, receipt, onNotice }: {
+export function Thread({ conv, source, commandRow, onCommands, replyRow, replyKnown, onReplySettings, pending = 0, version, onDone, onSent, agentReady = false, onHandoff, receipt, onNotice }: {
+  commandRow?: CommandSummary;
+  onCommands?: () => void;
   replyKnown?: boolean;
   replyRow?: ReplySummary;
   onReplySettings?: () => void;
@@ -296,7 +299,10 @@ export function Thread({ conv, source, replyRow, replyKnown, onReplySettings, pe
         </div>
       </header>
 
-      {larkx && onReplySettings && <ReplyLink known={replyKnown} row={replyRow} open={onReplySettings}/>}
+      {larkx && <div className="thread-reply-tools">
+        {onReplySettings && <ReplyLink known={replyKnown} row={replyRow} open={onReplySettings}/>}
+        {onCommands && <CommandLink row={commandRow} open={onCommands}/>}
+      </div>}
       <TriageHint conv={conv} />
       {pending > 0 && <a className="thread-review" href={`#/agents?tab=runs&conversation=${encodeURIComponent(conv.id)}`}>
         <Workflow size={14} />{tr("此会话有")} {pending} {tr("项工作流待确认")}<span>{tr("查看记录 →")}</span>
@@ -368,7 +374,7 @@ export function Thread({ conv, source, replyRow, replyKnown, onReplySettings, pe
         })}
       </div>
 
-      {rulesOpen && <MessageRules conv={conv} close={() => setRulesOpen(false)} />}
+      {rulesOpen && <MessageRules conv={conv} close={() => setRulesOpen(false)} commands={larkx ? onCommands : undefined}/>}
       {(away || pendingNew) && <div className="chat-return">
         {unreadID && <button onClick={() => jumpTo(unreadID)}>{tr("定位未读")}</button>}
         <button onClick={scrollToEnd}><ArrowDown size={14} />{pendingNew ? tr("查看新消息") : tr("回到底部")}</button>

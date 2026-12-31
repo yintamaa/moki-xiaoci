@@ -8,7 +8,9 @@ import { InboxFilters, inboxHistory, parseView } from "../packages/inbox";
 import { hasLocalChats } from "../packages/inbox/channels";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ReplyDialog, useReplies, type Chat as ReplyChat } from "../packages/autoreply";
-import { api, ApiError, replyClient, req, subscribe } from "../api";
+import { api, ApiError, commandClient, replyClient, req, subscribe } from "../api";
+import { CommandDialog, CommandList, useCommandChats } from "../packages/commands";
+import { RUNTIME_LABEL } from "../lib/task";
 import { InboxPriorities } from "./InboxPriorities";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { ChannelGuide, FeishuLogin, FeishuRecovery } from "./ChannelGuide";
@@ -67,7 +69,9 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   const [receipt, setReceipt] = useState<{ at: number }>();
   const [version, setVersion] = useState(0);
   const [target, setTarget] = useState<ReplyChat | "list">();
+  const [commandChat, setCommandChat] = useState<ReplyChat>();
   const hasLark = sources.some(s => s.id === "extension:larkx:larkx");
+  const commands = useCommandChats(commandClient, hasLark || target === "list" || !!commandChat, version);
   const replies = useReplies(replyClient, version, hasLark || !!target);
   const replyCount = replies.rows.filter(r => ["pending", "failed", "unknown", "sending"].includes(r.status)).length;
   const [notice, setNotice] = useState("");
@@ -291,7 +295,11 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   };
   return (
     <div className={`page messages-page${selected ? " has-detail" : ""}`}>
+      {commandChat && <CommandDialog key={commandChat.id} client={commandClient} chat={commandChat} labels={RUNTIME_LABEL}
+        history={`#/agents?tab=runs&conversation=${encodeURIComponent(commandChat.id)}`}
+        close={() => setCommandChat(undefined)} saved={commands.saved} />}
       {target && <ReplyDialog client={replyClient} chat={target === "list" ? undefined : target}
+        extra={<CommandList {...commands} choose={c => { setTarget(undefined); setCommandChat(c); }} />}
         channels={() => { location.hash = "#/messages?channels=1"; }}
         {...replies} choose={setTarget} close={() => setTarget(undefined)}/>}
       <header className={`page-head${loginSource || connectionNotice || !sources.length ? " connection-head" : ""}`}>
@@ -299,7 +307,7 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
           <h1>{tr("消息")}</h1>
           <div className="page-title-actions">
             <button className="btn btn-ghost channel-guide-button" aria-label={tr("飞书消息托管")} aria-haspopup="dialog"
-              onClick={() => { setTarget("list"); replies.refresh(); }}>{tr("托管")}{replyCount > 0 ? " · " + replyCount : ""}</button>
+              onClick={() => { setTarget("list"); replies.refresh(); commands.refresh(); }}>{tr("托管")}{replyCount > 0 ? " · " + replyCount : ""}</button>
             {sources.length > 0 && <InboxTriage hasFeishu={sources.some(s => s.id === "extension:larkx:larkx" && s.state !== "disabled")} />}
             <ChannelGuide sourceState={sourceState} initiallyOpen={openChannels} sources={sources} refresh={loadSources} loginID={loginSource?.id} showSource={showSource} />
             {sources.length > 0 && <SourceStrip sources={sources} active={filters.length === 1 ? filters[0] : undefined} onPick={(id) => filter(id ? [id] : [])} />}
@@ -387,6 +395,7 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
               <>
                 <button className="back-mobile" onClick={() => history.state?.inboxDetail ? history.back() : setSelected(null)}>{tr("← 返回")}</button>
                 <Thread replyKnown={replies.loaded} replyRow={replies.rows.find(r => r.id === selected.id)} onReplySettings={() => setTarget(selected)}
+                  commandRow={commands.rows.find(c => c.id === selected.id)} onCommands={() => setCommandChat(selected)}
                   pending={workflowInbox[selected.id]} key={selected.id} conv={selected}
                   receipt={receipt} onNotice={setNotice}
                   source={selectedSource} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); loadSources(); }}

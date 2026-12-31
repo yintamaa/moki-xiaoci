@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yintamaa/life-agent/integrations/larkx"
 	"github.com/yintamaa/life-agent/pkg/toolcmd"
 )
 
@@ -286,6 +287,11 @@ func (p *Package) start(ctx context.Context, data string) (*process, error) {
 		return nil, err
 	}
 	cmd := exec.Command(path, p.runtime.Args...)
+	if p.ID == "larkx" && p.Connector.ID == "larkx" && len(p.runtime.Args) == 0 {
+		if withOwnerCommands := larkx.Command(path); withOwnerCommands != nil {
+			cmd = withOwnerCommands
+		}
+	}
 	cmd.Dir = p.dir
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + data, "LANG=en_US.UTF-8", "PERSONA_EXTENSION_DATA=" + data, "PYTHONDONTWRITEBYTECODE=1"}
 	return p.open(ctx, cmd, data, nil)

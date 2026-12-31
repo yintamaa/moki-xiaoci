@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yintamaa/life-agent/internal/extension"
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/work"
 	connector "github.com/yintamaa/life-agent/pkg/channel"
@@ -207,6 +208,10 @@ func (s *Server) registerAutomation(mux *http.ServeMux) {
 		writeJSON(w, run)
 	})
 	handle("POST /api/workflow-runs/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.PathValue("id"), "owner-") && (!canManage(r) || r.Header.Get("X-Lifeagent-Admin") != "1") {
+			writeErr(w, 403, "请用电脑工作台或获准管理的手机操作本人指令")
+			return
+		}
 		if strings.HasPrefix(r.PathValue("id"), "wp_") && (isPaired(r) || !directLocalRequest(r) || r.Header.Get("X-Lifeagent-Admin") != "1") {
 			writeErr(w, 403, "请在运行服务的电脑上操作流程包")
 			return
@@ -221,6 +226,9 @@ func (s *Server) registerAutomation(mux *http.ServeMux) {
 		if err != nil {
 			notFoundOr400(w, err)
 			return
+		}
+		if run.Trigger != nil && run.Trigger.Direct && run.State == store.RunWaiting {
+			s.replies.signal()
 		}
 		writeJSON(w, run)
 	})
@@ -255,6 +263,21 @@ func (s *Server) workflowReply(w http.ResponseWriter, r *http.Request) {
 	conv, err := s.Store.GetConversation(ctx, run.ConversationID)
 	if err != nil {
 		notFoundOr500(w, err)
+		return
+	}
+	if run.Trigger != nil && run.Trigger.Owner && conv.Source == extension.LarkxSource {
+		workbenchManagement(func(w http.ResponseWriter, r *http.Request) {
+			if run.Revision != body.Revision || run.State != store.RunDraft {
+				writeErr(w, 409, store.ErrCommandChanged.Error())
+				return
+			}
+			result, e := s.deliverCommand(ctx, conv, run, body.Text, false)
+			if e != nil {
+				writeErr(w, 409, e.Error())
+				return
+			}
+			writeJSON(w, result)
+		})(w, r)
 		return
 	}
 	snd, ok := s.Connectors[conv.Source].(connector.Sender)

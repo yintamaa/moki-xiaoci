@@ -36,15 +36,24 @@ type MessageRule struct {
 }
 
 type MessageTrigger struct {
-	Owner     bool      `json:"owner,omitempty"`
-	IsBot     bool      `json:"is_bot,omitempty"`
-	RuleID    string    `json:"rule_id"`
-	MessageID string    `json:"message_id"`
-	Source    string    `json:"source"`
-	Title     string    `json:"title"`
-	Sender    string    `json:"sender"`
-	Text      string    `json:"text"`
-	SentAt    time.Time `json:"sent_at"`
+	Direct          bool      `json:"direct,omitempty"`
+	Topic           bool      `json:"topic,omitempty"`
+	Missing         bool      `json:"missing,omitempty"`
+	Reset           bool      `json:"reset,omitempty"`
+	RootID          string    `json:"root_id,omitempty"`
+	Placement       string    `json:"placement,omitempty"`
+	Closing         string    `json:"closing,omitempty"`
+	Proof           string    `json:"proof,omitempty"`
+	CommandRevision int64     `json:"command_revision,omitempty"`
+	Owner           bool      `json:"owner,omitempty"`
+	IsBot           bool      `json:"is_bot,omitempty"`
+	RuleID          string    `json:"rule_id"`
+	MessageID       string    `json:"message_id"`
+	Source          string    `json:"source"`
+	Title           string    `json:"title"`
+	Sender          string    `json:"sender"`
+	Text            string    `json:"text"`
+	SentAt          time.Time `json:"sent_at"`
 }
 
 func (s *Store) MessageRules(ctx context.Context) ([]MessageRule, error) {

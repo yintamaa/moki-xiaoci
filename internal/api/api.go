@@ -101,6 +101,7 @@ func NewServer(st *store.Store, conns map[string]connector.Connector, stats map[
 		subs: map[*subscriber]struct{}{}, kick: make(chan string, 256)}
 	ctx, stop := context.WithCancel(context.Background())
 	s.replies.wake = make(chan struct{}, 1)
+	s.replies.commands = make(chan struct{}, 1)
 	s.stopEvents, s.eventsDone = stop, make(chan struct{})
 	go s.fanout(ctx)
 	return s

@@ -19,7 +19,7 @@ export function RuleInfo({ name, rule }: { name?: string; rule: MessageRule }) {
   </div>;
 }
 
-export function MessageRules({ conv, close }: { conv: Conversation; close: () => void }) {
+export function MessageRules({ conv, close, commands }: { conv: Conversation; close: () => void; commands?: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [flows, setFlows] = useState<Template[]>();
   const [rules, setRules] = useState<MessageRule[]>([]);
@@ -70,7 +70,9 @@ export function MessageRules({ conv, close }: { conv: Conversation; close: () =>
       <div className="handoff-body">
         <strong className="saved-target">{conv.title} · {conv.source}</strong>
         <a className="rule-history" href={`#/agents?tab=runs&conversation=${encodeURIComponent(conv.id)}`}>{tr("查看本会话运行记录")}</a>
-        {conv.source.startsWith("extension:") && <OwnerCommands id={conv.id} />}
+        {commands ? <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => { close(); commands(); }}>
+          {tr("AI 快捷指令")}
+        </button> : conv.source.startsWith("extension:") && <OwnerCommands id={conv.id} />}
         <strong className="saved-target">{tr("来信工作流")}</strong>
         <p className="handoff-hint">{tr("仅匹配此会话的新来信。命中后到「Agent → 运行记录」核对消息，确认后才会把这条消息交给第一步。回复也需你确认。")}</p>
         {rules.map((r) => {

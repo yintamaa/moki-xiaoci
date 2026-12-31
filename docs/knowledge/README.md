@@ -10,9 +10,11 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 
 [项目主页](https://yintamaa.github.io/moki-xiaoci/)沿用下载二维码的地址。GitHub 置顶卡片使用仓库 About 的 Description，修改 README 不会同步它。保留 `#demo`、`#start`、`#download`、`#update`、`#verify` 和 `#versions`。静态素材按 [build.py](../../site/build.py) 的清单发布，正式版和历史版本仍由[发布校验](../../site/downloads/__init__.py)生成。工作台改版后用隔离的示例数据复核中英文 README、截图、动图和视频。见 [TASK-170](../../tasks/context/TASK-170.md)。
 
-最近整理：2026-12-31
+最近整理：2027-01-01
 
 [技术文档目录](../tech/README.md)收录小刺的工程设计与取舍。首篇[小刺怎么学你的语气，什么时候该等你自己回](../tech/autoreply.md)用改稿实验解释语气学习的局限。要试拟、调整语气、停用或核对回执，见[飞书消息托管](feishu-replies.md)。
+
+[飞书快捷指令](feishu-commands.md)说明如何用 `/ai`、自定前缀和 @自己 提问，带入引用、在话题内追问、停止请求和撤销直接回答授权。
 
 [共享工作台从磁盘打开](session-workspace.md#已接入的选择和授权)涵盖本机、远程、配对手机、指定目录和旧节点兼容。见 [TASK-187](../../tasks/context/TASK-187.md)。
 

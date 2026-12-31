@@ -35,7 +35,7 @@ func (m *Manager) BeginWorkflowReply(ctx context.Context, id string, revision in
 	if text == "" || len(text) > 32<<10 {
 		return r, errors.New("回复不能为空或超过 32 KiB")
 	}
-	r.State, r.Reply = store.RunSending, text
+	r.State, r.Reply, r.Error = store.RunSending, text, ""
 	err = m.store.SaveRun(ctx, &r)
 	return r, err
 }
