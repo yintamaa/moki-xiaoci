@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { noteFilters, noteQuery, noteScopes } from "../src/packages/memory/catalog.ts";
+import { noteFilters, noteQuery, noteScopes, projectTags } from "../src/packages/memory/catalog.ts";
 
 test("old memory links select the unified view without weakening a pinned item or preferences", () => {
   for (const tab of ["", "active", "library", "__proto__", "unknown"]) {
@@ -33,4 +33,9 @@ test("an empty project stays scoped when opening knowledge and after removing it
   const global=noteQuery({view:"all",scope:{project:"",topic:""}},"",null,false);
   assert.equal(global.get("project_only"),"1");
   assert.equal(global.get("project"),"");
+});
+
+test("project labels deduplicate workspace names and avoid invalid tags", () => {
+  const tags=projectTags(["notes","sample","notes","调试.一","bad project","#sample","","bad/name","a".repeat(61)]);
+  assert.deepEqual(tags.sort(),["notes","sample","调试.一"].sort());
 });

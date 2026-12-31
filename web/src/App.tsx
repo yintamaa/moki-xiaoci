@@ -1,4 +1,6 @@
 import { Workspace, WorkspaceSwitch } from "./packages/workspaces";
+import { ProjectTags, projectTags } from "./packages/memory";
+import { workspaceChoices } from "./packages/workspace-picker/choices";
 import { ComputerNames, computerNames } from "./packages/workspace-picker/computer";
 import { ComputerProgress, computerProgress } from "./packages/workspace-picker/progress";
 import { localComputer, type DesktopWorkspace } from "./packages/workspaces/desktop";
@@ -243,6 +245,9 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
   const [emptyNodes, setEmptyNodes] = useState(false);
   const [nodeList, setNodes] = useState<NodeStatus[] | null>();
   const nodes = useMemo(() => nodeList ?? [], [nodeList]);
+  const tags = useMemo(()=>projectTags(workspaceChoices(nodes)
+    .filter(({node, ws, pending}) => node.project_access === "ready" && ws.path && !pending)
+    .map(({ws})=>ws.name)), [nodes]);
   const computerName = useMemo(() => computerNames(nodes), [nodes, language]);
   const progress = useMemo(() => computerProgress(nodeList, computerName), [nodeList, computerName]);
   const agentReady = inspectAgent(nodes).state === "ready";
@@ -566,6 +571,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
     <Workspace.Provider value={workspace}>
     <ComputerNames.Provider value={computerName}>
     <ComputerProgress.Provider value={progress}>
+    <ProjectTags.Provider value={tags}>
     <PairingURL.Provider value={pairing}>
     {(hubError || desktopOffline) && !(unreachable && nativeRecovery) && <ConnectionNotice message={unreachable ? desk.scope && workspace?.name
       ? tr("暂时连不上「{0}」", workspace.name) : tr("暂时连不上工作台") :
@@ -733,6 +739,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
       )}
     </div>
     </PairingURL.Provider>
+    </ProjectTags.Provider>
     </ComputerProgress.Provider>
     </ComputerNames.Provider>
     </Workspace.Provider>

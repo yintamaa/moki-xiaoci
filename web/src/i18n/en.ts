@@ -216,7 +216,7 @@ export const english = {
   "已恢复记忆": "Memory restored",
   "已暂停自动记忆": "Automatic memory paused",
   "已恢复自动记忆": "Automatic memory resumed",
-  "这些建议不会自动引用，留在这里不影响工作。": "These suggestions are never used automatically. You can leave them here.",
+  "建议不会自动引用。点「查看并采纳」核对正文，可选择项目后保存。": "Suggestions are not used automatically. Review each suggestion and optionally choose a project before saving.",
   "暂无建议": "No suggestions",
   "试着对小刺说「每次汇报请先放风险」。下一次汇报时，小刺会直接参考这条偏好。": "Try telling Moki “Always put risks first in reports.” Moki will use that preference for your next report.",
   "写下偏好、项目决策或排查经验，也可以挂上文档或仓库链接。": "Write down a preference, project decision or troubleshooting tip. You can also add links to docs or repositories.",

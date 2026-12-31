@@ -8,7 +8,7 @@ const server = await createServer({ configFile: false, esbuild: { jsx: "automati
   server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
 test.after(() => server.close());
 const { MemberProfile } = await server.ssrLoadModule("/src/packages/roles");
-const { MemoryNote, LearningSwitch } = await server.ssrLoadModule("/src/packages/memory");
+const { MemoryNote, LearningSwitch, ProjectTags, ProjectField } = await server.ssrLoadModule("/src/packages/memory");
 
 test("a member keeps a stable portrait and visible role, assignment, location and warnings", () => {
   const row = { id: "a", name: "质量", kind: "reviewer", brief: "只核对测试证据", location: "主电脑 / 示例 · Codex",
@@ -44,4 +44,14 @@ test("the compact switch never hides the consequences of pausing memory", () => 
   const html = render(h(LearningSwitch, { compact: true, busy: true, enabled: false }));
   assert.doesNotMatch(html, /<details/);
   assert.match(html, /原有记忆仍可引用.*aria-checked="false".*disabled/);
+});
+
+test("project tags preserve an offline label, allow free entry, and never retarget a bound note", () => {
+  const show = (tags, value, readOnly = false) =>
+    render(h(ProjectTags.Provider, { value: tags }, h(ProjectField, {value, readOnly, change(){}, placeholder:""})));
+  assert.match(show(["online"],"offline"), /<option value="offline" selected="">#offline/);
+  assert.match(show(["online"],""), /<option value="" selected=""/);
+  assert.match(show([],"offline"), /<input.*value="offline"/);
+  assert.doesNotMatch(show(["online"],"bound",true), /<select|online/);
+  assert.match(show(["online"],"bound",true), /readOnly=""/i);
 });

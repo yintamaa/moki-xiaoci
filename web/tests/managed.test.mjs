@@ -13,7 +13,8 @@ test("managed previews select only bound notes unless a project explicitly opts 
   assert.deepEqual(initialSelection({project,knowledge}),[["shared"],[],[]]);
   project.select_library=true;
   assert.deepEqual(initialSelection({project,knowledge}),[["note","shared"],["doc"],[]]);
-  assert.deepEqual(initialSelection({project,knowledge},[["note"],[]]),[["note"],[],[]]);
+  assert.deepEqual(initialSelection({project,knowledge},[["shared"],["doc"]]),[["note"],[],[]]);
+  assert.deepEqual(initialSelection({project,knowledge},[[],[]]),[["note","shared"],["doc"],[]]);
   const moved = chooseTarget(project,{node:"two",workspace:"photos",path:"/photos"},[]);
   assert.deepEqual(initialSelection({project:moved,knowledge}),[["shared"],[],[]]);
   assert.equal(initialSelection({project}),undefined);

@@ -107,3 +107,7 @@
   .memory-personal { min-height:44px; }
   .memory-context a, .memory-filter a, .memory-activity a { padding-block:12px; }
 }
+
+.memory-project-field { min-width:0; }
+.memory-project-field :is(input,select) { width:100%; min-width:0; }
+.memory-project-field button { color:var(--accent); min-height:44px; padding:0; text-decoration:underline; }

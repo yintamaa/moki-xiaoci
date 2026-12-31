@@ -58,3 +58,9 @@ export function noteScopes(groups: (NoteScope & {count:number})[], selected?: No
   }
   return Array.from(projects).sort(([a],[b])=>a.localeCompare(b));
 }
+
+// The same label may be available on multiple machines. Never pick a
+// computer on that basis, even if only one of them is online right now.
+export function projectTags(names: readonly string[]) {
+  return [...new Set(names.filter(s=>/^[\p{L}\p{N}_][\p{L}\p{N}_.-]{0,59}$/u.test(s)))].sort((a,b)=>a.localeCompare(b));
+}

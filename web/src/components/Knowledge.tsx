@@ -1,7 +1,7 @@
 import { ManagedPage } from "./ManagedPage";
 import { tr, locale } from "@life-agent/language/locale";
 import { DeskActions } from "../packages/desk";
-import { audience, LearningSwitch, MemoryActivity, MemoryNote, MemoryReceipt, RecentInterests, memoryError, memoryHref, memorySource, preferenceOrigin, preferenceTitle, type Activity, type Interests } from "../packages/memory";
+import { audience, ProjectField, LearningSwitch, MemoryActivity, MemoryNote, MemoryReceipt, RecentInterests, memoryError, memoryHref, memorySource, preferenceOrigin, preferenceTitle, type Activity, type Interests } from "../packages/memory";
 import type { TaskEventPayload } from "../types";
 import { ActionMenu, QueryFeedback, QueryField, useQueryRecovery } from "../packages/controls";
 import { Archive, BookOpen, BookmarkPlus, ChevronRight, Clock3, Link2, Pencil, Plus, Trash2, UserRound, X } from "lucide-react";
@@ -61,7 +61,7 @@ function Editor({ entry, close, quick = false, subject }: { entry: Entry; quick?
         <label>{tr("标题")}<input autoFocus required maxLength={100} placeholder={tr("例如，超时重试排查顺序")} value={k.title} onChange={e => update({ title: e.target.value })}/></label>
         <div className="studio-fields">
           <label>{tr("分类")}<select value={k.kind} onChange={e => update({ kind: e.target.value })}>{kinds.map(v => <option key={v} value={v}>{tr(v)}</option>)}</select></label>
-          <label>{tr("限定项目")}<input readOnly={!!k.task} maxLength={60} value={k.project} placeholder={tr("留空可供小刺全局使用")} onChange={e => update({ project: e.target.value })}/></label>
+          <ProjectField readOnly={!!k.task} disabled={busy} value={k.project} placeholder={tr("留空可供小刺全局使用")} change={project => update({ project })}/>
         </div>
         <label>{tr("内容 · Markdown")}<textarea required rows={7} placeholder={tr("记下事实、偏好、经验或长期目标。请勿保存密钥。")} maxLength={8000} value={k.body} onChange={e => update({ body: e.target.value })}/></label>
         {k.body.length > 8000 && <small>{tr("请将正文精简到 8000 字以内。")}</small>}
@@ -232,7 +232,7 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
           {learning !== undefined && <LearningSwitch compact enabled={learning} busy={writing || query.busy || !data}
             change={on => act("learning", { state: on ? "yes" : "no" })}/>}
         </div>}
-        {state === "pending" && <p className="studio-hint">{tr("这些建议不会自动引用，留在这里不影响工作。")}</p>}
+        {state === "pending" && <p className="studio-hint">{tr("建议不会自动引用。点「查看并采纳」核对正文，可选择项目后保存。")}</p>}
         {data?.catalog && (q || filtered) && <div className="library-result">
           <span>{tr("找到 {0} 条", data.catalog.total)}</span>
           <button type="button" className="btn btn-quiet btn-sm" onClick={()=>{change({view:"all"});search("");query.input.current?.focus();}}>{tr("清除全部筛选")}</button>

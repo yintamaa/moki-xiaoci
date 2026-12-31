@@ -246,7 +246,7 @@ export async function auditPages(page, origin, out, width, failures) {
     if (await main.locator(".memory-sections .tab").count() !== 2) throw Error("记忆页应只有知识库和项目两个常驻入口");
     const contents = main.getByLabel("筛选内容");
     await contents.selectOption("pending");
-    await main.getByText("这些建议不会自动引用，留在这里不影响工作。").waitFor();
+    await main.getByText("建议不会自动引用。点「查看并采纳」核对正文，可选择项目后保存。").waitFor();
     await contents.selectOption("archive");
     await main.getByRole("button", {name:"编辑并恢复"}).first().waitFor();
     await contents.selectOption("all");

@@ -41,10 +41,10 @@ export type Reference = {id: string; updated: number; origin: "workspace" | "sav
 export type Batch = {project_id: string; revision: number; demands: Demand[]; fingerprint?: string; with_knowledge?: boolean; selected?: string[][]};
 export type Preview = {project: Project; demands: Demand[]; base: string; max_items: number; max_repairs: number; fingerprint: string; knowledge?: Reference[][]};
 export type Dashboard = {as_of: number; projects: Project[]; runs: Card[]; targets: Choice[]; can_manage: boolean; knowledge_preview?: boolean};
-// A revised preview may narrow the previous selection, never silently add
-// back something that the user just excluded.
-export const initialSelection = (v: Preview, previous?: string[][]) => v.knowledge?.map((rows, i) =>
-  rows.filter(r => !previous?.[i] || previous[i].includes(r.id))
+// Remember explicit exclusions only. A first preview that had no hits
+// cannot tell us whether to exclude a newly discovered reference.
+export const initialSelection = (v: Preview, omitted?: string[][]) => v.knowledge?.map((rows, i) =>
+  rows.filter(r => !omitted?.[i]?.includes(r.id))
     .filter(r => r.origin === "workspace" || v.project.select_library && (r.origin === "saved" || r.origin === "linked")).map(r => r.id));
 export type Command = {action: string; revision: number; feedback?: string; version?: string};
 export type Source = {

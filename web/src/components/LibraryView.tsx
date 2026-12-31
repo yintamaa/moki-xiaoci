@@ -1,5 +1,6 @@
 import { tr } from "@life-agent/language/locale";
 import { noteScopes, noteState, noteViews, type NoteFilters, type NoteView } from "../packages/memory/catalog";
+import { ProjectField } from "../packages/memory";
 import { Md } from "../lib/md";
 import { useState } from "react";
 import { FileText, GitBranch, Link2, SlidersHorizontal } from "lucide-react";
@@ -67,7 +68,7 @@ export function AddLinks({ close, refresh, initial }: { close:()=>void; refresh:
         <b>{tr("匹配")} {preview.members?.length ?? 0} {tr("篇文档")}{preview.skipped > 0 && " " + tr("· 已跳过") + " " + preview.skipped + " " + tr("项")}</b>
         {preview.members?.map(m => <div key={m.link}>{m.title || m.link}</div>)}
       </div>}
-      <label>{tr("限定项目")}<input maxLength={60} disabled={busy} placeholder={tr("留空为全局")} value={project} onChange={e => scope(e.target.value)}/></label>
+      <ProjectField disabled={busy} value={project} placeholder={tr("留空为全局")} change={scope}/>
       <small>{tr("每 24 小时重新检查范围并同步。小刺会在相关对话中引用正文")}{project && tr("，提问时单独写出 #") + project}{tr("。启用自动归纳后会将正文发送给模型。")}</small>
       {project && <small>{tr("托管预览会推荐同名标签的相关资料。确认勾选后，摘录才随作业交给 Agent。")}</small>}
       {error && <div role="alert">{error}</div>}

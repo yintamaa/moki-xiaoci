@@ -6,7 +6,7 @@ import { Knowledge } from "./Knowledge";
 import { ProjectInfo, type Names } from "./Projects";
 import { modeLabel } from "./Board";
 
-export type Draft = {demands: Demand[]; attempt?: {key: string; fingerprint: string; revision: number; selected?: string[][]}};
+export type Draft = {demands: Demand[]; omitted?: string[][]; attempt?: {key: string; fingerprint: string; revision: number; selected?: string[][]}};
 export type Drafts = {load: (id: string) => Draft | undefined; save: (id: string, value?: Draft) => void};
 
 export function Compose({project: p, options, names, source, drafts, close, change, sent, knowledge, unavailable, knowledgeHref}: {
@@ -24,7 +24,17 @@ export function Compose({project: p, options, names, source, drafts, close, chan
   const top = useRef<HTMLDivElement>(null);
   const { demands, attempt } = draft;
   const changed = !options.some(o => o.id === p.id && o.revision === revision);
-  function keep(next: Draft) { set(next); drafts.save(p.id, next); fail(""); }
+  function keep(next: Draft) {
+    const value = {omitted:draft.omitted, ...next};
+    set(value); drafts.save(p.id, value); fail("");
+  }
+  function choose(index: number, ids: string[]) {
+    if (!selected) return;
+    const omitted = demands.map((_,i) => draft.omitted?.[i] ?? []);
+    omitted[index] = [...omitted[index], ...selected[index]].filter(id=>!ids.includes(id));
+    keep({demands, omitted});
+    select(selected.map((prev,i)=>i===index ? ids : prev));
+  }
   function patch(i: number, edit: Partial<Demand>) {
     keep({demands: demands.map((d,k) => k === i ? {...d, ...edit} : d)});
   }
@@ -42,7 +52,7 @@ export function Compose({project: p, options, names, source, drafts, close, chan
       if (!start) {
         const v = await source.preview({...batch, with_knowledge: knowledge || undefined});
         if (knowledge && v.knowledge?.length !== demands.length) throw new Error(tr("未能核对项目知识，请重新预览。"));
-        select(initialSelection(v, selected));
+        select(initialSelection(v, draft.omitted));
         show(v);
         return;
       }
@@ -88,7 +98,7 @@ export function Compose({project: p, options, names, source, drafts, close, chan
           <div className="mg-top"><h3>{tr("需求 {0}",i+1)}</h3>
             {demands.length > 1 && <button className="btn btn-quiet" onClick={() => {
               select(selected?.filter((_,k) => k!==i));
-              keep({demands:demands.filter((_,k) => k!==i)});
+              keep({demands:demands.filter((_,k) => k!==i), omitted:draft.omitted?.filter((_,k) => k!==i)});
             }}><Trash2 size={14}/>{tr("移除")}</button>}
           </div>
           <label>{tr("要完成什么")}<textarea rows={3} maxLength={8000} value={d.goal} onChange={e => patch(i,{goal:e.target.value})}
@@ -122,7 +132,7 @@ export function Compose({project: p, options, names, source, drafts, close, chan
           <p className="mg-prose">{d.goal}</p><h4>{tr("验收标准")}</h4><p className="mg-prose">{d.criteria}</p>
           {d.reference && <p>{tr("测试单号")} · {d.reference}</p>}
           {preview.knowledge && selected && <Knowledge items={preview.knowledge[i]} selected={selected[i]} workspace={preview.project.workspace}
-            change={ids=>select(selected.map((prev,n)=>n===i ? ids : prev))}/>}
+            change={ids=>choose(i,ids)}/>}
           <small>{tr("时限 {0} 分钟",d.minutes)} · {d.interval ? tr("验收后每隔 {0} 分钟运行", d.interval) : tr("只执行一次")}</small>
         </div>)}
         <div className="mg-info">{tr("提交后即使离开页面也会继续。请保持 Hub 和执行电脑在线。需要审批时会等待你，全部检查通过后仍由你验收。")}</div>
