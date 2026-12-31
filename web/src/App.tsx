@@ -638,7 +638,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
           <MessagesPage openChannels={hash.params.has("channels")} onCounts={onCounts} jumpTo={jumpTo} onJumped={() => setJumpTo(undefined)}
             agentReady={agentReady} onHandoff={(conv, instruction) => setHandoff({ conv, instruction })} />
         ) : route === "memory" ? (
-          <MemoryPage key={hash.params.toString()} params={hash.params}/>
+          <MemoryPage key={hash.params.toString()} params={hash.params} pending={counts?.memory_pending}/>
         ) : route === "dev" ? (
           <DeveloperPage onPeek={openPreview} />
         ) : route === "agents" ? (

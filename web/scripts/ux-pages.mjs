@@ -245,8 +245,10 @@ export async function auditPages(page, origin, out, width, failures) {
   await visit("memory", ".memory-page", async () => {
     if (await main.locator(".memory-sections .tab").count() !== 2) throw Error("记忆页应只有知识库和项目两个常驻入口");
     const contents = main.getByLabel("筛选内容");
-    await contents.selectOption("pending");
+    const suggestions = main.getByRole("button", {name:"查看 1 条建议"});
+    await suggestions.click();
     await main.getByText("建议不会自动引用。点「查看并采纳」核对正文，可选择项目后保存。").waitFor();
+    if (await contents.inputValue() !== "pending" || await suggestions.count()) throw Error("建议入口未切换筛选或重复显示");
     await contents.selectOption("archive");
     await main.getByRole("button", {name:"编辑并恢复"}).first().waitFor();
     await contents.selectOption("all");
@@ -255,6 +257,7 @@ export async function auditPages(page, origin, out, width, failures) {
     await record("knowledge-error", ".memory-retry");
     await main.getByRole("button", { name: "重试", exact: true }).click();
     await main.getByRole("heading", { name: "会话恢复" }).waitFor();
+    if (await suggestions.count()) throw Error("筛选知识时不应混入全库建议数");
     if (await query.inputValue() !== "恢复" || await main.locator(".memory-retry").count()) throw Error("重试丢失关键词或旧错误残留");
     await record("knowledge-recovered", ".memory-list");
     await main.getByRole("button", { name: "编辑", exact: true }).click();

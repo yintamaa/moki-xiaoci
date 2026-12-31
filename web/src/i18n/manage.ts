@@ -240,6 +240,7 @@ export const manage = {
   "目标": "Goals",
   "已确认": "Confirmed",
   "知识库": "Knowledge base",
+  "查看 {0} 条建议": "Suggestions ({0})",
   "全部内容": "All entries",
   "综合资料": "General reference",
   "安装与交付": "Setup and delivery",
