@@ -16,6 +16,7 @@ A lightweight, self-hosted personal AI workspace and managed agent workbench: di
   <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26+" /></a>
   <a href="docs/knowledge/tech-stack.md"><img src="https://img.shields.io/badge/Self--Hosted-SQLite-7e4429?style=flat-square&logo=sqlite&logoColor=white" alt="Self-Hosted SQLite" /></a>
   <a href="#2-connect-mobile--other-computers"><img src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20Android%20%7C%20iOS-142f34?style=flat-square" alt="Supported Platforms" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Elastic--2.0-d98a2b?style=flat-square" alt="Elastic License 2.0" /></a>
 </p>
 
 <p>
@@ -267,12 +268,24 @@ Most detailed docs are currently in Chinese:
 
 ---
 
+## License
+
+This project is licensed under the **[Elastic License 2.0 (ELv2)](LICENSE)** (Source-Available):
+
+- **Allowed**: Free self-hosting, source inspection, and customization on your own machines.
+- **Not allowed**: Providing Moki to third parties as a hosted or managed SaaS service, circumventing license-key checks, or removing copyright/license notices.
+- **Commercial licensing**: For commercial hosting, OEM distribution, or enterprise licensing and support, please reach out via [GitHub Issues](https://github.com/yintamaa/moki-xiaoci/issues).
+- **Third-party notices**: Subdirectories adapted from [nwverse/persona](https://github.com/nwverse/persona) (`internal/extension`, `internal/connector/feishu/persona`, `internal/node/persona`, `internal/node/agyterminal`, `internal/node/agyacp`, `integrations/claude-code`) retain their original MIT `LICENSE` files.
+
+---
+
 <div align="center">
 
 <sub>
   <a href="https://yintamaa.github.io/moki-xiaoci/">Homepage</a> ·
   <a href="https://yintamaa.github.io/moki-xiaoci/#demo">Interactive Demo</a> ·
   <a href="https://github.com/yintamaa/moki-xiaoci/releases">Releases</a> ·
+  <a href="LICENSE">License</a> ·
   <a href="https://github.com/yintamaa/moki-xiaoci/issues">Issues</a>
 </sub>
 

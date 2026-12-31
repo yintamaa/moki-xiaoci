@@ -16,6 +16,7 @@
   <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26+" /></a>
   <a href="docs/knowledge/tech-stack.md"><img src="https://img.shields.io/badge/Self--Hosted-SQLite-7e4429?style=flat-square&logo=sqlite&logoColor=white" alt="Self-Hosted SQLite" /></a>
   <a href="#2-多平台客户端与配对"><img src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20Android%20%7C%20iOS-142f34?style=flat-square" alt="Supported Platforms" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Elastic--2.0-d98a2b?style=flat-square" alt="Elastic License 2.0" /></a>
 </p>
 
 <p>
@@ -269,12 +270,24 @@ make start
 
 ---
 
+## 许可协议
+
+本项目采用 **[Elastic License 2.0 (ELv2)](LICENSE)**（Source-Available 源码可用协议）：
+
+- **允许**：个人与团队免费自托管、查看源码、在自有设备上使用与定制。
+- **禁止**：将本项目作为托管服务 / SaaS 对外提供给第三方、绕过授权校验机制，或移除版权与许可声明。
+- **商业授权**：如需对外商业托管、定制分发或企业级授权与支持，请通过 [GitHub Issues](https://github.com/yintamaa/moki-xiaoci/issues) 联系维护者。
+- **第三方声明**：仓内适配自 [nwverse/persona](https://github.com/nwverse/persona) 的协议与插件子目录（`internal/extension`、`internal/connector/feishu/persona`、`internal/node/persona`、`internal/node/agyterminal`、`internal/node/agyacp`、`integrations/claude-code`）继续保留各目录原有的 MIT 许可声明。
+
+---
+
 <div align="center">
 
 <sub>
   <a href="https://yintamaa.github.io/moki-xiaoci/">官网</a> ·
   <a href="https://yintamaa.github.io/moki-xiaoci/#demo">交互演示</a> ·
   <a href="https://github.com/yintamaa/moki-xiaoci/releases">版本发布</a> ·
+  <a href="LICENSE">许可协议</a> ·
   <a href="https://github.com/yintamaa/moki-xiaoci/issues">问题反馈</a>
 </sub>
 

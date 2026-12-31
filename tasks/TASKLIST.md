@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-197 | 确立根目录 Elastic License 2.0 许可并同步双语 README 与知识库 | completed | P1 | agent | 2026-12-31 | [context](context/TASK-197.md) | 根目录已写入标准 Elastic License 2.0 原文，中英文 README、orca.md 与 6 处子目录 MIT 声明核验通过，已推送远端 main 并待/回读协议识别 |
 | TASK-196 | 美化仓库中英文 README，对标开源项目首页结构 | completed | P1 | agent | 2026-12-30 | [context](context/TASK-196.md) | 中英文 README 已同步重排，GitHub GFM API 渲染、全量本地路径与锚点、徽章与公开链接 200、站点 11 项单测及远端 main 回读通过 |
 | TASK-195 | Agent 团队托管、项目记忆、可定制节点与成果看板 | in_progress | P0 | agent | 2026-12-30 | [context](context/TASK-195.md) | [托管指南](../docs/knowledge/managed-workflows.md)与[节点接入](../docs/managed-tests.md)。工作台已更新至 aca81788。保留 iOS 界面和 TRAE CLI 等实测缺口 |
 | TASK-194 | 明确 AI 原生自动托管作业流的产品方向和首版验收 | completed | P0 | agent | 2026-12-30 | [context](context/TASK-194.md) | [产品规划](../docs/knowledge/managed-workflows.md)已核对，现有机制 40 项回归通过。实现见 TASK-195 |

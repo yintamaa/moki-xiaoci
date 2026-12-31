@@ -4,7 +4,7 @@
 
 ## 确认的方向
 
-Life Agent 采用**个人免费自托管、可选付费托管服务、企业授权与支持**的模式。用户可以继续使用自己的设备和模型订阅。具体套餐、价格、服务承诺和开源许可证尚未确定。下表是建议，未上线或实测。
+Life Agent 采用**个人免费自托管、可选付费托管服务、企业授权与支持**的模式。用户可以继续使用自己的设备和模型订阅。根许可已于 2026-12-31 确定为 [Elastic License 2.0 (ELv2)](../../LICENSE)（允许自托管，禁止作为第三方托管/SaaS 服务提供或绕过未来授权校验，见 [TASK-197](../../tasks/context/TASK-197.md)）；具体套餐、价格和服务承诺尚未确定。下表是建议，未上线或实测。
 
 | 使用者 | 建议保留的能力或付费价值 | 如何验证 |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Life Agent 采用**个人免费自托管、可选付费托管服务、企业授�
 
 ## 源码中值得借鉴的做法
 
-1. **把公开协议和托管运维分开。** Orca 的 [根许可](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/LICENSE) 为 MIT，[云端说明](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/cloud/README.md#L15-L35) 区分中继、推送和连接器。中继与推送运行代码公开，生产部署配置与运维工具单独维护，托管连接器公开协议。Life Agent 可继续保留[自建中继](../pairing.md#自建公网中继)和轻量 Hub。托管侧按租户管理凭据、额度和运维。仓库根目录、README 与项目清单未见覆盖整个 Life Agent 的许可，已有子目录的 MIT 声明只覆盖相应代码。对外承诺开源范围前要先确定根许可。
+1. **把公开协议和托管运维分开。** Orca 的 [根许可](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/LICENSE) 为 MIT，[云端说明](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/cloud/README.md#L15-L35) 区分中继、推送和连接器。中继与推送运行代码公开，生产部署配置与运维工具单独维护，托管连接器公开协议。Life Agent 可继续保留[自建中继](../pairing.md#自建公网中继)和轻量 Hub。托管侧按租户管理凭据、额度和运维。仓库根目录已确立 [Elastic License 2.0](../../LICENSE)，改编自 Persona 的 6 个子目录继续保留原有 MIT 声明。
 2. **先核清手机连接的边界。** Orca 的[手机与主机分别向中继发起连接](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/cloud/README.md#L1-L10)。Life Agent 的 [Relay](../../internal/pairlink/relay.go) 匹配 Hub 和电脑节点，用一个注册密钥和全局连接上限。[手机工作台](../../internal/pairlink/lan.go) 使用私网监听与设备授权。托管前需单独接通手机通道，保留设备身份验证、撤销和直连回退，禁止把本机管理页暴露出去。单进程共享密钥也不能直接分给多个客户。
 3. **先解决提醒丢失和重复。** Orca 的 [DurablePushStore.accept](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/cloud/apps/push/src/delivery/durable-push-store.ts#L45-L115) 按主机、事件和接收设备去重，限制数量与有效期，按投递租约重试。Life Agent 的 [Web Push](../../internal/push/push.go) 已清理失效订阅，内存队列满时仍会丢通知。建议用现有 SQLite 持久化必要的事件标识、目标设备和到期时间，推送内容最小化。设备打开时重查审批状态，过期或已处理的请求直接展示结果。保留 [Android 前台服务](../android.md)、[iOS 前台事件流](../ios.md) 和 [Web Push](../guide.md#网页推送) 各自的送达边界。
 4. **常驻 Agent 重启后，先判断哪些任务还应该继续。** Orca [先关闭已结束的对话，再筛选可唤醒的 Bot](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/src/main/bots/bot-chat-restart-wake.ts#L23-L68)，状态不明时不自动唤醒。[首次指令重试](https://github.com/stablyai/orca/blob/fd496e64a2379bba808e2b28e904dcfed419b9b9/src/main/bots/bot-kickoff-retry.ts#L21-L54) 还检查在途提交和是否已回答。我们已有[工作流预留任务 ID 和先保存后派发](../../internal/work/workflow.go)。可优先验证远端仍运行、本地重启和已暂停任务三种情况，避免同一次外部写入被重复执行。
