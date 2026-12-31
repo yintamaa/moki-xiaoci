@@ -97,7 +97,15 @@ func (s *Server) registerStudio(mux *http.ServeMux) {
 		result := map[string]any{"learning": learning, "digest": digest, "auto": auto == "yes", "items": list, "last": last, "handoff": handoff == "yes"}
 		if catalog != nil {
 			result["items"] = catalog.Items
-			result["catalog"] = map[string]any{"groups": catalog.Groups, "total": catalog.Total, "sources": catalog.Sources, "auto": catalog.Auto}
+			page := map[string]any{"groups": catalog.Groups, "total": catalog.Total, "sources": catalog.Sources, "auto": catalog.Auto}
+			// A save can finish before the navigation counts refresh. Return
+			// the current count with the list, without loading pending bodies.
+			if q.Get("catalog") == "all" && q.Get("q") == "" && q.Get("offset") == "" {
+				if pending, _, err := s.Store.StudioCounts(ctx); err == nil {
+					page["pending"] = pending
+				}
+			}
+			result["catalog"] = page
 		}
 		if state == "active" && q.Get("activity") == "1" {
 			if activity, err := s.Store.RecentMemory(ctx, list, time.Now()); err == nil {

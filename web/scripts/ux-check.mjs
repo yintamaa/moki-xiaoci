@@ -247,7 +247,8 @@ export async function capture(out, checkStorage = true, source = resolve("web"),
               return route.fulfill({ status: 503, json: { error: "模拟中断" } });
             if (url.searchParams.get("q") === "恢复" && ++attempts === 1)
               return route.fulfill({ status: 503, json: { error: "模拟连接中断" } });
-            return reply({ last: {}, items: [{ id: "sample", title: "会话恢复", project: "示例", kind: "经验",
+            const catalog = url.searchParams.has("catalog") ? {pending:1, total:1, groups:[], sources:[], auto:false} : undefined;
+            return reply({ last: {}, catalog, items: [{ id: "sample", title: "会话恢复", project: "示例", kind: "经验",
               body: "切换会话保留草稿。", source: "示例", state: url.searchParams.get("state"), updated: Date.now() }] });
           }
           if (url.pathname === "/api/library") return reply({ items: [], total: 0, sources: [], groups: [] });

@@ -12,7 +12,7 @@ type Source = { members?:Source[]; pending?:number; failed?:number; title?:strin
 type Report = { id:string; state:string; task:string; result?:string };
 type Group = { topic:string; project:string; count:number; duplicates:number; conflicts:number; reports?:Report[] };
 export type Ref = { title:string; link:string; file:string };
-export type Catalogue = { sources:Source[]; groups:Group[]; total:number; auto:boolean };
+export type Catalogue = { sources:Source[]; groups:Group[]; total:number; auto:boolean; pending?:number };
 const change = (action:string, value:object) => postJSON("/api/library/" + action, value, admin);
 const groupName = (g:Pick<Group,"project"|"topic">) => (g.project ? "#" + g.project : tr("全局")) + " · " + tr(g.topic);
 const groupKey = (g:Pick<Group,"project"|"topic">) => JSON.stringify([g.project, g.topic]);

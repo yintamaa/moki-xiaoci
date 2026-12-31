@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	kb "github.com/yintamaa/life-agent/internal/knowledge"
 	"github.com/yintamaa/life-agent/internal/store"
@@ -40,6 +41,49 @@ func TestLibraryAPI(t *testing.T) {
 	if w.Code != 200 || strings.Contains(w.Body.String(), "alpha") || !strings.Contains(w.Body.String(), `"total":1`) {
 		t.Fatal(w.Code, w.Body)
 	}
+}
+
+func TestCataloguePendingCountAfterLastAdoption(t *testing.T) {
+	s, db, _ := setup(t)
+	h, ctx := s.Handler(), t.Context()
+	now := time.Now()
+	task := store.Task{ID: "local", Status: store.TaskIdle, Team: &store.Team{Role: store.TeamMain}}
+	if err := db.CreateTask(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AppendTaskEvent(ctx, task.ID, "user", map[string]string{"text": "请整理插图中的颜色使用规则"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ReserveDigest(ctx, "review", now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.FinishDigest(ctx, "review", `[{"kind":"经验","title":"插图颜色","body":"橙色只用于需要提醒的标记"}]`, true); err != nil {
+		t.Fatal(err)
+	}
+	check := func(pending, active int) {
+		t.Helper()
+		r := do(h, "GET", "/api/knowledge?state=active&catalog=all", "", nil)
+		var result struct {
+			Catalog struct {
+				Pending *int `json:"pending"`
+			} `json:"catalog"`
+			Items []store.Article `json:"items"`
+		}
+		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &result) != nil || result.Catalog.Pending == nil ||
+			*result.Catalog.Pending != pending || len(result.Items) != active {
+			t.Fatal(r.Code, r.Body)
+		}
+	}
+	check(1, 0)
+	rows, err := db.Knowledge(ctx, "pending", "")
+	if err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	rows[0].State = "active"
+	if _, err = db.SaveKnowledge(ctx, rows[0]); err != nil {
+		t.Fatal(err)
+	}
+	check(0, 1)
 }
 
 func TestKnowledgeCatalogueIsNotAnAICollection(t *testing.T) {

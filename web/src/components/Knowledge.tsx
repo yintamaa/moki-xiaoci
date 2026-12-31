@@ -88,7 +88,7 @@ export function Contribute({ text = "", source = "", compact = false, project = 
 
 const readMemory = (url: string, signal: AbortSignal) => req<Library>(url, { signal });
 
-export function MemoryPage({ params, pending = 0 }: { params: URLSearchParams; pending?: number }) {
+export function MemoryPage({ params }: { params: URLSearchParams }) {
   const projects = params.get("tab") === "projects";
   const [criteria, setCriteria] = useState<NoteFilters>(()=>noteFilters(params));
   const state = noteState(criteria.view);
@@ -112,6 +112,7 @@ export function MemoryPage({ params, pending = 0 }: { params: URLSearchParams; p
   const visible = data?.items.filter(k => (!item || item === k.id) && (!personal || k.kind === "偏好" && !k.project));
   const learning = data?.learning ?? query.last?.learning;
   const catalog = filters.has("catalog") ? (data ?? query.last)?.catalog : undefined;
+  const pending = data?.catalog?.pending ?? 0;
   const filtered = !!(criteria.scope || criteria.source || criteria.conflicts || state === "active" && criteria.view !== "all");
   const emptyProject = !q && criteria.view === "all" && !criteria.scope?.topic && !criteria.conflicts && criteria.scope?.project;
   function change(next: NoteFilters) {
@@ -228,7 +229,7 @@ export function MemoryPage({ params, pending = 0 }: { params: URLSearchParams; p
             {item || personal ? <a href="#/memory">{tr("查看全部记忆")}</a> :
               <a href="#/memory?tab=preferences"><UserRound size={15} aria-hidden/>{tr("我的偏好")}<ChevronRight size={14} aria-hidden/></a>}
           </div>
-          {pending > 0 && data && !item && !personal && !q && !filtered && !offset &&
+          {pending > 0 && !q && !filtered && !offset &&
             <button className="btn btn-quiet btn-sm" onClick={()=>change({view:"pending"})}>{tr("查看 {0} 条建议",pending)}</button>}
           <LibraryTools filters={criteria} set={change} data={catalog} busy={writing || !data || query.busy || !!query.error} refresh={refresh}/>
           {learning !== undefined && <LearningSwitch compact enabled={learning} busy={writing || query.busy || !data}

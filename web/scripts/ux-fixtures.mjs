@@ -19,7 +19,7 @@ export function installFixtures({ interceptPages = false } = {}) {
   const main = { ...task("main", "小刺", "idle"), team: { role: "main", generation: 1 } };
   const approval = { id: "approval", task_id: pending.id, task_title: pending.title, status: "pending",
     tool: "Read", input: "README.md", reason: "测试", created_at: now, expires_at: new Date(Date.now() + 3600000).toISOString() };
-  const counts = { needs: 1, all: 1, unread: 1, mention: 1, group: 1, p2p: 0, alert: 0, noise: 0, fyi: 0, approvals: 1, memory_pending: 1 };
+  const counts = { needs: 1, all: 1, unread: 1, mention: 1, group: 1, p2p: 0, alert: 0, noise: 0, fyi: 0, approvals: 1 };
   const chat = { id: "test:c1", source: "test", platform: "feishu", kind: "group", title: "测试会话", unread: 1,
     last_message_at: now, mentions: 1, needs_attention: true, can_send: false, last_preview: "测试消息", last_sender: "用户" };
   const todos = new Map();
