@@ -265,6 +265,7 @@ export const english = {
   "比如，汇报时先说能不能用": "For example, start progress reports with what works",
   "近 7 天暂无引用记录": "Not included in a prompt in the last 7 days",
   "我的偏好，共 {0} 条": "My preferences ({0})",
+  "7 天内附带 1 次": "Included once in the last 7 days",
   "7 天内附带 {0} 次": "Included {0} times in the last 7 days",
   "查看最近的对话": "Open latest chat",
   "查看当时的答复": "View that reply",

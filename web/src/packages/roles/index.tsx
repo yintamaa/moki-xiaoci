@@ -57,3 +57,5 @@ export function RoleBoard({ title, roles, assignments = [], manage, empty, child
     {roles.length > 0 && children}
   </section>;
 }
+
+export { MemberProfile } from "./MemberProfile";

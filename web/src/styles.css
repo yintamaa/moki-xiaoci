@@ -941,9 +941,6 @@ dialog.template-editor::backdrop { background: rgba(30,24,18,.32); }
 .step-condition { color: var(--muted); font-size: 12px; }
 .branch-list { margin: 3px 0; padding-inline-start: 20px; }
 .branch-list .composer-err { display: block; }
-.resident-notes { font-size: 13px; }
-.resident-notes summary { cursor: pointer; }
-.resident-notes p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .thread-history { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .thread-quote { border-left: 2px solid currentColor; opacity: .77; margin-bottom: 6px; padding-left: 7px; font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 

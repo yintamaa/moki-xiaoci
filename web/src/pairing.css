@@ -3,7 +3,6 @@
 .desk-actions { margin-left:auto; }
 .new-session > header:has(.clear-draft) .desk-actions { margin-left:0; }
 .studio .page-title-row:has(> .desk-actions) h1 { margin-right:auto; }
-.agents-page .page-head:has(.desk-actions) { padding-right:26px; }
 .new-session > header:has(.desk-actions) {
   position:sticky; top:-12px; padding-top:12px; margin-top:-12px; background:var(--canvas); z-index:1;
 }
@@ -47,10 +46,10 @@
   .page-title-row:has(> .desk-actions) .page-title-actions { flex-wrap:wrap; justify-content:flex-end; }
 }
 @media (max-width:900px) {
-  .app:not(.has-panel) :is(.memory-page,.messages-page) .page-title-row:has(> .desk-actions) {
+  .app:not(.has-panel) .messages-page .page-title-row:has(> .desk-actions) {
     flex-wrap:wrap; justify-content:space-between;
   }
-  .app:not(.has-panel) :is(.memory-page,.messages-page) .page-title-row:has(> .desk-actions) > :is(.page-title-actions,.studio-meta) {
+  .app:not(.has-panel) .messages-page .page-title-row:has(> .desk-actions) > :is(.page-title-actions,.studio-meta) {
     order:1; flex-basis:100%; justify-content:flex-start;
   }
 }
@@ -150,4 +149,31 @@
 @container (max-width:360px) {
   .app .memory-page .preference-head .page-title-row > .btn { min-width:44px; }
   .app .memory-page .preference-head:lang(en) .page-title-row > .btn span { display:none; }
+}
+
+/* On the paired phone the language switch is the only device action.
+   A narrow local browser also has the pairing link, so leave it a full row. */
+.app:not(.has-panel) :is(.agents-page,.memory-page) .page-title-row:has(> .page-title-actions) {
+  display:flex; flex-wrap:nowrap; gap:10px;
+}
+.app :is(.agents-page,.memory-page) .page-title-row > .page-title-actions {
+  margin-left:auto; flex-wrap:nowrap; flex:none;
+}
+.app :is(.agents-page,.memory-page) .page-title-actions:not(:empty) + .desk-actions { margin-left:0; }
+@container collection-head (max-width:670px) {
+  .app :is(.agents-page,.memory-page) .page-title-actions .btn { min-height:44px; min-width:44px; padding-inline:8px; }
+  .memory-page .page-title-actions .btn-quiet span { display:none; }
+  .app :is(.agents-page,.memory-page) .page-title-row > .page-title-actions { gap:2px; }
+}
+@container collection-head (max-width:440px) {
+  .app:not(.has-panel) :is(.agents-page,.memory-page) .page-title-row:has(> .page-title-actions):has(.desk-pair) {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px;
+  }
+  .app :is(.agents-page,.memory-page) .page-title-row:has(.desk-pair) > .page-title-actions { margin-left:0; }
+  .app :is(.agents-page,.memory-page):lang(en) .page-title-actions .btn span { display:none; }
+  .app .memory-page:lang(en) .page-title-row > h1 { flex:1 1 auto; font-size:19px; line-height:1.15; }
+}
+@container collection-head (max-width:345px) {
+  .app .memory-page .page-title-actions .btn-primary span { display:none; }
+  .app:not(.has-panel) :is(.agents-page,.memory-page) .page-title-row:has(> .page-title-actions) { gap:6px; }
 }
