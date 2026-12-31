@@ -171,7 +171,7 @@
 @container collection-head (max-width:480px) {
   .agents-page .tab-full { display:none; }
   .agents-page .tab-short { display:inline; }
-  .app :is(.agents-page, .memory-page):lang(en) .page-head .tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .app .agents-page:lang(en) .page-head .tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
   .app :is(.agents-page, .memory-page):lang(en) .page-head .tab { white-space:normal; line-height:1.25; overflow-wrap:anywhere; }
 }
 @container collection-head (max-width:325px) {

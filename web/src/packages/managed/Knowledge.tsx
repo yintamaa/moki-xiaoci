@@ -19,7 +19,7 @@ export function Knowledge({items, selected, change, workspace}: {
         <details>
           <summary>{r.title}<small>{origin} · {stamp(r.updated)}</small></summary>
           <p className="mg-prose">{r.text}</p>
-          {r.source && <small>{tr("出处")} · {r.source}</small>}
+          {r.source && <small>{tr("出处")} · {r.origin==="workspace" ? tr(r.source) : r.source}</small>}
         </details>
       </div>;
     })}

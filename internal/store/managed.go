@@ -50,7 +50,9 @@ func managedKnowledge(ctx context.Context, db recordReader, p managed.Project, d
 		if h.Binding != "" {
 			// A workspace rule may contain a private task ID in its provenance.
 			item.Origin, item.Source = "workspace", "项目约定"
-			if h.Kind == "经验" {
+			if !h.Relevant {
+				item.Source = "工作区通用约定"
+			} else if h.Kind == "经验" {
 				item.Source = "项目经验"
 			}
 		} else if h.State == "linked" {

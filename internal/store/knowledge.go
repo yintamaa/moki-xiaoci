@@ -216,13 +216,14 @@ func knowledgeHits(ctx context.Context, db recordReader, text string, plan memor
 		if !plan.Worker || len(plan.Projects) != 1 || plan.Projects[0] == "" {
 			return nil, nil
 		}
+		const enabled = `s.disabled=0 AND s.kind NOT IN ('codebase','codebase_repo')`
 		filter = `k.project=? AND ((k.state='active' AND r.binding=?) OR
 			(r.item IS NULL AND ((k.state='active' AND k.kind<>'偏好') OR
 			(k.state='linked' AND EXISTS(SELECT 1 FROM library_refs l JOIN library_sources s ON s.id=l.origin
-				WHERE l.item=k.id AND s.disabled=0 AND s.project=k.project)))))`
-		include = "exact OR matched"
-		order = "binding<>'' DESC,"
-		sourceFilter = " AND s.disabled=0 AND s.project=c.project"
+				WHERE l.item=k.id AND ` + enabled + ` AND s.project=k.project)))))`
+		include = "exact OR matched OR (binding<>'' AND kind='偏好')"
+		order = "(exact OR matched) DESC,binding<>'' DESC,"
+		sourceFilter = " AND " + enabled + " AND s.project=c.project"
 	}
 	scopes = append(scopes, plan.Binding)
 	query := `WITH hits AS MATERIALIZED (
@@ -258,6 +259,9 @@ func knowledgeHits(ctx context.Context, db recordReader, text string, plan memor
 			return nil, err
 		}
 		h.Relevant = plan.Match(h, exact, partial)
+		if preview && !h.Relevant && !plan.WorkspaceDefault(h) {
+			continue
+		}
 		h.InPrompt = h.Automatic && h.Body == strings.TrimSpace(text)
 		hits = append(hits, h)
 	}

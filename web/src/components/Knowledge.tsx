@@ -113,6 +113,7 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
   const learning = data?.learning ?? query.last?.learning;
   const catalog = filters.has("catalog") ? (data ?? query.last)?.catalog : undefined;
   const filtered = !!(criteria.scope || criteria.source || criteria.conflicts || state === "active" && criteria.view !== "all");
+  const emptyProject = !q && criteria.view === "all" && !criteria.scope?.topic && !criteria.conflicts && criteria.scope?.project;
   function change(next: NoteFilters) {
     setCriteria(next); fail(""); say(""); archived(false);
     if (scroll.current) scroll.current.scrollTop = 0;
@@ -251,8 +252,8 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
           <div className="memory-filter" role="alert">{tr("没能读取最近常提的方向")}<button className="btn btn-quiet btn-sm" onClick={() => refresh()}>{tr("重试")}</button></div>}
         {item && visible && (!visible.length || params.has("v") && String(visible[0].updated) !== params.get("v")) &&
           <p role="status">{visible.length ? tr("对话里的版本已更改，下面是当前内容。") : tr("这条记忆已不再生效。")}</p>}
-        {!item && visible && !visible.length && <div className="studio-empty">{state === "active" && !q && !filtered ? <Hedgehog size={72} mood="thinking"/> : <BookOpen size={28}/>}<h2>{q || filtered ? tr("没有匹配的知识") : personal ? tr("还没有个人偏好") : state === "active" ? tr("让小刺记住第一件事") : state === "pending" ? tr("暂无建议") : tr("暂无归档")}</h2>
-          <p>{q || filtered ? tr("换个关键词，或切换分类查看。") : state === "active" ? learning ? tr("试着对小刺说「每次汇报请先放风险」。下一次汇报时，小刺会直接参考这条偏好。") : tr("写下偏好、项目决策或排查经验，也可以挂上文档或仓库链接。") : state === "pending" ? tr("需要时再来查看复盘发现的重复任务。") : tr("归档内容不会再自动引用。")}</p>
+        {!item && visible && !visible.length && <div className="studio-empty">{state === "active" && !q && !filtered ? <Hedgehog size={72} mood="thinking"/> : <BookOpen size={28}/>}<h2>{emptyProject ? tr("#{0} 还没有知识", emptyProject) : q || filtered ? tr("没有匹配的知识") : personal ? tr("还没有个人偏好") : state === "active" ? tr("让小刺记住第一件事") : state === "pending" ? tr("暂无建议") : tr("暂无归档")}</h2>
+          <p>{emptyProject ? tr("点「贡献知识」或「挂链接」添加资料。托管时会按需求推荐相关内容。") : q || filtered ? tr("换个关键词，或切换分类查看。") : state === "active" ? learning ? tr("试着对小刺说「每次汇报请先放风险」。下一次汇报时，小刺会直接参考这条偏好。") : tr("写下偏好、项目决策或排查经验，也可以挂上文档或仓库链接。") : state === "pending" ? tr("需要时再来查看复盘发现的重复任务。") : tr("归档内容不会再自动引用。")}</p>
           {state === "active" && !personal && !q && !filtered && <button className="btn btn-ghost" onClick={addPreference}>{tr("写下我的偏好")}</button>}
         </div>}
         {visible?.map(k => k.state === "linked" ? <MemoryNote key={k.id} kind={k.kind} title={k.title}

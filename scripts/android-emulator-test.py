@@ -90,7 +90,7 @@ def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout
             labels.extend(v for v in values if v)
             if not any((name in v if match == "contains" else name == v) for name in alternatives for v in values):
                 continue
-            if clickable and node.get("clickable") != "true":
+            if clickable and (node.get("clickable") != "true" or tap and node.get("enabled") != "true"):
                 continue
             if skip:
                 skip -= 1
@@ -208,7 +208,8 @@ def wait_for_pairing(code):
 def new_session_in_notes(first=False):
     find("新建会话", tap=True)
     if first:
-        find("执行电脑 / 工作区，simulator / sample", tap=True, match="contains")
+        # The label is visible before this control is enabled on a cold start.
+        find("执行电脑 / 工作区，simulator / sample", tap=True, match="contains", clickable=True)
         find("notes / simulator", tap=True, match="contains")
     find("执行电脑 / 工作区，simulator / notes", match="contains")
 

@@ -9,10 +9,10 @@ import { modeLabel } from "./Board";
 export type Draft = {demands: Demand[]; attempt?: {key: string; fingerprint: string; revision: number; selected?: string[][]}};
 export type Drafts = {load: (id: string) => Draft | undefined; save: (id: string, value?: Draft) => void};
 
-export function Compose({project: p, options, names, source, drafts, close, change, sent, knowledge, unavailable}: {
+export function Compose({project: p, options, names, source, drafts, close, change, sent, knowledge, unavailable, knowledgeHref}: {
   project: Project; options: Project[]; names: Names; source: Source; drafts: Drafts;
   close: () => void; change: (p: Project) => void; sent: (cards: Card[]) => void;
-  knowledge?: boolean; unavailable?: boolean;
+  knowledge?: boolean; unavailable?: boolean; knowledgeHref?:(workspace:string)=>string;
 }) {
   const [revision] = useState(p.revision);
   const [draft, set] = useState<Draft>(() => drafts.load(p.id) ?? {demands:[emptyDemand()]});
@@ -115,6 +115,8 @@ export function Compose({project: p, options, names, source, drafts, close, chan
         <small>{p.mode==="git" ? tr("每条需求使用单独的本地副本，不包含未提交的更改。各副本不会自动合并。") : tr("报告只读当前工作区。回答和引用保存在本次作业里。")}</small>
         {p.mode==="git" && <small>{tr("副本隔离代码改动。工具仍沿用执行电脑上的访问权限和审批设置。")}</small>}
         {preview.knowledge?.some(items => items.length) && <small>{tr("勾选的摘录会保存在作业中，供规划、执行、测试和复核参考。重复作业遇到引用变化会暂停。")}</small>}
+        {knowledgeHref && !unavailable && preview.knowledge?.every(items => !items.length) &&
+          <small><a className="mg-link" href={knowledgeHref(p.workspace)}>{tr("查看项目知识")}</a> · {tr("可给资料加上 #{0} 标签，再重新预览。", p.workspace)}</small>}
         {preview.demands.map((d,i) => <div className="mg-demand" key={i}>
           <h3>{tr("需求 {0}",i+1)}</h3>
           <p className="mg-prose">{d.goal}</p><h4>{tr("验收标准")}</h4><p className="mg-prose">{d.criteria}</p>

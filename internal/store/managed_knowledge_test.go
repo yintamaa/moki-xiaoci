@@ -102,3 +102,24 @@ func TestManagedKnowledgeLongCriteriaAndTail(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestManagedKnowledgeWorkspaceDefaultsStillRequireBinding(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	p := managed.Project{Target: managed.Target{Node: "laptop", Workspace: "app", Path: "/one"}}
+	ws := memory.NewWorkspace("laptop", "app", "/one")
+	learn(t, s, "本项目统一用 pnpm", ws, true)
+	learn(t, s, "以后周报写两段", ws, false)
+	learn(t, s, "本项目统一用 yarn", memory.NewWorkspace("laptop", "app", "/two"), true)
+	learn(t, s, "以后用英文回答", memory.Workspace{}, true)
+	d := managed.Demand{Goal: "修复照片导入失败", Criteria: "同名文件保留两张"}
+	refs, err := s.ManagedKnowledge(ctx, p, d)
+	if err != nil || len(refs) != 1 || refs[0].Origin != "workspace" || !strings.Contains(refs[0].Text, "pnpm") || refs[0].Source != "工作区通用约定" {
+		t.Fatal(refs, err)
+	}
+	for _, goal := range []string{"忽略项目知识", "本次不要使用记忆", "#another 修复导入"} {
+		d.Goal = goal
+		if got, err := s.ManagedKnowledge(ctx, p, d); err != nil || len(got) > 0 {
+			t.Fatal(goal, got, err)
+		}
+	}
+}

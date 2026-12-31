@@ -4,8 +4,7 @@ import { Board } from "./Board";
 import { ProjectEditor, Projects, type Names, type TargetPicker } from "./Projects";
 import { Compose, type Drafts } from "./Compose";
 import { Detail } from "./Detail";
-import type { Card, Dashboard, Project, Run, Source } from "./model";
-import { sameTarget } from "./model";
+import { sameTarget, type Card, type Dashboard, type Project, type Run, type Source } from "./model";
 import "./managed.css";
 export type { Names, TargetPicker } from "./Projects";
 export type { Draft, Drafts } from "./Compose";
@@ -107,7 +106,7 @@ export function Managed({source, route, navigate, names, picker, drafts, peek, k
             </div>
             {route.compose && !job && (current && data.can_manage ?
               <Compose key={current.id} project={current} options={options} source={source} names={names} drafts={drafts} knowledge={data.knowledge_preview}
-                unavailable={data.targets.find(t=>sameTarget(t,current))?.knowledge_unavailable}
+                knowledgeHref={knowledgeHref} unavailable={data.targets.find(t=>sameTarget(t,current))?.knowledge_unavailable}
                 close={()=>board(selected)} change={start} sent={sent}/> :
               <div className="mg-info">{tr("项目已归档、找不到或当前无权提交。")} <button className="mg-link" onClick={projects}>{tr("查看项目")}</button></div>)}
             {job && (run?.id===job ?

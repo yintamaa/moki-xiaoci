@@ -262,6 +262,8 @@ export const manage = {
   "找到 {0} 条": "{0} results",
   "搜索标题、正文、项目或出处": "Search titles, text, projects or sources",
   "自动记忆已暂停。可在「知识库」恢复。": "Learning paused. Resume in the knowledge base.",
+  "#{0} 还没有知识": "No knowledge for #{0} yet",
+  "点「贡献知识」或「挂链接」添加资料。托管时会按需求推荐相关内容。": "Add a note or link here. Related material will appear when you preview a job.",
   "项目标签 · #{0}": "Project tag · #{0}",
   "待审核": "Pending review",
   "审核记忆": "Review memory",

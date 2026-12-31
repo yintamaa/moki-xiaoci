@@ -24,6 +24,21 @@ func ProjectPlan(ws Workspace, title, goal, criteria string) Query {
 	return q
 }
 
+// WorkspaceDefault recognizes explicit, broadly applicable conventions.
+// A report format, a learned fact or a past lesson still needs a match.
+func (q Query) WorkspaceDefault(h Hit) bool {
+	if !q.Worker || q.Binding == "" || h.Binding != q.Binding || h.Kind != "偏好" ||
+		h.State != "active" || len(q.Projects) != 1 || h.Project != q.Projects[0] {
+		return false
+	}
+	topic, _, _ := strings.Cut(h.Slot, "/")
+	switch topic {
+	case "包管理器", "language", "回复", "输出":
+		return true
+	}
+	return false
+}
+
 var latinWord = regexp.MustCompile(`[a-zA-Z0-9]+`)
 
 // The FTS index accepts a longer phrase as a sequence of trigrams. Query
