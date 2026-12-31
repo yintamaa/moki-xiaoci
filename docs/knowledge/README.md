@@ -12,7 +12,7 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 
 最近整理：2026-12-31
 
-[技术文档目录](../tech/README.md)收录工程设计与取舍。首篇[拆解 Persona 的消息托管与语气模仿](../tech/persona-replies.md)，对照小刺的单会话方案。要试拟、调整语气、停用或核对回执，见[飞书消息托管](feishu-replies.md)。
+[技术文档目录](../tech/README.md)收录小刺的工程设计与取舍。首篇[小刺怎么学你的语气，什么时候该等你自己回](../tech/autoreply.md)用改稿实验解释语气学习的局限。要试拟、调整语气、停用或核对回执，见[飞书消息托管](feishu-replies.md)。
 
 [共享工作台从磁盘打开](session-workspace.md#已接入的选择和授权)涵盖本机、远程、配对手机、指定目录和旧节点兼容。见 [TASK-187](../../tasks/context/TASK-187.md)。
 

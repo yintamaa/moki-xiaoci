@@ -38,6 +38,6 @@
 
 [扩展适配](../../internal/extension/outbound.go)复用 LarkAgentX 的目标和回执协议。[离线测试](../../scripts/test-larkx-messages.py)使用 0.10.2 的原插件与隔离测试后端。执行 `python3 scripts/test-larkx-messages.py ./bin/lifeagent "$PERSONA/extensions/larkx" --auto-reply`。测试后端不访问飞书，不能证明真实投递。正式入口、实测版本和缺口见 [TASK-202](../../tasks/context/TASK-202.md)。
 
-## 与 Persona 的对应关系
+## 小刺怎样判断能否代答
 
-小刺只在当前聊天里取样、记录偏好和授权。Persona 的收件箱分身与 LarkAgentX 访客代答各自检查权限，另有按联系人和场合选语气的机制。两条路径的源码、改稿示例和小刺的取舍见[《Persona 的消息托管与语气模仿》](../tech/persona-replies.md)。
+为什么小刺能学会少用句号，却可能误解你删掉一句承诺的用意？对方说「就按这个办」时，小刺为什么连「收到」都不自动回？实测和源码见[《小刺怎么学你的语气，什么时候该等你自己回》](../tech/autoreply.md)。
