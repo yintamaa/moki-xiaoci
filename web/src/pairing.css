@@ -153,27 +153,32 @@
 
 /* On the paired phone the language switch is the only device action.
    A narrow local browser also has the pairing link, so leave it a full row. */
-.app:not(.has-panel) :is(.agents-page,.memory-page) .page-title-row:has(> .page-title-actions) {
+.app:not(.has-panel) :is(.agents-page,.memory-page) .page-title-row:has(> .page-title-actions):not(:has(.desk-pair)) {
   display:flex; flex-wrap:nowrap; gap:10px;
 }
 .app :is(.agents-page,.memory-page) .page-title-row > .page-title-actions {
   margin-left:auto; flex-wrap:nowrap; flex:none;
 }
 .app :is(.agents-page,.memory-page) .page-title-actions:not(:empty) + .desk-actions { margin-left:0; }
-@container collection-head (max-width:670px) {
+@container collection-head (max-width:740px) {
   .app :is(.agents-page,.memory-page) .page-title-actions .btn { min-height:44px; min-width:44px; padding-inline:8px; }
   .memory-page .page-title-actions .btn-quiet span { display:none; }
   .app :is(.agents-page,.memory-page) .page-title-row > .page-title-actions { gap:2px; }
+  .app .memory-page .page-title-row:has(.desk-pair) > .page-title-actions { margin-left:0; }
 }
-@container collection-head (max-width:440px) {
-  .app:not(.has-panel) :is(.agents-page,.memory-page) .page-title-row:has(> .page-title-actions):has(.desk-pair) {
-    display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px;
-  }
-  .app :is(.agents-page,.memory-page) .page-title-row:has(.desk-pair) > .page-title-actions { margin-left:0; }
+@container collection-head (max-width:540px) {
   .app :is(.agents-page,.memory-page):lang(en) .page-title-actions .btn span { display:none; }
   .app .memory-page:lang(en) .page-title-row > h1 { flex:1 1 auto; font-size:19px; line-height:1.15; }
 }
+@container collection-head (max-width:440px) {
+  .app:not(.has-panel) .agents-page .page-title-row:has(.desk-pair) {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 8px;
+  }
+  .agents-page .page-title-row:has(.desk-pair) > .desk-actions { grid-area:1/2; }
+  .app .agents-page .page-title-row:has(.desk-pair) > .page-title-actions { grid-column:1/-1; justify-self:start; margin-left:0; }
+  .agents-page .page-title-actions:empty { display:none; }
+}
 @container collection-head (max-width:345px) {
   .app .memory-page .page-title-actions .btn-primary span { display:none; }
-  .app:not(.has-panel) :is(.agents-page,.memory-page) .page-title-row:has(> .page-title-actions) { gap:6px; }
+  .app:not(.has-panel) :is(.agents-page,.memory-page) .page-title-row:has(> .page-title-actions):not(:has(.desk-pair)) { gap:6px; }
 }
