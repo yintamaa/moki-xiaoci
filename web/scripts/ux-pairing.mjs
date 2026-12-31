@@ -81,12 +81,14 @@ try {
     assert(result.top >= 0 && result.top < 55 && result.gap >= 0 && result.gap <= 10 &&
       result.height >= 36 && result.clickable && !result.obstructed, label + " " + JSON.stringify(result));
   }
-  for (const width of [1440, 1024, 761, 390, 320]) {
+  for (const width of [1440, 1060, 1024, 850, 761, 480, 390, 320]) {
     await page.setViewportSize({ width, height: 720 });
     await page.emulateMedia({ colorScheme: width === 761 ? "dark" : "light" });
     for (const ui of ["?ui=2", ""]) {
       for (const route of ["today", "xiaoci", "personal", "messages", "agents", "memory", "dev", "settings",
         "settings?setup=phone", "new", "session?id=example", "session?id=x:local:example", "today?agent=example"]) {
+        // Exercise intermediate column widths where the paired-device link competes with translated actions.
+        if ([480, 850, 1060].includes(width) && route !== "agents" && route !== "memory") continue;
         const url = origin + "/" + ui + "#/" + route;
         await page.goto(url);
         const screen = { today: ".home", xiaoci: ".assistant", personal: ".pt-list", messages: ".messages-page",
