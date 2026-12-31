@@ -131,7 +131,7 @@ func Open(path string, tri *triage.Engine) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(schema + prioritySchema); err != nil {
+	if _, err := db.Exec(schema + prioritySchema + replySchema); err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	s := &Store{db: db, tri: tri}
@@ -323,6 +323,7 @@ func (s *Store) storeMessages(ctx context.Context, msgs []model.Message, history
 	now := time.Now()
 	sources := map[string]bool{}
 	for _, m := range msgs {
+		mentioned := m.MentionsMe // only a structured mention may wake a group reply
 		s.tri.DetectMention(&m)
 		res, err := tx.ExecContext(ctx, `
 INSERT OR IGNORE INTO messages (id, conversation_id, source, sender_id, sender_name, is_self, type, text, subject, sent_at, mentions_me)
@@ -338,6 +339,11 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			}
 		}
 		n, _ := res.RowsAffected()
+		if n > 0 && m.Source == prioritySource && (m.NoReply || m.IsBot || m.Command != nil || m.ImageCount > 0) {
+			if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO reply_exclusions VALUES (?)", m.ID); err != nil {
+				return err
+			}
+		}
 		if history && n == 0 && m.Source == "extension:larkx:larkx" && m.Type == model.TypeCard &&
 			strings.HasPrefix(m.Text, "[卡片] ") && !strings.Contains(m.Text, `{"`) {
 			// Older SDK previews had a JSON suffix truncated after 2,000 characters.
@@ -407,6 +413,18 @@ WHERE source=? AND id=? AND last_message_at=? AND last_preview=substr(?,1,120)`,
 		incUnread := b2i(fresh && !m.IsSelf)
 		incMention := b2i(fresh && !m.IsSelf && m.MentionsMe)
 		isNewest := sent >= lastAt
+		if isNewest && c.Source == prioritySource && c.Source == m.Source {
+			usable := m.Type == model.TypeText && m.SenderID != "" && !m.IsBot && !m.NoReply && m.Command == nil && m.ImageCount == 0 &&
+				!strings.Contains(m.Text, "AI 代答") && !strings.HasPrefix(strings.TrimSpace(m.Text), "/")
+			// LarkAgentX timestamps have second precision. A new row can
+			// share the owner's read timestamp. Never auto-send in that case.
+			tie := sent == lastRead && !m.AlreadyRead && s.tri.IsFresh(m, now)
+			trigger := (fresh || tie) && !m.SentAt.After(now) && now.Sub(m.SentAt) <= 5*time.Minute && !s.tri.MessageIsAlert(m) && !s.tri.ConversationIsAlert(c) &&
+				(c.Kind == model.KindP2P || c.Kind == model.KindGroup && mentioned) && s.tri.Classify(c, m).Mode != "mute"
+			if err := arriveReply(ctx, tx, m, usable && !m.AlreadyRead && (m.IsSelf || trigger), tie || sent == lastAt); err != nil {
+				return err
+			}
+		}
 		if isNewest && m.IsSelf {
 			d, start, due = triage.Decision{}, 0, 0
 		} else if fresh && !m.IsSelf {
@@ -852,6 +870,9 @@ func (s *Store) MarkDone(ctx context.Context, id string, seenAt time.Time) error
 	}
 	stale := !seenAt.IsZero() && remaining > 0
 	if !stale {
+		if err := dismissReply(ctx, tx, id); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE conversations SET needs_attention = 0, triage_tier='', triage_mode='', triage_reason='', triage_start=0, triage_due=0 WHERE id = ?`, id); err != nil {
 			return err
 		}

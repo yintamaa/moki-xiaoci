@@ -55,6 +55,10 @@ func (s *Server) RunInboxTriage(ctx context.Context, local func(context.Context,
 		return triage.ClassifyBatch(ctx, path, model, items)
 	}
 	s.inbox.wake = make(chan struct{}, 1)
+	s.startReplies(ctx, func(ctx context.Context, instruction string) (string, error) {
+		raw, err := triage.InboxCompletion(ctx, path, defaultModel, instruction)
+		return string(raw), err
+	})
 	go func() {
 		timer := time.NewTimer(15 * time.Second)
 		defer timer.Stop()

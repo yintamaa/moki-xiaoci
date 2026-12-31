@@ -126,6 +126,10 @@ extensions:
 
 请求需要 `Idempotency-Key`。宿主把会话和请求键绑定到正文和原消息。普通发送使用稳定的 `request_key`，仅接受带消息引用的 `sent` 或 `already_delivered` 回执。话题回复使用稳定的 `client_id`，LarkAgentX 成功时返回空对象。消息记录随归档同步显示。结果不明时保留请求键，先核对原会话，不自动重发。重启后保留归档游标、消息和请求结果。账号授权的有效期另见上面的页面管理说明。
 
+## 飞书托管回复
+
+[托管](knowledge/feishu-replies.md)只使用 LarkAgentX 的普通文字发送能力。宿主保存每个聊天的模式、语气、授权版本和回执。开启与发送前分别调用 `connector.outbound.prepare`，核对唯一的本人选项、账号指纹、会话和范围。只读配置仍不能发送。缺少能力时不可开启，不能改用其他工具代发。明确授权后由 `connector.outbound.send` 接收本次请求，附 AI 标识。手动发送和工作流的授权不变。
+
 ## 两个宿主如何共用飞书插件
 
 [LarkAgentX 0.4.33](https://github.com/nwverse/persona-extensions/pull/2009) 在原有连接器上增加了 Persona 的 `contributes.messaging`。插件负责会话、历史、图片、表情、回复与附件，界面和交互由两个宿主各自实现。使用该版本的 Persona 可在设置里开启「消息」，选择飞书源。插件复用同一宿主中的连接器登录，每个账号需要独立数据目录。Persona 接口支持主聊天内引用，未提供远端未读数、已读回执和话题内独立回复列表。

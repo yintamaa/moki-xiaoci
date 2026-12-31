@@ -107,17 +107,18 @@ type ConnectorArchiveChat struct {
 }
 
 type ConnectorArchiveMessage struct {
-	ID         string    `json:"id"`
-	Position   string    `json:"position,omitempty"`
-	SenderID   string    `json:"sender_id,omitempty"`
-	SenderName string    `json:"sender_name,omitempty"`
-	SenderType string    `json:"sender_type,omitempty"`
-	Mine       bool      `json:"mine,omitempty"`
-	Mentioned  bool      `json:"mentioned,omitempty"`
-	Type       string    `json:"type,omitempty"`
-	Text       string    `json:"text,omitempty"`
-	At         time.Time `json:"at,omitzero"`
-	Media      []string  `json:"media,omitempty"`
+	ID           string    `json:"id"`
+	Position     string    `json:"position,omitempty"`
+	SenderID     string    `json:"sender_id,omitempty"`
+	SenderName   string    `json:"sender_name,omitempty"`
+	SenderType   string    `json:"sender_type,omitempty"`
+	Mine         bool      `json:"mine,omitempty"`
+	MentionedAll bool      `json:"mentioned_all,omitempty"`
+	Mentioned    bool      `json:"mentioned,omitempty"`
+	Type         string    `json:"type,omitempty"`
+	Text         string    `json:"text,omitempty"`
+	At           time.Time `json:"at,omitzero"`
+	Media        []string  `json:"media,omitempty"`
 }
 
 type ConnectorMediaParams struct {

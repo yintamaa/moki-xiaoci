@@ -240,6 +240,22 @@ final class HubBookTests: XCTestCase {
         }
         // Use the paired transport and the native web bridge on the same
         // fixture seen by the phone UI tests. Never run a real model here.
+        let replyPath = "conversations/extension%3Alarkx%3Alarkx%3Ac2FtcGxl/auto-reply"
+        let admin = ["x-lifeagent-admin": "1"]
+        let replies = try await client.send("/api/auto-replies", headers: admin)
+        let managedReplies = try XCTUnwrap(JSONSerialization.jsonObject(with: replies.data) as? [Object])
+        XCTAssertEqual(managedReplies.first?["mode"] as? String, "shadow")
+        let replyDetail = try await client.send("/api/" + replyPath, headers: admin)
+        let view = try XCTUnwrap(JSONSerialization.jsonObject(with: replyDetail.data) as? Object)
+        let state = try XCTUnwrap(view["state"] as? Object)
+        let turn = try XCTUnwrap(state["current"] as? Object)
+        XCTAssertEqual(turn["status"] as? String, "observed")
+        XCTAssertEqual(turn["actual"] as? String, "早呀")
+        XCTAssertEqual(view["writable"] as? Bool, false)
+        _ = try await post(replyPath, ["action": "stop", "revision": 1], status: 204)
+        let cleared = try await client.send("/api/auto-replies", headers: admin)
+        let after = try XCTUnwrap(JSONSerialization.jsonObject(with: cleared.data) as? [Object])
+        XCTAssertTrue(after.isEmpty)
         let board = try await client.send("/api/managed")
         let dashboard = try XCTUnwrap(JSONSerialization.jsonObject(with: board.data) as? Object)
         XCTAssertEqual(dashboard["can_manage"] as? Bool, true)

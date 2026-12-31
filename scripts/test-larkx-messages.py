@@ -54,7 +54,13 @@ def offline_plugin():
                 try:
                     on_message(self.pending.get(timeout=.1))
                 except queue.Empty:
-                    continue
+                    if Path("arrival").exists():
+                        sender, text = json.loads(Path("arrival").read_text())
+                        Path("arrival").unlink()
+                        pos = time.time_ns() // 1000
+                        event = _message(str(pos), "6001", "dm", pos, ME if sender == "self" else "u_a", text)
+                        event["at"] = time.time()
+                        on_message(event)
 
         def history(self, chat, positions):
             return [dict(_message("old"+chat+str(p), chat, CHATS[chat][0], p, "u_a", "历史记录 " + str(p)),
@@ -111,7 +117,7 @@ def offline_plugin():
     main.main()
 
 
-def stage(root, upstream, port, qr):
+def stage(root, upstream, port, qr, replies=False):
     pkg = root / "fixture"
     pkg.mkdir()
     shutil.copytree(upstream / "src", pkg / "src", ignore=shutil.ignore_patterns("__pycache__"))
@@ -145,10 +151,30 @@ def stage(root, upstream, port, qr):
     if qr:
         cfg["extensions"][0].pop("outbound_bindings")
         cfg["extensions"][0]["structured_qr"] = True
+    if replies:
+        # Only the local, deterministic stand-in can handle this isolated node.
+        model = root / "test-model"
+        model.write_text("""#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+if "--version" in sys.argv:
+    print("codex-cli 0.180.0")
+    sys.exit()
+if "--output-last-message" not in sys.argv:
+    sys.exit(2)
+assert "--ephemeral" in sys.argv and "read-only" in sys.argv
+prompt = sys.stdin.read()
+data = {"verdict": "allow"} if prompt.startswith("独立审查") else {"kind":"courtesy","text":"早呀"}
+Path(sys.argv[sys.argv.index("--output-last-message")+1]).write_text(json.dumps(data))
+""")
+        model.chmod(0o700)
+        cfg["node"] = {"enabled": True, "name": "local", "outside": {"disabled": True},
+                       "codex": {"enabled": True, "path": str(model)},
+                       **{key: {"enabled": False} for key in ("claude_code", "t3", "agy", "traecli")}}
     (root / "config.yaml").write_text(json.dumps(cfg))
 
 
-def run(root, binary, port, preview, qr):
+def run(root, binary, port, preview, qr, replies=False):
     url = "http://127.0.0.1:" + str(port)
     opener = build_opener(ProxyHandler({}))
 
@@ -169,7 +195,8 @@ def run(root, binary, port, preview, qr):
             return json.loads(raw) if raw else None
 
     def wait_for(fn):
-        for _ in range(150):
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
             if proc.poll() is not None:
                 raise RuntimeError("hub exited")
             try:
@@ -185,7 +212,7 @@ def run(root, binary, port, preview, qr):
     def hub(login="available"):
         nonlocal proc
         proc = subprocess.Popen([binary, "-config", "config.yaml"], cwd=root,
-                                env={"PATH": os.environ["PATH"], "HOME": str(root)})
+                                env={"PATH": os.environ["PATH"], "HOME": str(root), "TMPDIR": str(root)})
         try:
             if qr:
                 wait_for(lambda: any(c["name"] == "离线扫码演示（模拟确认）" and c.get("login") == login
@@ -203,11 +230,57 @@ def run(root, binary, port, preview, qr):
         return {base64.urlsafe_b64decode(c["id"].split(":")[-1]+"==").decode(): c
                 for c in rows} if len(rows) == 3 else None
 
+    def exercise_replies():
+        chat = wait_for(conversations)["6001"]["id"]
+        route = "conversations/" + chat + "/auto-reply"
+        view = lambda: api(route)
+        turn = lambda: view()["state"].get("current", {})
+        def change(action, **fields):
+            data = view()
+            api(route, dict(action=action, revision=data["state"]["revision"],
+                            binding=data["binding"], **fields), status=204)
+            # LarkAgentX serializes timestamps at second precision. Exercise a
+            # clearly post-grant event, not one in the authorization second.
+            if action == "configure":
+                now = time.time()
+                time.sleep(int(now) + 1.02 - now)
+        def arrive(text, sender="other"):
+            temp = root / "fixture" / "arrival.tmp"
+            temp.write_text(json.dumps([sender, text]))
+            temp.rename(temp.with_suffix(""))
+        assert view()["state"]["mode"] == "off" and view()["available"] and view()["writable"]
+        change("configure", mode="shadow")
+        arrive("早安")
+        wait_for(lambda: turn().get("status") == "observed")
+        arrive("早啊", "self")
+        wait_for(lambda: turn().get("actual") == "早啊")
+        assert not (root / "fixture" / "dispatches").exists()
+        change("configure", mode="confirm", tone="用简短口语")
+        arrive("你好")
+        wait_for(lambda: turn().get("status") == "pending")
+        change("send", message=turn()["id"], text="你好呀")
+        wait_for(lambda: turn().get("status") == "sent")
+        wait_for(lambda: len(api("conversations/" + chat + "/messages")) >= 6)
+        change("configure", mode="auto", confirm_auto=True)
+        arrive("早上好")
+        wait_for(lambda: turn().get("automatic") and turn().get("status") == "sent")
+        assert turn()["reference"]
+        arrive("请审批这笔款")
+        wait_for(lambda: turn().get("status") == "pending")
+        assert turn()["reason"] in ("risk", "timing")
+        change("stop")
+        assert api("auto-replies") == []
+        assert (root / "fixture" / "dispatches").read_text().splitlines() == ["6001", "6001"]
+        print("PASS: isolated shadow, owner comparison, edited approval, automatic receipt, risk hold, stop")
+
     proc = None
     with hub():
         if preview:
             print(url + "/#/messages  (offline only)", flush=True)
             proc.wait()
+            return
+        if replies:
+            exercise_replies()
             return
         if qr:
             base = "connections/extension:larkx:larkx/"
@@ -380,11 +453,14 @@ if __name__ == "__main__":
     parser.add_argument("upstream", type=Path)
     parser.add_argument("--preview", type=int, metavar="PORT")
     parser.add_argument("--qr", action="store_true", help="exercise native offline QR and manual sends")
+    parser.add_argument("--auto-reply", action="store_true", help="exercise managed replies with a tool-free offline model")
     args = parser.parse_args()
+    if args.qr and args.auto_reply:
+        parser.error("Use separate runs for QR and managed replies")
     with tempfile.TemporaryDirectory() as tmp:
         with socket.socket() as sock:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind(("127.0.0.1", args.preview or 0))
             port = sock.getsockname()[1]
-        stage(Path(tmp), args.upstream.resolve(), port, args.qr)
-        run(Path(tmp), args.binary.resolve(), port, args.preview, args.qr)
+        stage(Path(tmp), args.upstream.resolve(), port, args.qr, args.auto_reply)
+        run(Path(tmp), args.binary.resolve(), port, args.preview, args.qr, args.auto_reply)

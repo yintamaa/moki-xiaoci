@@ -61,6 +61,7 @@ type Server struct {
 
 	EditSettings func(*configedit.Change) (configedit.Snapshot, error)
 	inbox        inboxModel
+	replies      replyWorker
 	GitHubToken  string
 	manageMu     sync.Mutex
 	Controls     map[string]*connector.Control
@@ -99,6 +100,7 @@ func NewServer(st *store.Store, conns map[string]connector.Connector, stats map[
 	s := &Server{Controls: map[string]*connector.Control{}, Store: st, Connectors: conns, Statuses: stats, Static: static,
 		subs: map[*subscriber]struct{}{}, kick: make(chan string, 256)}
 	ctx, stop := context.WithCancel(context.Background())
+	s.replies.wake = make(chan struct{}, 1)
 	s.stopEvents, s.eventsDone = stop, make(chan struct{})
 	go s.fanout(ctx)
 	return s
@@ -115,6 +117,9 @@ func (s *Server) Close() {
 
 // Notify schedules a "changed" SSE event (coalesced to <= 2/s).
 func (s *Server) Notify(source string) {
+	if source == extension.LarkxSource {
+		s.replies.signal()
+	}
 	select {
 	case s.kick <- source:
 	default: // a flush is already pending; it will carry the latest seq
@@ -657,7 +662,9 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	status, msg := http.StatusNoContent, ""
 	var ref string
-	if manual {
+	if takeover := s.takeOverReply(ctx, conv); takeover != nil {
+		status, msg = http.StatusConflict, takeover.Error()
+	} else if manual {
 		ref, err = snd.(*extension.Archive).SendManual(ctx, conv.NativeID, replyID, body.Text, key, body.Fingerprint)
 	} else if keyed, ok := snd.(connector.KeyedSender); ok && key != "" {
 		err = keyed.SendOnce(ctx, conv.NativeID, replyID, body.Text, key)

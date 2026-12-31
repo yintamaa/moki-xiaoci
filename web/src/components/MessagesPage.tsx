@@ -7,7 +7,8 @@ import { InboxTriage } from "./InboxTriage";
 import { InboxFilters, inboxHistory, parseView } from "../packages/inbox";
 import { hasLocalChats } from "../packages/inbox/channels";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, req, subscribe } from "../api";
+import { ReplyDialog, useReplies, type Chat as ReplyChat } from "../packages/autoreply";
+import { api, ApiError, replyClient, req, subscribe } from "../api";
 import { InboxPriorities } from "./InboxPriorities";
 import { Hedgehog } from "../hedgehog/Hedgehog";
 import { ChannelGuide, FeishuLogin, FeishuRecovery } from "./ChannelGuide";
@@ -65,6 +66,10 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   const { receipts } = useFeishuDisplay();
   const [receipt, setReceipt] = useState<{ at: number }>();
   const [version, setVersion] = useState(0);
+  const [target, setTarget] = useState<ReplyChat | "list">();
+  const hasLark = sources.some(s => s.id === "extension:larkx:larkx");
+  const replies = useReplies(replyClient, version, hasLark || !!target);
+  const replyCount = replies.rows.filter(r => ["pending", "failed", "unknown", "sending"].includes(r.status)).length;
   const [notice, setNotice] = useState("");
   useEffect(() => {
     if (!notice) return;
@@ -286,10 +291,15 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
   };
   return (
     <div className={`page messages-page${selected ? " has-detail" : ""}`}>
+      {target && <ReplyDialog client={replyClient} chat={target === "list" ? undefined : target}
+        channels={() => { location.hash = "#/messages?channels=1"; }}
+        {...replies} choose={setTarget} close={() => setTarget(undefined)}/>}
       <header className={`page-head${loginSource || connectionNotice || !sources.length ? " connection-head" : ""}`}>
         <div className="page-title-row">
           <h1>{tr("消息")}</h1>
           <div className="page-title-actions">
+            <button className="btn btn-ghost channel-guide-button" aria-label={tr("飞书消息托管")} aria-haspopup="dialog"
+              onClick={() => { setTarget("list"); replies.refresh(); }}>{tr("托管")}{replyCount > 0 ? " · " + replyCount : ""}</button>
             {sources.length > 0 && <InboxTriage hasFeishu={sources.some(s => s.id === "extension:larkx:larkx" && s.state !== "disabled")} />}
             <ChannelGuide sourceState={sourceState} initiallyOpen={openChannels} sources={sources} refresh={loadSources} loginID={loginSource?.id} showSource={showSource} />
             {sources.length > 0 && <SourceStrip sources={sources} active={filters.length === 1 ? filters[0] : undefined} onPick={(id) => filter(id ? [id] : [])} />}
@@ -376,7 +386,8 @@ export function MessagesPage({ openChannels, onCounts, jumpTo, onJumped, agentRe
             {selected ? (
               <>
                 <button className="back-mobile" onClick={() => history.state?.inboxDetail ? history.back() : setSelected(null)}>{tr("← 返回")}</button>
-                <Thread pending={workflowInbox[selected.id]} key={selected.id} conv={selected}
+                <Thread replyKnown={replies.loaded} replyRow={replies.rows.find(r => r.id === selected.id)} onReplySettings={() => setTarget(selected)}
+                  pending={workflowInbox[selected.id]} key={selected.id} conv={selected}
                   receipt={receipt} onNotice={setNotice}
                   source={selectedSource} version={version} onDone={done} onSent={() => { loadList(); loadCounts(); loadSources(); }}
                   agentReady={agentReady} onHandoff={onHandoff} />

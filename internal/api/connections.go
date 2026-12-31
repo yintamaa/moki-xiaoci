@@ -51,6 +51,9 @@ func workbenchManagement(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 func (s *Server) registerConnections(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/auto-replies", workbenchManagement(s.replyList))
+	mux.HandleFunc("GET /api/conversations/{id}/auto-reply", workbenchManagement(s.replyView))
+	mux.HandleFunc("POST /api/conversations/{id}/auto-reply", workbenchManagement(s.replyAction))
 	mux.HandleFunc("GET /api/connections", workbenchManagement(s.connections))
 	mux.HandleFunc("POST /api/connections/{id}/{action}", workbenchManagement(s.changeConnection))
 	mux.HandleFunc("POST /api/conversations/{id}/attachment", workbenchManagement(s.sendAttachment))

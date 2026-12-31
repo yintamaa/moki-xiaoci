@@ -32,6 +32,8 @@ import (
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/internal/work"
+	"github.com/yintamaa/life-agent/pkg/autoreply"
+	"github.com/yintamaa/life-agent/pkg/channel"
 	"github.com/yintamaa/life-agent/pkg/memory"
 	"github.com/yintamaa/life-agent/pkg/pairing"
 	"github.com/yintamaa/life-agent/pkg/priority"
@@ -161,7 +163,18 @@ func TestPhoneSimulator(t *testing.T) {
 	_, err = db.AppendTaskEvent(ctx, mainID, "today_context", map[string]any{"check_in": snapshot}, time.Now())
 	must(t, err)
 	offline := os.Getenv("MOKI_TEST_SECOND_OFFLINE")
+	const replyChat = "extension:larkx:larkx:c2FtcGxl"
+	const replyPath = "/api/conversations/" + replyChat + "/auto-reply"
 	if offline != "" {
+		// A disconnected, synthetic conversation. No connector or model is
+		// installed. The only permitted change is revoking its observation grant.
+		must(t, db.UpsertConversation(ctx, channel.Conversation{ID: replyChat, Source: "extension:larkx:larkx", NativeID: "sample", Kind: "p2p", Platform: "feishu", Title: "托管样例"}))
+		must(t, db.ChangeReply(ctx, replyChat, 0, func(p *store.ReplySettings) error {
+			p.Binding = "isolated"
+			p.Mode = autoreply.Shadow
+			p.Current = &autoreply.Turn{ID: "sample", At: time.Now().UnixMilli(), Incoming: "早安", Draft: "早上好", Actual: "早呀", Status: autoreply.Observed}
+			return nil
+		}))
 		db.OnChange = app.Notify
 		// The second device will review this same preference in its next
 		// question. Use real event sequence numbers for the example link.
@@ -344,6 +357,24 @@ func TestPhoneSimulator(t *testing.T) {
 		// Only the second isolated Hub has a manager phone and a paired
 		// temporary project node. Never grant the general management API.
 		if manager && offline != "" {
+			if r.Method == http.MethodGet && (r.URL.Path == "/api/auto-replies" || r.URL.Path == replyPath) {
+				phone(true, w, r)
+				return
+			}
+			if r.Method == http.MethodPost && r.URL.Path == replyPath {
+				var op struct {
+					Action   string `json:"action"`
+					Revision int64  `json:"revision"`
+				}
+				if json.NewDecoder(r.Body).Decode(&op) != nil || op.Action != "stop" || op.Revision != 1 {
+					http.Error(w, "only revoke the sample grant", 403)
+					return
+				}
+				data, _ := json.Marshal(op)
+				r.Body = io.NopCloser(bytes.NewReader(data))
+				phone(true, w, r)
+				return
+			}
 			// Preserve the approved device's permission on the dashboard.
 			// Only the linked Swift test can act on the one prepared job.
 			// Project creation and real execution stay disabled here.

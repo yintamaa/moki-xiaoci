@@ -65,7 +65,7 @@ test-packages:
 		mkdir -p "$$root/$$name/pkg"; \
 		cp -R "$$dir" "$$root/$$name/pkg/$$name"; \
 		case "$$name" in \
-			managed|note) cp -R pkg/agentjson "$$root/$$name/pkg/" ;; \
+			managed|note|autoreply) cp -R pkg/agentjson "$$root/$$name/pkg/" ;; \
 			hubupdate|nodeupdate) cp -R pkg/localproc "$$root/$$name/pkg/" ;; \
 			agent|firststart|meegle|traediag) cp -R pkg/toolcmd "$$root/$$name/pkg/" ;; \
 		esac; \

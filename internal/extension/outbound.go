@@ -176,7 +176,7 @@ func (a *Archive) SendOnce(ctx context.Context, chat, reply, text, key string) e
 	if reply != "" || !a.CanSendTo(chat) {
 		return connector.ErrSendUnsupported
 	}
-	_, err := a.deliver(ctx, chat, text, key, "", "")
+	_, err := a.deliver(ctx, chat, text, key, "", "", nil)
 	return err
 }
 
@@ -199,10 +199,38 @@ func (a *Archive) SendManual(ctx context.Context, chat, reply, text, key, finger
 		a.login.mu.Lock()
 		defer a.login.mu.Unlock()
 	}
-	return a.deliver(ctx, chat, text, key, fingerprint, thread)
+	return a.deliver(ctx, chat, text, key, fingerprint, thread, nil)
 }
 
-func (a *Archive) deliver(ctx context.Context, chat, text, key, fingerprint, thread string) (string, error) {
+// PrepareDelegation checks the owner's actual account, chat and scope. A
+// read-only configuration may observe, but cannot use the send path below.
+func (a *Archive) PrepareDelegation(ctx context.Context, chat, kind string) (string, bool, error) {
+	s := a.live.Load()
+	if s == nil || a.ID() != LarkxSource || !validThreadPart(chat) || !slices.Contains(a.pkg.Connector.Capabilities, "outbound_send") {
+		return "", false, connector.ErrSendUnsupported
+	}
+	req := outboundRequest{Contribution: s.contribution, Channel: s.contribution, Target: chat, Text: "probe"}
+	var plan outboundPlan
+	if err := s.invoke(ctx, "connector.outbound.prepare", req, &plan); err != nil || a.live.Load() != s {
+		return "", false, connector.ErrSendUnsupported
+	}
+	key, binding := plan.ownerOption(chat)
+	if binding == "" || !(kind == connector.KindP2P && plan.Options[0].ChatScope == "owner_dm" || kind == connector.KindGroup && plan.Options[0].ChatScope == "group") {
+		return "", false, connector.ErrSendUnsupported
+	}
+	return binding, a.pkg.manualSend || a.pkg.bindings[chat] == key, nil
+}
+
+// SendDelegated has no unscoped fallback. The host must durably claim the exact
+// reviewed body under a separate grant after the final provider check.
+func (a *Archive) SendDelegated(ctx context.Context, chat, text, key, fingerprint string, claim func() error) (string, error) {
+	if a.ID() != LarkxSource || claim == nil || fingerprint == "" || !validThreadPart(chat) || !slices.Contains(a.pkg.Connector.Capabilities, "outbound_send") {
+		return "", connector.ErrSendUnsupported
+	}
+	return a.deliver(ctx, chat, text, key, fingerprint, "", claim)
+}
+
+func (a *Archive) deliver(ctx context.Context, chat, text, key, fingerprint, thread string, claim func() error) (string, error) {
 	s := a.live.Load()
 	if s == nil || strings.TrimSpace(key) == "" {
 		return "", connector.ErrSendUnsupported
@@ -254,6 +282,14 @@ func (a *Archive) deliver(ctx context.Context, chat, text, key, fingerprint, thr
 	var receipt struct {
 		Outcome    string `json:"outcome"`
 		MessageRef string `json:"message_ref"`
+	}
+	if claim != nil {
+		if !a.pkg.manualSend && a.pkg.bindings[chat] != binding {
+			return "", connector.ErrSendUnsupported
+		}
+		if err := claim(); err != nil {
+			return "", err
+		}
 	}
 	err := s.invoke(ctx, "connector.outbound.send", req, &receipt)
 	s.wake()

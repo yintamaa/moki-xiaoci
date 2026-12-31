@@ -1,6 +1,7 @@
 import { tr } from "@life-agent/language/locale";
 import { request, nativeEvents, pairedPhone } from "./packages/phone";
 import { desk } from "./lib/desktop";
+import type { Client as ReplyClient, Summary as ReplySummary, View as ReplyView } from "./packages/autoreply";
 import { listReader, snapshotReader } from "./packages/session-sync/feeds";
 import type { ItemRef } from "./packages/priority";
 import type { DialoguePage, DialogueRequest } from "./packages/session-search";
@@ -116,6 +117,11 @@ export interface Connection extends Source {
 export type LoginPrompt = { issuer?: string; flow?: string; png?: string; expires_at?: number; url?: string; user_code?: string; interval?: number; done?: boolean };
 export type Commands = { agent: string; prefix: string; default_agent: string; runtime: string };
 const admin = { "X-Lifeagent-Admin": "1" };
+export const replyClient: ReplyClient = {
+  list: () => req<ReplySummary[]>("/api/auto-replies", { headers: admin }),
+  read: id => req<ReplyView>(`/api/conversations/${enc(id)}/auto-reply`, { headers: admin }),
+  change: (id, cmd) => postJSON<void>(`/api/conversations/${enc(id)}/auto-reply`, cmd, admin),
+};
 const projectURL = "/api/nodes/projects";
 const workspaceURL = "/api/nodes/workspaces";
 export const folderActions: import("./packages/workspace-picker").FolderActions<NodeStatus> = {

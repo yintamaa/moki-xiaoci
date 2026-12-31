@@ -84,6 +84,8 @@ type Message struct {
 	MentionsMe     bool      `json:"mentions_me"`
 	// IsBot is a hint for triage (alert bots, notification accounts).
 	IsBot bool `json:"-"`
+	// NoReply excludes non-human content and broadcast mentions from delegated replies.
+	NoReply bool `json:"-"`
 	// AlreadyRead: the platform says you've seen it (e.g. IMAP \Seen), so it
 	// must not raise unread / needs-attention.
 	AlreadyRead bool `json:"-"`

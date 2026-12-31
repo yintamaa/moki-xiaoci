@@ -13,6 +13,7 @@ import { Contribute } from "./Knowledge";
 import { FeishuBody, feishuPreview, messagePreview, FeishuSettings, useFeishuDisplay } from "./FeishuContent";
 import { EmojiPicker, FeishuReactions, useEmotions, type Emotions } from "./FeishuReactions";
 import { inlineEmotions } from "../lib/feishuEmoji";
+import { ReplyLink, type Summary as ReplySummary } from "../packages/autoreply";
 import { MessageRules } from "./MessageRules";
 import { ListPlus, ArrowDown, Workflow, Bot, Check, Copy, ExternalLink, FileText, Image as ImageIcon, Link2, Mic, Reply, SendHorizontal, Video, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -29,7 +30,10 @@ const TYPE_ICON: Partial<Record<Message["type"], typeof FileText>> = {
   image: ImageIcon, file: FileText, voice: Mic, video: Video, link: Link2,
 };
 
-export function Thread({ conv, source, pending = 0, version, onDone, onSent, agentReady = false, onHandoff, receipt, onNotice }: {
+export function Thread({ conv, source, replyRow, replyKnown, onReplySettings, pending = 0, version, onDone, onSent, agentReady = false, onHandoff, receipt, onNotice }: {
+  replyKnown?: boolean;
+  replyRow?: ReplySummary;
+  onReplySettings?: () => void;
   receipt?: { at: number };
   onNotice: (text: string) => void;
   conv: Conversation;
@@ -292,6 +296,7 @@ export function Thread({ conv, source, pending = 0, version, onDone, onSent, age
         </div>
       </header>
 
+      {larkx && onReplySettings && <ReplyLink known={replyKnown} row={replyRow} open={onReplySettings}/>}
       <TriageHint conv={conv} />
       {pending > 0 && <a className="thread-review" href={`#/agents?tab=runs&conversation=${encodeURIComponent(conv.id)}`}>
         <Workflow size={14} />{tr("此会话有")} {pending} {tr("项工作流待确认")}<span>{tr("查看记录 →")}</span>

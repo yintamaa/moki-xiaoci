@@ -128,3 +128,47 @@ func TestReplyThread(t *testing.T) {
 		}
 	}
 }
+
+func TestDelegatedDeliveryRequiresFreshGrant(t *testing.T) {
+	p, err := Inspect(Config{Dir: fixture(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	proc, err := p.start(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proc.close()
+	p.ID, p.Connector.ID = "larkx", "larkx"
+	p.Connector.Capabilities = append(p.Connector.Capabilities, "outbound_send")
+	a := &Archive{pkg: p}
+	a.live.Store(proc)
+	token, writable, err := a.PrepareDelegation(ctx, "c", "p2p")
+	if err != nil || writable || token == "" {
+		t.Fatal(token, writable, err)
+	}
+	if _, _, err = a.PrepareDelegation(ctx, "c", "group"); err == nil {
+		t.Fatal("scope changed")
+	}
+	calls := 0
+	claim := func() error { calls++; return nil }
+	if _, err = a.SendDelegated(ctx, "c", "text", "id", token, claim); err == nil || calls != 0 {
+		t.Fatal("read-only bypass")
+	}
+	p.manualSend = true
+	if _, err = a.SendDelegated(ctx, "c", "switch", "id", token, claim); err == nil || calls != 0 {
+		t.Fatal("binding changed")
+	}
+	if _, err = a.SendDelegated(ctx, "c", "text", "id", token, nil); err == nil {
+		t.Fatal("claim missing")
+	}
+	refused := errors.New("revoked")
+	if _, err = a.SendDelegated(ctx, "c", "text", "id", token, func() error { return refused }); err != refused {
+		t.Fatal(err)
+	}
+	ref, err := a.SendDelegated(ctx, "c", "text", "id", token, claim)
+	if err != nil || ref != "m" || calls != 1 || a.CanSendTo("c") {
+		t.Fatal(err, ref, calls)
+	}
+}

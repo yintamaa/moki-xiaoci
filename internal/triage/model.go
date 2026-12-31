@@ -57,6 +57,16 @@ func ClassifyBatch(ctx context.Context, path, model string, items []Input) (map[
 	if err != nil {
 		return nil, err
 	}
+	b, err := InboxCompletion(ctx, path, model, prompt+string(data))
+	if err != nil {
+		return nil, err
+	}
+	return parseResults(b, len(items))
+}
+
+// InboxCompletion is shared by two separately authorized inbox features. It
+// grants no project, tool, app, web or persistent session access to either.
+func InboxCompletion(ctx context.Context, path, model, instruction string) ([]byte, error) {
 	dir, err := os.MkdirTemp("", "life-triage-")
 	if err != nil {
 		return nil, err
@@ -72,15 +82,14 @@ func ClassifyBatch(ctx context.Context, path, model string, items []Input) (map[
 	cmd := toolcmd.CommandContext(ctx, path, append(args, "--output-last-message", out, "-")...)
 	cmd.Dir = dir
 	cmd.WaitDelay = 2 * time.Second
-	cmd.Stdin = strings.NewReader(prompt + string(data))
+	cmd.Stdin = strings.NewReader(instruction)
 	if err := cmd.Run(); err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(out)
-	if err != nil {
-		return nil, err
+	if stat, err := os.Stat(out); err != nil || stat.Size() > 128<<10 {
+		return nil, errors.New("模型结果不可用")
 	}
-	return parseResults(b, len(items))
+	return os.ReadFile(out)
 }
 
 func parseResults(b []byte, n int) (map[int]Result, error) {

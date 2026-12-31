@@ -4,6 +4,8 @@
 
 ## 能力包的移植与验收
 
+[飞书回复](feishu-replies.md#实现和复验)由 [autoreply](../../pkg/autoreply) 提供语气、草稿和发送状态机，依赖标准库及 [agentjson](../../pkg/agentjson)。用 `autoreply.Compose(ctx, call, input, mode)` 注入模型。宿主核对授权并持久化，扩展核对目标并投递。[界面](../../web/src/packages/autoreply)依赖 React、lucide-react、共享语言包和局部 CSS，向 `ReplyDialog` 注入客户端与会话，列表更新用 `useReplies`。
+
 [Windows 与跨平台复用](windows.md) 列出平台差异、公开调用与验证方法。工作台页面、授权、调度和数据协议三端共用。操作系统的文件、进程和本机桌面交互分别由 `pkg/localproc`、`pkg/localpath`、`pkg/toolcmd` 与 `pkg/desktop` 处理。Windows 版使用现有模块 `golang.org/x/sys/windows`，随程序静态编译。
 
 **飞书项目与代码托管**见 [TASK-167](../../tasks/context/TASK-167.md)。[pkg/meegle](../../pkg/meegle) 与 [pkg/githubpr](../../pkg/githubpr) 只用 Go 标准库，可分别运行单包测试。前者用 `meegle.Resolve(ctx, exe, project, slug, input)` 核对链接，`meegle.Read(ctx, exe, project, id, false)` 查询后调用 `item.Fields()` 给只读流程使用。交付入口显式请求描述。后者构造 `githubpr.Request`，由宿主传入执行 `gh api --hostname github.com` 的函数，按阶段调用 Create、Check、Merge、MergedCommit。宿主控制授权、项目、源分支独占、命令执行、审批、去重、持久化及 Git 回读。上游命令和恢复路径见[交付说明](meego-delivery.md)。
