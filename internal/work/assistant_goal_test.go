@@ -100,7 +100,7 @@ func TestAssistantGoalCompare(t *testing.T) {
 	manager, db, _ := assistantRig(t, func(spec agent.Spec) string {
 		if strings.Contains(spec.Prompt, "## 便签任务") {
 			if spec.ReadOnly && spec.Model == "large" && strings.Contains(spec.Prompt, "同一测试集") {
-				return "核实通过\nLESSON_OK"
+				return "REVIEW_PASS\n核实通过\nLESSON_OK"
 			}
 			return "测试通过"
 		}

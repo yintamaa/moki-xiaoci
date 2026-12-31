@@ -74,6 +74,10 @@ func TestStoredNoteEvidence(t *testing.T) {
 		t.Fatal("accepted without evidence")
 	}
 	decision.Checks[0].Evidence = "passed"
+	if _, err := current.Decide(decision); err == nil {
+		t.Fatal("bare verdict accepted")
+	}
+	decision.Checks[0].Evidence = "go test ./pkg/note passed"
 	patch, err := current.Decide(decision)
 	if err != nil || current.Verified() {
 		t.Fatal(current, err)
@@ -102,5 +106,18 @@ func TestAlignChecks(t *testing.T) {
 	got, err = n.AlignChecks([]Check{{Criterion: "第一条", Met: true}, {Criterion: "第二条", Met: true}})
 	if err != nil || got[0].Criterion != "a" || got[1].Criterion != "b" {
 		t.Fatalf("paraphrase aligns by order: %+v %v", got, err)
+	}
+}
+
+func TestRoleCannotRelabelEvidence(t *testing.T) {
+	n := Note{State: Review, DoneWhen: []string{"断网重试", "旧版升级"}}
+	d := Decision{Successful: true, RequireEvidence: true, Verdict: Accepted, Checks: []Check{{Criterion: "首页", Met: true, Evidence: "首页可见"}, {Criterion: "设置", Met: true, Evidence: "设置可见"}}}
+	if _, err := n.Decide(d); err == nil {
+		t.Fatal("unrelated checks accepted")
+	}
+	d.Checks[0].Criterion = "旧版升级"
+	d.Checks[1].Criterion = "断网重试"
+	if _, err := n.Decide(d); err != nil {
+		t.Fatal(err)
 	}
 }

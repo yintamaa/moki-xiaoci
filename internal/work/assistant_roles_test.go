@@ -17,6 +17,12 @@ func TestAssistantRoleTeam(t *testing.T) {
 		if strings.Contains(spec.Prompt, "你是「小刺」") {
 			return "```xiaoci\n" + `[{"op":"start","role_id":"` + worker.ID + `","title":"交付","instruction":"做分页","done_when":["翻页正常"]}]` + "\n```"
 		}
+		if spec.ReadOnly {
+			if spec.SessionID == "" {
+				return "REVIEW_BLOCK\n缺翻页测试"
+			}
+			return "REVIEW_PASS\n复查翻页测试通过"
+		}
 		return "验收材料：翻页测试通过"
 	})
 	save := func(id, name, kind, notes string) store.Template {
@@ -75,7 +81,7 @@ func TestAssistantRoleTeam(t *testing.T) {
 		_, err := manager.applyAction(ctx, main, action{Op: "review", Note: note.ID, Verdict: "accepted", Checks: []store.Check{{Criterion: note.DoneWhen[0], Met: true, Evidence: evidence}}})
 		return err
 	}
-	if pass(original, "完成") == nil || pass(review, "") == nil || manager.Continue(ctx, original.TaskID, "修改") == nil {
+	if pass(original, "完成") == nil || pass(review, "") == nil || pass(review, "误判为通过") == nil || manager.Continue(ctx, original.TaskID, "修改") == nil {
 		t.Fatal("review bypassed")
 	}
 	save(reviewer.ID, reviewer.Name, "reviewer", "新版说明")
