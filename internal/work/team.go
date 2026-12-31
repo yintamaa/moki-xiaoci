@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -130,19 +129,13 @@ func orName(title, name string) string {
 	return name
 }
 
-var planRe = regexp.MustCompile("(?s)```team-plan[ \\t]*\\r?\\n(.*?)```")
-
-// parsePlan extracts the last ```team-plan block. found=false: no block.
+// A quoted example in prose must never start a team.
 func parsePlan(result string) (plan store.TeamPlan, found bool, err error) {
-	if i := strings.LastIndex(result, "```team-plan"); i >= 0 && !strings.Contains(result[i+len("```team-plan"):], "```") {
-		return plan, true, errors.New("team-plan 未闭合，请重新输出完整计划并补齐结束标记")
+	body, _, _, found, err := agentjson.Block(result, "team-plan")
+	if !found || err != nil {
+		return plan, found, err
 	}
-	all := planRe.FindAllStringSubmatch(result, -1)
-	if len(all) == 0 {
-		return plan, false, nil
-	}
-	body := strings.TrimSpace(all[len(all)-1][1])
-	if err := agentjson.Decode(body, &plan); err != nil {
+	if err := agentjson.DecodeReply(body, &plan); err != nil {
 		return plan, true, fmt.Errorf("team-plan 不是合法的 JSON：%v", err)
 	}
 	return plan, true, nil

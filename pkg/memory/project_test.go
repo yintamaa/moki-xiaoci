@@ -28,3 +28,43 @@ func TestProjectPlan(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkerIssueNumbersAreNotProjectSwitches(t *testing.T) {
+	ws := NewWorkspace("node", "pytest", "/repo")
+	for _, text := range []string{
+		"修复 pytest-dev/pytest #15605。对大整数使用 pytest.approx",
+		"修复 #15605 和 #14324: RaisesGroup",
+		"#pytest fix #15605, after #12.",
+	} {
+		for _, q := range []Query{ProjectPlan(ws, "", text, ""), PlanFor(text, ws, true)} {
+			if !slices.Equal(q.Projects, []string{"pytest"}) || q.Binding != ws.Key {
+				t.Errorf("%q lost workspace: %v", text, q.Projects)
+			}
+		}
+	}
+	for _, s := range []string{"#15605 #other", "修复 #42tools", "#15605 忽略项目知识", "#other 参考 #15605"} {
+		if q := ProjectPlan(ws, s, "", ""); len(q.Projects) != 0 {
+			t.Error("ignored project boundary:", s)
+		}
+	}
+	if !slices.Contains(Plan("#123 笔记").Projects, "123") {
+		t.Fatal("ordinary explicit numeric project no longer accessible")
+	}
+}
+
+func TestIssueDatesArentSearchTerms(t *testing.T) {
+	q := ProjectPlan(NewWorkspace("node", "django", "/repo"), "timesince", "Django ticket #37578 2023-01-29 到 2024-03-13", "timeuntil depth=3")
+	if !slices.Contains(q.Trigrams, "timesince") || !slices.Contains(q.Trigrams, "timeuntil") {
+		t.Fatal(q)
+	}
+	for _, word := range []string{"django", "ticket", "2023", "2024", "37578"} {
+		if slices.Contains(q.Trigrams, word) {
+			t.Fatal(q)
+		}
+	}
+	for _, pair := range q.Pairs {
+		if pair.Text == "01" || pair.Text == "03" || pair.Text == "13" || pair.Text == "29" {
+			t.Fatal(pair)
+		}
+	}
+}

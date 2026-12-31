@@ -32,7 +32,7 @@ type Decision struct {
 
 func parsePlan(text string) ([]Step, string, error) {
 	var p plan
-	if err := agentjson.Decode(text, &p); err != nil {
+	if err := agentjson.DecodeReply(text, &p); err != nil {
 		return nil, "", err
 	}
 	if strings.TrimSpace(p.Blocked) != "" && len(p.Items) == 0 {
@@ -66,7 +66,11 @@ func ReadDecision(text, version, operation string) (Decision, error) {
 	if operation != "" && !strings.HasPrefix(strings.TrimSpace(text), "{") {
 		return d, errors.New("测试插件须返回一个完整 JSON 对象")
 	}
-	if err := agentjson.Decode(text, &d); err != nil {
+	decode := agentjson.DecodeReply[Decision]
+	if operation != "" {
+		decode = agentjson.Decode[Decision]
+	}
+	if err := decode(text, &d); err != nil {
 		return d, err
 	}
 	if version == "" || d.Version != version || d.Operation != operation {
@@ -168,7 +172,14 @@ func (r *Run) Result(text string, now time.Time) {
 	}
 	switch s.Kind {
 	case Plan:
-		items, blocked, err := parsePlan(text)
+		var items []Step
+		var blocked string
+		var err error
+		if r.Project.Mode == Git {
+			items, blocked, err = groups(text, r.Criteria)
+		} else {
+			items, blocked, err = parsePlan(text)
+		}
 		if err != nil {
 			r.invalid(err, now)
 			return
@@ -181,7 +192,7 @@ func (r *Run) Result(text string, now time.Time) {
 		r.testStages()
 		r.Complete(fmt.Sprintf("已拆成 %d 项工作", len(items)), now)
 	case Execute:
-		if strings.HasPrefix(text, "BLOCKED:") {
+		if verdict := strings.ToUpper(text); strings.HasPrefix(verdict, "BLOCKED:") || strings.HasPrefix(verdict, "BLOCKED：") || strings.HasPrefix(verdict, "REVIEW_BLOCK") {
 			r.Block(text, now)
 			return
 		}
@@ -290,6 +301,11 @@ func (r *Run) Evidence() error {
 			s.Kind == Receipt && s.Operation == "" {
 			break
 		}
+		if s.Kind == Test || s.Kind == Review {
+			if err := checkCoverage(r.Criteria, s.Output); err != nil {
+				return err
+			}
+		}
 		need--
 	}
 	if need >= 0 {
@@ -344,7 +360,11 @@ func (r *Run) Control(q Command, now time.Time) error {
 			r.repeat()
 		}
 		if q.Feedback != "" {
-			r.Feedback = q.Feedback
+			if step := r.Step(); step.Kind == Test {
+				step.Instruction = q.Feedback
+			} else {
+				r.Feedback = q.Feedback
+			}
 		}
 		r.Retries++
 		r.Deadline, r.State, r.Problem, r.Waiting = next, Running, "", ""
@@ -387,33 +407,5 @@ func (r *Run) Control(q Command, now time.Time) error {
 		return errors.New("当前状态不能这样操作，请刷新核对")
 	}
 	r.Interventions++
-	return nil
-}
-
-func criteriaCount(criteria string) int {
-	count := 0
-	for line := range strings.SplitSeq(criteria, "\n") {
-		if strings.TrimSpace(line) != "" {
-			count++
-		}
-	}
-	return count
-}
-
-func checkCoverage(criteria, evidence string) error {
-	count := criteriaCount(criteria)
-	if count <= 1 {
-		return nil
-	}
-	lines := strings.Split(evidence, "\n")
-	if len(lines) != count {
-		return fmt.Errorf("验收共 %d 项，请按顺序逐项返回编号和核查依据，每项一行", count)
-	}
-	for i, line := range lines {
-		body, ok := strings.CutPrefix(strings.TrimSpace(line), fmt.Sprintf("%d.", i+1))
-		if !ok || agentjson.BareVerdict(body) {
-			return fmt.Errorf("缺少第 %d 项的序号或具体核查依据", i+1)
-		}
-	}
 	return nil
 }

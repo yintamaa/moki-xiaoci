@@ -171,6 +171,9 @@ func (c *Codex) runInteractive(ctx context.Context, s Spec, emit func(Event)) (e
 		}
 		s.Workdir = dir
 	}
+	if s.NativeHints != nil {
+		s.Prompt = s.NativeHints(ctx, s.Workdir) + s.Prompt
+	}
 	return c.interactiveTurn(ctx, s, emit)
 }
 
@@ -180,8 +183,7 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := toolcmd.CommandContext(ctx, c.path(), "app-server")
-	cmd.Dir = s.Workdir
-	cmd.Env = append(os.Environ(), s.Env...)
+	s.configure(cmd)
 	inheritChatProxy(ctx, cmd)
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -202,8 +204,12 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 		sc.Buffer(nil, 32<<20)
 		for sc.Scan() {
 			var m nativeRequest
-			if json.Unmarshal(sc.Bytes(), &m) != nil {
+			line := eventLine(sc.Bytes())
+			if len(line) == 0 || line[0] != '{' {
 				continue
+			}
+			if json.Unmarshal(line, &m) != nil {
+				return
 			}
 			select {
 			case messages <- m:

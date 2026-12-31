@@ -7,6 +7,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/yintamaa/life-agent/pkg/agentjson"
 )
 
 type Digest struct {
@@ -114,9 +116,7 @@ func (s *Store) FinishDigest(ctx context.Context, id, result string, ok bool) er
 		state = "invalid"
 		var ideas []Knowledge
 		raw := strings.TrimSpace(result)
-		raw = strings.TrimPrefix(raw, "```json")
-		raw = strings.TrimSpace(strings.Trim(strings.TrimSpace(raw), "`"))
-		if len(raw) <= 64000 && strings.HasPrefix(raw, "[") && json.Unmarshal([]byte(raw), &ideas) == nil && len(ideas) <= 8 {
+		if len(raw) <= 64000 && agentjson.DecodeReply(raw, &ideas) == nil && len(ideas) <= 8 {
 			for i := range ideas {
 				k := &ideas[i]
 				k.Source = "模型复盘 · " + id

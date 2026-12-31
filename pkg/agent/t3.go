@@ -35,7 +35,7 @@ func (t *T3) project(ctx context.Context, s Spec) error {
 	defer cancel()
 	if s.SessionID == "" {
 		cmd := toolcmd.CommandContext(ctx, t.path(), "project", "add", s.Workdir)
-		cmd.Dir = s.Workdir
+		s.configure(cmd)
 		var diag strings.Builder
 		// T3 v0.1.11 reports an already registered workspace on stdout.
 		// Use the same bounded writer for both pipes, including older CLIs.
@@ -47,7 +47,7 @@ func (t *T3) project(ctx context.Context, s Spec) error {
 		return nil
 	}
 	cmd := toolcmd.CommandContext(ctx, t.path(), "thread", "list", "--project", s.Workdir, "--json")
-	cmd.Dir = s.Workdir
+	s.configure(cmd)
 	out, err := cmd.Output()
 	var list []struct {
 		ID     string `json:"threadId"`
@@ -90,7 +90,7 @@ func (t *T3) Run(ctx context.Context, s Spec, emit func(Event)) error {
 		args = append(args, s.Workdir, "-")
 	}
 	cmd := toolcmd.CommandContext(ctx, t.path(), args...)
-	cmd.Dir = s.Workdir
+	s.configure(cmd)
 	cmd.Stdin = strings.NewReader(s.Prompt)
 	out, err := cmd.Output()
 	if ctx.Err() != nil {

@@ -46,7 +46,7 @@ func (m *Manager) goalPrompt(ctx context.Context, goal *store.AssistantGoal) str
 	var out strings.Builder
 	fmt.Fprintf(&out, "\n## 持续目标（第 %d/%d 轮）\n%s\n", goal.Turns, goal.Limit, goal.Target)
 	out.WriteString(`持续推进到能交付。每轮先看已有证据，只做下一步，禁止重复派活。用户追加要求优先。需要授权或关键决策用 ask，等待审批时不要绕过。不要自行发布、发送消息或改变权限。
-复核岗禁止填 specialty。派复核时用 lesson 提交一句含适用条件的候选经验。若下方有已核对经验，finish 优先填 lesson_review（对应复核便签 ID）与 winner（对应执行便签 ID），系统直接引用该经验，不要改写。否则填 lesson 留作草稿。
+复核岗禁止填 specialty、lesson 或转述前序结论。系统直接提供原任务和原标准。若下方有已核对经验，finish 优先填 lesson_review（对应复核便签 ID）与 winner（对应执行便签 ID），系统直接引用该经验，不要改写。否则填 lesson 留作草稿。
 先决定分工：持续推进模式下简单目标自行完成。能独立开始和验收的工作同一轮并行 start，有依赖或写入冲突的按顺序执行。优先按角色分派，给出停止条件，证据冲突时让执行者交回主控。每次 start 填 tier 和 route_reason（简短说明选择依据）：明确、低风险的重复工作用 routine，常规实现 standard，疑难分析、关键决策与复核 complex。仅由宿主按预设映射模型，不可自行指定模型。若档位不可用，报告原因，核对后可用 standard 重派。
 交付时先给用户说明结果、验证和遗留问题，最后单独用 xiaoci 数组 [{"op":"finish","evidence":"具体交付物和验证结果","lesson":"可复用的步骤及适用条件","winner":"选中的执行便签 ID"}]。所有便签须先关闭。未验证的结论不要当成证据。
 `)
@@ -75,8 +75,12 @@ func (m *Manager) goalPrompt(ctx context.Context, goal *store.AssistantGoal) str
 }
 
 func confirmedLesson(task store.Task) string {
-	if task.Team != nil && task.Team.ReviewOf != "" && strings.HasSuffix("\n"+strings.TrimSpace(task.Result), "\nLESSON_OK") {
-		return task.Team.ReviewLesson
+	if task.Team != nil && task.Team.ReviewOf != "" && strings.HasPrefix(strings.TrimSpace(task.Result), "REVIEW_PASS") {
+		_, lesson, legacy := reviewContent(task.Result)
+		if legacy {
+			return task.Team.ReviewLesson
+		}
+		return lesson
 	}
 	return ""
 }
@@ -92,7 +96,7 @@ func (m *Manager) results(ctx context.Context, current *goal.Goal, reviewsOnly b
 		if err != nil || task.Team == nil {
 			continue
 		}
-		if task.Team.ReviewOf != "" && !reviewPassed(task.Result) {
+		if task.Team.ReviewOf != "" && (!m.validReview(ctx, task) || m.checkLatestReview(ctx, task.Team.ReviewOf) != nil) {
 			continue
 		}
 		result := goal.Result{ID: id, Accepted: true, RoleID: task.Team.RoleID, ReviewOf: task.Team.ReviewOf, ReviewVersion: task.Team.ReviewResult}

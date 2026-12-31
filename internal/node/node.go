@@ -153,6 +153,8 @@ type WorkspaceInfo struct {
 
 // TurnReq asks the node to run one turn of a task.
 type TurnReq struct {
+	ReviewTask      string              `json:"review_task,omitempty"` // read-only, exact task whose checkout is being inspected
+	CodeQuery       string              `json:"code_query,omitempty"`  // brief, without preceding agents' opinions
 	Managed         *ManagedRequest     `json:"managed,omitempty"`
 	WorkspaceTarget *workspace.Location `json:"workspace_target,omitempty"`
 	ResumeDir       string              `json:"resume_dir,omitempty"` // precondition only, never a directory to run in
@@ -526,6 +528,14 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 		}
 	}
 	var workdir string
+	owner := req.TaskID
+	if req.ReviewTask != "" {
+		if !req.ReadOnly || req.Main || req.Managed != nil || req.ForkFrom != "" || req.Chat != nil || req.ResumeDir == "" || req.WorkspaceTarget == nil ||
+			!taskIDRe.MatchString(req.ReviewTask) || req.ReviewTask == req.TaskID {
+			return errors.New("复核必须使用已授权的原任务目录和独立只读会话")
+		}
+		owner = req.ReviewTask
+	}
 	if req.ResumeDir != "" {
 		if req.DeliveryDir != "" {
 			return workspace.ErrMoved
@@ -535,9 +545,14 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 		}
 		// Never create a replacement checkout for a resumed task.
 		var err error
-		workdir, err = n.resumeDir(req.TaskID, ws, req.ResumeDir)
+		workdir, err = n.resumeDir(owner, ws, req.ResumeDir)
 		if err != nil {
 			return err
+		}
+		if req.ReviewTask != "" && ws.Worktree {
+			if st, err := os.Lstat(workdir); err != nil || !st.IsDir() {
+				return workspace.ErrMoved
+			}
 		}
 	} else if !req.WorkspaceTarget.Matches(ws.Path, ws.Worktree) {
 		return errors.New("工作区位置或执行方式已变化，请重新选择工作区")
@@ -645,8 +660,13 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 	}
 	spec := agent.Spec{
 		TaskID: req.TaskID, Workdir: workdir, Prompt: req.Prompt, ForkFrom: req.ForkFrom, SessionID: req.SessionID, Model: model, Effort: req.Effort, ReadOnly: req.ReadOnly,
-		Env: []string{EnvHookSock + "=" + hookSocket, EnvTaskID + "=" + req.TaskID,
-			EnvHookTimeout + "=" + n.cfg.Approval.Timeout.String()},
+		Env: []string{EnvTaskID + "=" + req.TaskID},
+	}
+	if nativeCLI || req.Runtime == "agy" {
+		// Keep task context without granting these adapters a hook socket.
+		spec.Env = append(spec.Env, EnvHookSock+"=", EnvHookTimeout+"=")
+	} else {
+		spec.Env = append(spec.Env, EnvHookSock+"="+hookSocket, EnvHookTimeout+"="+n.cfg.Approval.Timeout.String())
 	}
 	if req.Runtime == "claude-code" && (req.ReadOnly || n.cfg.Approval.HasRules()) {
 		spec.HookCommand, spec.HookArgs = claudeHook(n.hookExe, "hook")
@@ -783,6 +803,13 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 		// so an earlier queued turn cannot leak its override into this one.
 		if nativeCodex && req.Main && spec.SessionID != "" && spec.Effort == "" {
 			spec.Effort = n.Models(runCtx, "codex").ResumeEffort(spec.Model)
+		}
+		if req.CodeQuery != "" {
+			if spec.Chat != nil {
+				spec.NativeHints = func(ctx context.Context, dir string) string { return projectHints(ctx, dir, req.CodeQuery) }
+			} else {
+				spec.Prompt = projectHints(runCtx, spec.Workdir, req.CodeQuery) + spec.Prompt
+			}
 		}
 		err := rt.Run(runCtx, spec, emit)
 		if stop, ok := context.Cause(runCtx).(*restartStop); ok {

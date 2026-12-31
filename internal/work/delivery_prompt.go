@@ -7,6 +7,7 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/pkg/agentjson"
+	"github.com/yintamaa/life-agent/pkg/evidence"
 )
 
 func deliveryPrompt(r *store.WorkflowRun) string {
@@ -27,15 +28,16 @@ func deliveryPrompt(r *store.WorkflowRun) string {
 	case codeReview:
 		fmt.Fprintf(&b, "只读检查 git diff %s %s 的所有改动。检查功能、可靠性、异常、配置、并发锁及调用链、兼容与测试缺口。未实际编写有效测试、绕过断言或未满足验收均阻断。\n", d.Base, d.Head)
 	}
-	if r.Current == designReview || r.Current == readerReview || r.Current == codeReview {
+	review := r.Current == designReview || r.Current == readerReview || r.Current == codeReview
+	if review {
 		b.WriteString("只输出一个 JSON 对象，格式为 {\"verdict\":\"pass 或 block\",\"evidence\":\"具体评审结论、代码位置和依据\",\"blockers\":[]}。存在任何阻断项时填 block，并逐条列出。\n")
 	}
 	for _, i := range []int{intake, design, implement, writeTests, verify} {
-		if i < r.Current {
+		if i < r.Current && (!review || i == intake || i == design) {
 			fmt.Fprintf(&b, "\n--- %s ---\n%s\n", stages[i], r.Steps[i].Output)
 		}
 	}
-	if d.Feedback != "" {
+	if !review && d.Feedback != "" {
 		fmt.Fprintf(&b, "\n修订要求：%s\n", d.Feedback)
 	}
 	return b.String()
@@ -49,10 +51,10 @@ func reviewVerdict(text string) error {
 		Evidence string
 		Blockers []string
 	}
-	if agentjson.Decode(text, &v) != nil || strings.TrimSpace(v.Evidence) == "" || v.Blockers == nil {
+	if agentjson.DecodeReply(text, &v) != nil || strings.TrimSpace(v.Evidence) == "" || v.Blockers == nil || (v.Verdict != "pass" && v.Verdict != "block") {
 		return errors.New("评审格式或证据不完整，请重试")
 	}
-	if v.Verdict == "pass" && len(v.Blockers) == 0 && agentjson.BareVerdict(v.Evidence) {
+	if v.Verdict == "pass" && len(v.Blockers) == 0 && !evidence.Concrete(v.Evidence) {
 		return errors.New("评审缺少具体依据，请补充位置和核查结果")
 	}
 	if v.Verdict != "pass" || len(v.Blockers) > 0 {

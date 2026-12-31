@@ -56,6 +56,9 @@ func managedSetup(t *testing.T, mode string) (*Manager, *scriptRT, managed.Proje
 func managedBatch(t *testing.T, m *Manager, p managed.Project, repeat int) ManagedBatch {
 	t.Helper()
 	q := ManagedBatch{ProjectID: p.ID, Revision: p.Revision, Demands: []managed.Demand{{Goal: "导入文件时保留内容", Criteria: "同名不覆盖", Minutes: 15, Interval: repeat}}}
+	if p.Mode == managed.Git {
+		q.Demands[0].Criteria += "\n新文件内容与原始相符"
+	}
 	v, err := m.PreviewManaged(t.Context(), q)
 	if err != nil {
 		t.Fatal(err)
@@ -130,6 +133,9 @@ func managedScript(t *testing.T, mode string, rejectFirst bool) func(agent.Spec)
 			if !s.ReadOnly || !strings.Contains(s.Prompt, "规则 A") {
 				t.Error("planner permissions")
 			}
+			if mode == managed.Git {
+				return `{"items":[{"criteria":[1]},{"criteria":[2]}]}`
+			}
 			return `{"items":[{"title":"复现","instruction":"找出原因"},{"title":"修复","instruction":"写入成果"}]}`
 		case strings.Contains(s.Prompt, "当前节点「独立只读复核」") || strings.Contains(s.Prompt, "当前节点「测试与验收检查」") || strings.Contains(s.Prompt, "当前节点「核查报告依据」"):
 			reviewing := strings.Contains(s.Prompt, "当前节点「独立只读复核」")
@@ -148,7 +154,11 @@ func managedScript(t *testing.T, mode string, rejectFirst bool) func(agent.Spec)
 			if reviewing && reviews.Add(1) == 1 && rejectFirst {
 				status = "rework"
 			}
-			return fmt.Sprintf(`{"status":%q,"version":%q,"evidence":"检查第三个同名文件"}`, status, matches[1])
+			evidence := "检查第三个同名文件"
+			if mode == managed.Git {
+				evidence = "1. " + evidence + "\n2. 新文件逐字节比较一致"
+			}
+			return fmt.Sprintf(`{"status":%q,"version":%q,"evidence":%q}`, status, matches[1], evidence)
 		default:
 			if s.ReadOnly != (mode == managed.Report) {
 				t.Error("execution permissions")

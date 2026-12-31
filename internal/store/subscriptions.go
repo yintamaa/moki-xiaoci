@@ -128,13 +128,55 @@ func (s *Store) Links(ctx context.Context) ([]LibrarySource, error) {
 // LinkEnabled lets long directory walks stop when the local subscription
 // is paused or removed, even if the CLI has more pages left to read.
 func (s *Store) LinkEnabled(ctx context.Context, d LibrarySource) (bool, error) {
-	query := "SELECT EXISTS(SELECT 1 FROM library_sources WHERE id=? AND disabled=0)"
+	query := "SELECT EXISTS(SELECT 1 FROM library_sources WHERE id=? AND kind=? AND disabled=0)"
 	if kb.IsScope(d.Kind) {
-		query = "SELECT EXISTS(SELECT 1 FROM library_subscriptions WHERE id=? AND disabled=0)"
+		query = "SELECT EXISTS(SELECT 1 FROM library_subscriptions WHERE id=? AND kind=? AND disabled=0)"
 	}
 	var enabled bool
-	err := s.db.QueryRowContext(ctx, query, d.ID).Scan(&enabled)
+	err := s.db.QueryRowContext(ctx, query, d.ID, d.Kind).Scan(&enabled)
 	return enabled, err
+}
+
+// SetGitHistory only expands the chosen, active Git subscription. Revoking
+// the choice removes its history references immediately, even while paused.
+func (s *Store) SetGitHistory(ctx context.Context, id string, enabled bool) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var kind string
+	var paused bool
+	if err = tx.QueryRowContext(ctx, "SELECT kind,disabled FROM library_subscriptions WHERE id=?", id).Scan(&kind, &paused); err != nil {
+		return err
+	}
+	if kind != "git" && kind != kb.GitHistory || enabled && paused {
+		return errors.New("请先选择正在同步的 Git 仓库")
+	}
+	if (kind == kb.GitHistory) == enabled {
+		return nil
+	}
+	next := "git"
+	if enabled {
+		next = kb.GitHistory
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE library_subscriptions SET kind=? WHERE id=?", next, id); err != nil {
+		return err
+	}
+	if !enabled {
+		if _, err = tx.ExecContext(ctx, "DELETE FROM library_refs WHERE origin=? AND file LIKE '(history)/%'", id); err != nil {
+			return err
+		}
+		if err = sweepReferences(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE library_sources SET kind=?,stamp='',due=0,problem='' WHERE id=?", next, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) NextLink(ctx context.Context, now time.Time) (d LibrarySource, err error) {

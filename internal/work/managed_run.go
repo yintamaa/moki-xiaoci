@@ -230,7 +230,11 @@ func (m *Manager) runManagedAgent(ctx context.Context, r *managed.Run) error {
 		if latest.Revision != r.Revision || latest.State != managed.Running {
 			return store.ErrManagedConflict
 		}
-		t, err = m.Create(ctx, CreateReq{Node: p.Node, Runtime: runtime, Model: r.Model(), Workspace: p.Workspace, WorkspaceTarget: &workspace.Location{Path: p.Path, Worktree: p.Worktree},
+		var query string
+		if p.Mode == managed.Git {
+			query = r.Title + "\n" + r.Goal + "\n" + r.Criteria
+		}
+		t, err = m.Create(ctx, CreateReq{Node: p.Node, Runtime: runtime, Model: r.Model(), Workspace: p.Workspace, codeQuery: query, WorkspaceTarget: &workspace.Location{Path: p.Path, Worktree: p.Worktree},
 			Title: clip(p.Name+" · "+r.Title+" · "+s.Title, 150), Instruction: r.Prompt(), Automatic: true, managed: &req, reservedID: s.Task, readOnly: read})
 		if err != nil {
 			return err

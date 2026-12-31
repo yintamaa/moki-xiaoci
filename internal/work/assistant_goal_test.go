@@ -99,8 +99,8 @@ func TestAssistantGoalCompare(t *testing.T) {
 	var worker, reviewer store.Template
 	manager, db, _ := assistantRig(t, func(spec agent.Spec) string {
 		if strings.Contains(spec.Prompt, "## 便签任务") {
-			if spec.ReadOnly && spec.Model == "large" && strings.Contains(spec.Prompt, "同一测试集") {
-				return "REVIEW_PASS\n核实通过\nLESSON_OK"
+			if spec.ReadOnly && spec.Model == "large" && !strings.Contains(spec.Prompt, "同一测试集") {
+				return "REVIEW_PASS\n1. 核对测试明细共五项均通过\nLESSON: 比较时使用同一测试集"
 			}
 			return "测试通过"
 		}

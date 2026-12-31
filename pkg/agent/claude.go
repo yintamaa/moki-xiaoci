@@ -141,8 +141,7 @@ func (c *ClaudeCode) Run(ctx context.Context, spec Spec, emit func(Event)) error
 		args = append(args, "--", spec.Prompt)
 	}
 	cmd := toolcmd.CommandContext(ctx, c.path(), args...)
-	cmd.Dir = spec.Workdir
-	cmd.Env = append(os.Environ(), spec.Env...)
+	spec.configure(cmd)
 	var result *Event
 	consume := func(line []byte) {
 		for _, ev := range parseClaude(line) {
@@ -163,12 +162,17 @@ func (c *ClaudeCode) Run(ctx context.Context, spec Spec, emit func(Event)) error
 	}
 	if result == nil {
 		result = &Event{Type: EvResult, At: time.Now()}
+		if err == nil {
+			err = errors.New("Claude Code 未返回本轮完成事件，请检查原会话")
+		}
+	} else if err == nil && result.IsError {
+		err = errors.New("Claude Code 本轮未成功，请检查原会话")
 	}
 	if err != nil {
-		result.IsError = true
-		if result.Text == "" {
+		if !result.IsError || result.Text == "" {
 			result.Text = err.Error()
 		}
+		result.IsError = true
 	}
 	emit(*result)
 	return err
@@ -232,7 +236,10 @@ func parseClaude(line []byte) []Event {
 			return []Event{{Type: EvSession, SessionID: v.SessionID}}
 		}
 	case "result":
-		result := Event{Type: EvResult, Text: v.Result, IsError: v.IsError, SessionID: v.SessionID, Usage: uncachedUsage(v.Usage)}
+		result := Event{Type: EvResult, Text: v.Result, IsError: v.IsError || strings.HasPrefix(v.Subtype, "error"), SessionID: v.SessionID, Usage: uncachedUsage(v.Usage)}
+		if result.IsError && !v.IsError {
+			result.Text = "Claude Code: " + v.Subtype
+		}
 		if v.CostUSD != nil && *v.CostUSD >= 0 {
 			result.CostUSD = *v.CostUSD
 			result.CostReported = true

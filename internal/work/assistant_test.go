@@ -110,7 +110,7 @@ func TestAssistantDispatchReviewRework(t *testing.T) {
 			if n == 1 {
 				return "测试还没写，打回。\n```xiaoci\n" + `[{"op":"review","note":"` + id + `","verdict":"rework","checks":[{"criterion":"接口支持 limit 和 offset","met":true},{"criterion":"有单元测试","met":false,"evidence":"结果里没提测试"}],"feedback":"补上分页的单元测试"}]` + "\n```"
 			}
-			return "都达标了。\n```xiaoci\n" + `[{"op":"review","note":"` + id + `","verdict":"accepted","checks":[{"criterion":"接口支持 limit 和 offset","met":true},{"criterion":"有单元测试","met":true,"evidence":"tasks_test.go"}]}]` + "\n```"
+			return "都达标了。\n```xiaoci\n" + `[{"op":"review","note":"` + id + `","verdict":"accepted","checks":[{"criterion":"接口支持 limit 和 offset","met":true,"evidence":"tasks.go 提供两个参数"},{"criterion":"有单元测试","met":true,"evidence":"tasks_test.go"}]}]` + "\n```"
 		case strings.Contains(sp.Prompt, "验收没通过"):
 			return "补了测试 tasks_test.go，go test 通过。"
 		case strings.Contains(sp.Prompt, "## 便签任务"):
@@ -345,7 +345,7 @@ func TestAssistantReviewGuards(t *testing.T) {
 			mu.Lock()
 			reviews++
 			mu.Unlock()
-			return "```xiaoci\n" + `[{"op":"review","note":"` + id + `","verdict":"accepted","checks":[{"criterion":"a","met":true},{"criterion":"b","met":false}]}]` + "\n```"
+			return "```xiaoci\n" + `[{"op":"review","note":"` + id + `","verdict":"accepted","checks":[{"criterion":"接口支持 limit 和 offset","met":true},{"criterion":"有单元测试","met":false}]}]` + "\n```"
 		}
 		return "做了"
 	})

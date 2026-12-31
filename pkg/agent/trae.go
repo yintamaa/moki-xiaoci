@@ -119,7 +119,7 @@ func (t *Trae) Run(ctx context.Context, s Spec, emit func(Event)) error {
 	}
 	cmd := toolcmd.CommandContext(ctx, t.path(), append(args, "-")...)
 	cmd.Stdin = strings.NewReader(s.Prompt)
-	cmd.Dir = s.Workdir
+	s.configure(cmd)
 	turn := traeTurn{expected: s.SessionID}
 	err := runJSONL(ctx, cmd, func(line []byte) { turn.consume(line, emit) })
 	if ctx.Err() != nil {

@@ -121,3 +121,20 @@ func TestRoleCannotRelabelEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRejectedOrMisalignedEvidenceIsNotVerified(t *testing.T) {
+	n := Note{State: Closed, Outcome: Accepted, DoneWhen: []string{"A", "B"}}
+	for _, checks := range [][]Check{
+		{{Criterion: "C", Met: true, Evidence: "触发 401"}, {Criterion: "B", Met: true, Evidence: "重试返回 200"}},
+		{{Criterion: "A", Met: true, Evidence: "结果一致"}, {Criterion: "B", Met: true, Evidence: "结果一致。"}},
+		{{Criterion: "A", Met: true, Evidence: "查询返回第 1 条"}, {Criterion: "B", Met: true, Evidence: "未运行该测试"}},
+	} {
+		n.Checks = checks
+		if n.Verified() {
+			t.Fatal(checks)
+		}
+	}
+	if _, err := New(Draft{Title: "A", Instruction: "测试", DoneWhen: []string{"A", " A "}}); err == nil {
+		t.Fatal("duplicate criterion")
+	}
+}

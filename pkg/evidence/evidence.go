@@ -1,0 +1,80 @@
+// Package evidence checks the shape and consistency of itemized observations.
+// It cannot establish that a claim is true. Artifact and execution checks belong
+// to the host that owns the particular task.
+package evidence
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"unicode"
+
+	"github.com/yintamaa/life-agent/pkg/agentjson"
+)
+
+var (
+	ordinal  = regexp.MustCompile(`^\s*([0-9]+)\s*[.、)）:：]\s*`)
+	negative = regexp.MustCompile(`(?i)REVIEW_BLOCK|未(?:能|曾|实际|完成)?(?:验证|核实|核查|复核|测试|执行|运行|覆盖|通过|达标|解决)|尚未完成|没有(?:验证|核实|运行|执行|测试|通过)|无法(?:确认|验证|核实|执行|测试)|证据不足|(?:仍|还|测试|编译|验收|复核|用例)(?:然)?失败|不(?:通过|达标|符合要求)|待(?:补测|确认|验证|核实)|缺少(?:证据|测试)|跳过(?:了)?(?:本项|测试|验证)|\b(?:not (?:yet )?(?:run|tested|verified|checked|covered|implemented|fixed|passing)|untested|unverified|unresolved|blocked|pending|skipped|todo|tests? failed|[1-9][0-9]* failed)\b`)
+)
+
+// Concrete rejects a restated verdict or explicit uncertainty. Be careful not
+// to mistake a negative test ("拒绝未授权请求") for a negative finding.
+func Concrete(text string) bool {
+	text = strings.TrimSpace(text)
+	if agentjson.BareVerdict(text) {
+		return false
+	}
+	brief := strings.ToLower(strings.Trim(text, " \t\r\n，。！,.!-_…"))
+	switch brief {
+	case "", "n/a", "none", "null", "true", "done", "complete", "completed", "all passed", "all tests passed", "lgtm", "failed", "fail", "无", "暂无", "完成", "已完成", "达标", "符合", "符合要求", "验证通过", "测试通过", "核实通过", "全部达标", "失败", "没跑", "无异常", "已验证", "已核对", "无遗漏", "是", "具体操作、依据和结论":
+		return false
+	}
+	return !negative.MatchString(text)
+}
+
+func key(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.IsPunct(r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, ordinal.ReplaceAllString(text, ""))
+}
+
+// Distinct requires a separate observation for each item. A bare statement
+// recopied under a different ordinal is one observation, not two.
+func Distinct(observations []string) error {
+	if len(observations) == 0 {
+		return fmt.Errorf("请补充逐项核查依据")
+	}
+	seen := make(map[string]int, len(observations))
+	for i, text := range observations {
+		k := key(text)
+		if k == "" || !Concrete(ordinal.ReplaceAllString(text, "")) {
+			return fmt.Errorf("第 %d 项缺少明确依据或与通过结论冲突，请核查实际结果", i+1)
+		}
+		if previous := seen[k]; previous > 0 {
+			return fmt.Errorf("第 %d 项重复了第 %d 项的依据，请分别给出实际结果", i+1, previous)
+		}
+		seen[k] = i + 1
+	}
+	return nil
+}
+
+// Numbered also validates legacy plain text when there is a single criterion.
+func Numbered(count int, text string) error {
+	if count <= 1 {
+		return Distinct([]string{text})
+	}
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	if len(lines) != count {
+		return fmt.Errorf("验收共 %d 项，请按顺序逐项返回编号和核查依据，每项一行", count)
+	}
+	for i, line := range lines {
+		m := ordinal.FindStringSubmatch(line)
+		if m == nil || m[1] != fmt.Sprint(i+1) {
+			return fmt.Errorf("缺少第 %d 项的序号或具体核查依据", i+1)
+		}
+	}
+	return Distinct(lines)
+}

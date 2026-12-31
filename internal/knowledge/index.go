@@ -74,7 +74,11 @@ func Split(s Snapshot) ([]Part, error) {
 			if partNo > 1 {
 				name += fmt.Sprintf("（续 %d）", partNo)
 			}
-			out = append(out, Part{name, body, d.Path, Topic("", title, body)})
+			topic := Topic("", title, body)
+			if strings.HasPrefix(d.Path, "(history)/") {
+				topic = "研发经验"
+			}
+			out = append(out, Part{name, body, d.Path, topic})
 		}
 		var headings [6]string
 		inCode := false

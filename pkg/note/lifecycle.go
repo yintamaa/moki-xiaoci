@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yintamaa/life-agent/pkg/agentjson"
+	"github.com/yintamaa/life-agent/pkg/evidence"
 )
 
 type Draft struct {
@@ -23,8 +23,13 @@ func New(draft Draft) (Note, error) {
 	if current.Instruction == "" {
 		problems = append(problems, "缺 instruction")
 	}
+	seen := map[string]bool{}
 	for _, criterion := range draft.DoneWhen {
 		if text := strings.TrimSpace(criterion); text != "" {
+			if seen[text] {
+				return Note{}, errors.New("请合并重复的完成标准")
+			}
+			seen[text] = true
 			current.DoneWhen = append(current.DoneWhen, text)
 		}
 	}
@@ -90,18 +95,23 @@ type Decision struct {
 	MaxRework                               int
 }
 
-func complete(checks []Check) bool {
+func complete(checks []Check) error {
+	observations := make([]string, 0, len(checks))
 	for _, check := range checks {
-		if !check.Met || strings.TrimSpace(check.Evidence) == "" {
-			return false
+		if !check.Met || strings.TrimSpace(check.Evidence) == strings.TrimSpace(check.Criterion) {
+			return fmt.Errorf("请核实「%s」并补充实际证据", clip(check.Criterion, 40))
 		}
+		observations = append(observations, check.Evidence)
 	}
-	return len(checks) > 0
+	return evidence.Distinct(observations)
 }
 
 func (current Note) Verified() bool {
-	return current.State == Closed && current.Outcome == Accepted &&
-		len(current.Checks) == len(current.DoneWhen) && complete(current.Checks)
+	if current.State != Closed || current.Outcome != Accepted {
+		return false
+	}
+	checks, err := current.alignChecks(current.Checks, true)
+	return err == nil && complete(checks) == nil
 }
 
 func (current Note) Decide(decision Decision) (Patch, error) {
@@ -128,13 +138,8 @@ func (current Note) Decide(decision Decision) (Patch, error) {
 				if !decision.Successful || current.State != Review {
 					return Patch{}, errors.New("角色便签需要成功回报并逐项验收")
 				}
-				for _, check := range checks {
-					if agentjson.BareVerdict(check.Evidence) {
-						return Patch{}, fmt.Errorf("请补充「%s」的实际核查依据，不能只写通过", check.Criterion)
-					}
-				}
-				if !complete(checks) {
-					return Patch{}, errors.New("角色便签每项都需要达标且附有证据")
+				if err := complete(checks); err != nil {
+					return Patch{}, err
 				}
 			}
 		}

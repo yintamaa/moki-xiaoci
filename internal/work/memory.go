@@ -232,7 +232,7 @@ func (m *Manager) learnGoal(ctx context.Context, g *store.AssistantGoal, event m
 		return
 	}
 	check, err := m.store.GetTask(ctx, review.TaskID)
-	if err != nil || confirmedLesson(check) != g.Lesson || check.Team.ReviewOf != g.Winner {
+	if err != nil || !m.validReview(ctx, check) || m.checkLatestReview(ctx, g.Winner) != nil || confirmedLesson(check) != g.Lesson || check.Team.ReviewOf != g.Winner {
 		return
 	}
 	seq, err := m.store.LastEventSeq(ctx, task.ID, "result")

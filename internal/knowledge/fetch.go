@@ -47,6 +47,10 @@ func lark(u *url.URL) bool {
 
 func Normalize(link, kind string) (string, string, error) {
 	link = strings.TrimSpace(link)
+	if kind == GitHistory {
+		link, _, err := Normalize(link, "git")
+		return link, GitHistory, err
+	}
 	if kind == "codebase" || kind == "codebase_repo" {
 		return "", "", errors.New("该来源已停止同步")
 	}
@@ -96,6 +100,9 @@ func Normalize(link, kind string) (string, string, error) {
 		}
 	}
 	if lark(u) {
+		if kind == "git" {
+			return "", "", errors.New("这是飞书链接，请选择当前文档或当前目录")
+		}
 		u.RawQuery = ""
 		return u.String(), "doc", nil
 	}
@@ -124,8 +131,8 @@ func Fetch(ctx context.Context, link, kind string) (Snapshot, error) {
 	if IsScope(kind) {
 		return Snapshot{}, errors.New("需先展开目录")
 	}
-	if kind == "git" {
-		return repository(ctx, link)
+	if kind == "git" || kind == GitHistory {
+		return repository(ctx, link, kind == GitHistory)
 	}
 	u, _ := url.Parse(link)
 	if lark(u) {

@@ -3,8 +3,8 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/toolcmd"
@@ -73,14 +73,28 @@ func (c *Codex) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 		return c.runInteractive(ctx, spec, emit)
 	}
 	cmd := toolcmd.CommandContext(ctx, c.path(), c.args(spec)...)
-	cmd.Dir = spec.Workdir
-	cmd.Env = append(os.Environ(), spec.Env...)
+	spec.configure(cmd)
 	inheritChatProxy(ctx, cmd)
 	cmd.Stdin = nil
 	var last string
 	var usage json.RawMessage
+	var complete, failed bool
 	err := runJSONL(ctx, cmd, func(line []byte) {
-		ev, final, u := parseCodex(line)
+		var v codexEvent
+		if json.Unmarshal(line, &v) != nil {
+			failed = true
+			return
+		}
+		switch v.Type {
+		case "turn.completed":
+			complete = true
+		case "turn.failed":
+			failed = true
+		case "turn.started":
+			complete = false
+			last = ""
+		}
+		ev, final, u := v.event()
 		if final != "" {
 			last = final
 		}
@@ -92,6 +106,9 @@ func (c *Codex) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 			emit(*ev)
 		}
 	})
+	if err == nil && (failed || !complete) {
+		err = errors.New("Codex 未返回本轮成功完成事件，请检查原会话")
+	}
 	res := Event{Type: EvResult, Text: last, At: time.Now()}
 	if usage != nil {
 		res.Usage = ParseTokenUsage(usage)
@@ -99,9 +116,7 @@ func (c *Codex) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	}
 	if err != nil {
 		res.IsError = true
-		if res.Text == "" {
-			res.Text = err.Error()
-		}
+		res.Text = err.Error()
 	}
 	emit(res)
 	return err
@@ -110,19 +125,25 @@ func (c *Codex) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 // parseCodex maps one JSONL line to an Event. It also returns the latest
 // agent message (final answer candidate) and turn usage when present.
 func parseCodex(line []byte) (ev *Event, final string, usage json.RawMessage) {
-	var v struct {
-		Type     string          `json:"type"`
-		ThreadID string          `json:"thread_id"`
-		Usage    json.RawMessage `json:"usage"`
-		Message  string          `json:"message"`
-		Error    struct {
-			Message string `json:"message"`
-		} `json:"error"`
-		Item map[string]any `json:"item"`
-	}
+	var v codexEvent
 	if json.Unmarshal(line, &v) != nil {
 		return nil, "", nil
 	}
+	return v.event()
+}
+
+type codexEvent struct {
+	Type     string          `json:"type"`
+	ThreadID string          `json:"thread_id"`
+	Usage    json.RawMessage `json:"usage"`
+	Message  string          `json:"message"`
+	Error    struct {
+		Message string `json:"message"`
+	} `json:"error"`
+	Item map[string]any `json:"item"`
+}
+
+func (v codexEvent) event() (ev *Event, final string, usage json.RawMessage) {
 	str := func(k string) string { s, _ := v.Item[k].(string); return s }
 	switch v.Type {
 	case "thread.started":

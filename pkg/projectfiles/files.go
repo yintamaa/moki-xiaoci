@@ -1,0 +1,154 @@
+// Package projectfiles ranks repository-relative paths. It has no filesystem
+// access. The caller supplies a trusted checkout's tracked file names.
+package projectfiles
+
+import (
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Class only considers source and test code. Never turn a dotfile, link
+// target, generated asset or arbitrary file name into a prompt fragment.
+func Class(file string) string {
+	if !utf8.ValidString(file) || len(file) > 220 || path.Clean(file) != file || strings.HasPrefix(file, "/") {
+		return ""
+	}
+	for _, r := range file {
+		if !unicode.IsLetter(r) && !unicode.IsNumber(r) && !strings.ContainsRune("-._/+@ ", r) {
+			return ""
+		}
+	}
+	lower := strings.ToLower(file)
+	test := false
+	for segment := range strings.SplitSeq(lower, "/") {
+		if strings.HasPrefix(segment, ".") || strings.HasPrefix(segment, "-") {
+			return ""
+		}
+		switch segment {
+		case "vendor", "node_modules", "third_party", "dist", "build", "target", "generated", "coverage", "secrets", "credentials", "testdata":
+			return ""
+		case "test", "tests", "testing", "__tests__", "spec", "androidtest", "uitests":
+			test = true
+		}
+	}
+	ext := path.Ext(lower)
+	switch ext {
+	case ".go", ".rs", ".ts", ".tsx", ".jsx", ".js", ".mjs", ".java", ".py", ".swift", ".kt", ".c", ".cpp", ".h", ".rb", ".php", ".cs", ".scala", ".vue", ".svelte", ".ex", ".exs", ".sh", ".dart", ".kts", ".lua":
+	default:
+		return ""
+	}
+	base := strings.TrimSuffix(path.Base(lower), ext)
+	if strings.HasSuffix(base, ".min") || strings.HasSuffix(base, ".generated") || strings.HasSuffix(base, ".pb") {
+		return ""
+	}
+	if test || strings.HasPrefix(base, "test_") || strings.HasSuffix(base, "_test") || strings.HasSuffix(base, "_spec") ||
+		strings.HasSuffix(base, ".test") || strings.HasSuffix(base, ".spec") || strings.HasSuffix(base, ".cy") ||
+		base == "conftest" || strings.HasSuffix(strings.TrimSuffix(path.Base(file), path.Ext(file)), "Test") || strings.HasSuffix(strings.TrimSuffix(path.Base(file), path.Ext(file)), "Tests") {
+		return "test"
+	}
+	return "source"
+}
+
+var (
+	word   = regexp.MustCompile(`[A-Za-z][A-Za-z0-9_]{2,63}|[\p{Han}]{2,16}`)
+	piece  = regexp.MustCompile(`[A-Z]?[a-z]+|[A-Z]+[0-9]*`)
+	coding = regexp.MustCompile(`(?i)代码|修复|排查|实现|仓库|回归|单测|报错|重构|函数|接口|#[0-9]+|\b(?:bug|issue|fix|test|class|method|regression|refactor)\b|\.(?:go|tsx?|jsx?|py|java|kt|swift|rs|cpp|cs|rb|vue)\b`)
+)
+
+func Coding(text string) bool { return coding.MatchString(text) }
+
+func keywords(text string) map[string]int {
+	terms := map[string]int{}
+	add := func(k string, weight int) {
+		k = strings.ToLower(k)
+		switch k {
+		case "test", "tests", "testing", "src", "app", "lib", "internal", "main", "index", "source", "code", "project",
+			"fix", "issue", "bug", "the", "for", "and", "with", "that", "this", "from", "does", "not", "use", "all", "false", "true", "should", "please", "error", "check", "return":
+			return
+		}
+		if len(k) >= 3 {
+			terms[k] = max(terms[k], weight)
+		}
+	}
+	for _, token := range word.FindAllString(text, 80) {
+		add(token, 5)
+		for _, part := range piece.FindAllString(token, -1) {
+			add(part, 2)
+		}
+	}
+	return terms
+}
+
+type ranked struct {
+	file  string
+	score int
+}
+
+// Suggest returns a small deterministic mix of implementation and test paths.
+// An exact path or filename beats a directory hit. Don't fill with unrelated files.
+func Suggest(text string, files []string) []string {
+	terms := keywords(text)
+	if len(terms) == 0 {
+		return nil
+	}
+	query := strings.ToLower(text)
+	buckets := map[string][]ranked{}
+	for _, f := range files {
+		kind := Class(f)
+		if kind == "" {
+			continue
+		}
+		name := strings.ToLower(f)
+		base := path.Base(name)
+		stem := strings.TrimSuffix(base, path.Ext(name))
+		stem = strings.TrimPrefix(stem, "test_")
+		stem = strings.TrimSuffix(strings.TrimSuffix(stem, "_test"), ".test")
+		score := 0
+		switch {
+		case strings.Contains(query, name):
+			score = 120
+		case strings.Contains(query, base):
+			score = 80
+		default:
+			score = 8 * terms[stem]
+			for _, p := range strings.FieldsFunc(stem, func(r rune) bool { return r == '_' || r == '-' || r == '.' }) {
+				if p != stem {
+					score += 3 * terms[p]
+				}
+			}
+			if len(stem) > 3 && strings.HasSuffix(stem, "s") {
+				score += 4 * terms[strings.TrimSuffix(stem, "s")]
+			}
+			if score == 0 {
+				continue
+			}
+		}
+		for part := range strings.SplitSeq(path.Dir(name), "/") {
+			if part != stem {
+				score += terms[part]
+			}
+		}
+		buckets[kind] = append(buckets[kind], ranked{f, score})
+	}
+	var paths []string
+	for _, key := range []string{"source", "test"} {
+		x := buckets[key]
+		slices.SortFunc(x, func(a, b ranked) int {
+			if a.score != b.score {
+				return b.score - a.score
+			}
+			if len(a.file) != len(b.file) {
+				return len(a.file) - len(b.file)
+			}
+			return strings.Compare(a.file, b.file)
+		})
+		for _, v := range x[:min(len(x), 3)] {
+			paths = append(paths, v.file)
+		}
+	}
+	return paths
+}

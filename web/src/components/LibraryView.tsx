@@ -20,10 +20,12 @@ const groupKey = (g:Pick<Group,"project"|"topic">) => JSON.stringify([g.project,
 export function AddLinks({ close, refresh, initial }: { close:()=>void; refresh:(project:string)=>void; initial?:string }) {
   const [links, set] = useState("");
   const [project, scope] = useState(initial || "");
-  const [folder, directory] = useState(false);
+  const [range, setRange] = useState<"lark"|"lark_dir"|"git">("lark");
+  const [history, includeHistory] = useState(false);
+  const folder = range === "lark_dir", git = range === "git";
   const [preview, result] = useState<Inventory>();
   const [checking, check] = useState(false);
-  const kind = folder ? "lark_dir" : "lark";
+  const kind = git && history ? "git_history" : range;
   const clear = () => { result(undefined); fail(""); };
   const [error, fail] = useState("");
   const [busy, lock] = useState(false);
@@ -57,13 +59,19 @@ export function AddLinks({ close, refresh, initial }: { close:()=>void; refresh:
       fail(tr("已添加") + " " + (list.length - bad.length) + " " + tr("条，以下链接未添加。") + [...errors].join(" · "));
     }}>
       <div className="library-range">
-        <label className="studio-check"><input type="radio" name="scope" disabled={checking || busy} checked={!folder} onChange={() => { directory(false); clear(); }}/>{tr("当前文档")}</label>
-        <label className="studio-check"><input type="radio" name="scope" disabled={checking || busy} checked={folder} onChange={() => { directory(true); clear(); }}/>{tr("当前目录")}</label>
+        {(["lark","lark_dir","git"] as const).map(value => <label className="studio-check" key={value}>
+          <input type="radio" name="scope" disabled={checking || busy} checked={range === value}
+            onChange={() => { setRange(value); includeHistory(false); clear(); }}/>
+          {value === "git" ? tr("Git 仓库") : value === "lark_dir" ? tr("当前目录") : tr("当前文档")}
+        </label>)}
       </div>
-      <label>{folder ? tr("飞书 Wiki 节点或云盘文件夹") : tr("飞书文档链接")} {tr("· 每行一个")}
-        <textarea required autoFocus rows={3} disabled={checking || busy} placeholder={folder ? "https://example.feishu.cn/wiki/…\nhttps://example.feishu.cn/drive/folder/…" : "https://example.feishu.cn/docx/…"} value={links} onChange={e => { set(e.target.value); clear(); }}/>
+      <label>{git ? tr("仓库地址或工作台电脑上的绝对路径") : folder ? tr("飞书 Wiki 节点或云盘文件夹") : tr("飞书文档链接")} {tr("· 每行一个")}
+        <textarea required autoFocus rows={3} disabled={checking || busy} placeholder={git ? "https://github.com/owner/repo" : folder ? "https://example.feishu.cn/wiki/…\nhttps://example.feishu.cn/drive/folder/…" : "https://example.feishu.cn/docx/…"} value={links} onChange={e => { set(e.target.value); clear(); }}/>
       </label>
-      <small>{folder ? tr("使用 lark-cli 递归读取该 Wiki 节点及子节点，或云盘文件夹下的飞书新版文档。跳过快捷方式、表格等其他类型。") : tr("使用 lark-cli 仅读取链接指向的飞书新版文档或 Wiki 单页。")}</small>
+      {git ? <>
+        <small>{tr("只读已提交的文档、依赖清单和源码路径。不要在地址中填写凭证。给托管使用时，项目名应与工作区同名。")}</small>
+        <GitHistory checked={history} disabled={busy} change={includeHistory}/>
+      </> : <small>{folder ? tr("使用 lark-cli 递归读取该 Wiki 节点及子节点，或云盘文件夹下的飞书新版文档。跳过快捷方式、表格等其他类型。") : tr("使用 lark-cli 仅读取链接指向的飞书新版文档或 Wiki 单页。")}</small>}
       {preview && <div className="library-preview" role="status">
         <b>{tr("匹配")} {preview.members?.length ?? 0} {tr("篇文档")}{preview.skipped > 0 && " " + tr("· 已跳过") + " " + preview.skipped + " " + tr("项")}</b>
         {preview.members?.map(m => <div key={m.link}>{m.title || m.link}</div>)}
@@ -77,6 +85,13 @@ export function AddLinks({ close, refresh, initial }: { close:()=>void; refresh:
         <button className="btn btn-primary" disabled={busy || checking || !list.length}>{busy ? tr("添加中…") : tr("添加并同步")}</button></footer>
     </form>
   </StudioDialog>;
+}
+
+function GitHistory({ checked, disabled, change }: {checked:boolean; disabled:boolean; change:(v:boolean)=>void}) {
+  return <div>
+    <label className="studio-check"><input type="checkbox" checked={checked} disabled={disabled} onChange={e=>change(e.target.checked)}/>{tr("整理近期修复和测试记录")}</label>
+    <small>{tr("从最近 100 次非合并提交中收集同时改过实现和测试的标题与路径。关闭会移除这部分知识，已交给作业的摘录保留。")}</small>
+  </div>;
 }
 
 function Address({ link }: { link:string }) {
@@ -169,9 +184,10 @@ function SourceDialog({data,filters,set,pending,refresh,close}: Filters & {data:
           <h2><Link2 size={16}/>{tr("知识来源 ·")} {data?.sources.length ?? 0}</h2>
           <p>{tr("每 24 小时同步，失败后 1 小时重试。暂停会保留已同步的内容。")}</p>
           {data?.sources.map(s => <div className="library-origin" key={s.id}>
-            <div className="studio-meta">{s.kind === "git" || s.kind === "archived" ? <GitBranch size={15}/> : <FileText size={15}/>}<b>{s.project ? "#" + s.project : tr("全局")}</b>{s.kind === "lark_dir" ? tr("飞书目录") : ""}
+            <div className="studio-meta">{s.kind === "git" || s.kind === "git_history" || s.kind === "archived" ? <GitBranch size={15}/> : <FileText size={15}/>}<b>{s.project ? "#" + s.project : tr("全局")}</b>{s.kind === "lark_dir" ? tr("飞书目录") : ""}
               <span>{s.kind === "archived" ? tr("已停止同步") : s.disabled ? tr("已暂停") : syncing(s) ? s.pending ? s.pending + " " + tr("项待同步") : tr("正在同步") : s.problem ? tr("同步失败") : s.failed ? s.failed + " " + tr("项失败") : tr("已同步")}</span></div>
             <Address link={s.link}/>
+            {(s.kind === "git" || s.kind === "git_history") && <GitHistory checked={s.kind==="git_history"} disabled={locked || (s.disabled && s.kind==="git")} change={v=>act("history",s.id,v)}/>}
             {(s.kind === "archived" || s.kind === "lark_dir") && !!s.checked && <details>
               <summary>{s.members?.length ?? 0} {s.kind === "archived" ? tr("个仓库") : tr("篇文档")} {tr("· 展开清单")}</summary>
               <div className="library-members">{s.members?.map(m => <div key={m.id}>

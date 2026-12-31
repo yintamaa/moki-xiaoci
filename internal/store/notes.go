@@ -161,6 +161,14 @@ func (s *Store) NoteByTask(ctx context.Context, taskID string) (Note, error) {
 	return scanNote(s.db.QueryRowContext(ctx, `SELECT `+noteCols+` FROM notes WHERE task_id = ? ORDER BY created_at DESC LIMIT 1`, taskID))
 }
 
+// LatestReview includes cancelled and rejected reviews. A newer finding
+// supersedes a previous pass even if the old note has left the recent list.
+func (s *Store) LatestReview(ctx context.Context, id string) (Note, error) {
+	return scanNote(s.db.QueryRowContext(ctx, `SELECT `+noteCols+` FROM notes WHERE task_id IN
+		(SELECT id FROM tasks WHERE json_valid(team) AND json_extract(team,'$.review_of')=?)
+		ORDER BY created_at DESC,rowid DESC LIMIT 1`, id))
+}
+
 // ListNotes returns every open note plus the most recently closed ones.
 func (s *Store) ListNotes(ctx context.Context, closedLimit int) ([]Note, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+noteCols+` FROM (

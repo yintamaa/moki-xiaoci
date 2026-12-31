@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yintamaa/life-agent/pkg/projectfiles"
 )
 
 func git(ctx context.Context, dir string, args ...string) *exec.Cmd {
@@ -28,7 +30,7 @@ type blob struct {
 	size, priority int
 }
 
-func repository(ctx context.Context, link string) (Snapshot, error) {
+func repository(ctx context.Context, link string, history bool) (Snapshot, error) {
 	var result Snapshot
 	dir := link
 	if !filepath.IsAbs(link) {
@@ -38,7 +40,11 @@ func repository(ctx context.Context, link string) (Snapshot, error) {
 		}
 		defer os.RemoveAll(temp)
 		dir = filepath.Join(temp, "repo")
-		c := git(ctx, temp, "clone", "--bare", "--quiet", "--depth=1", "--single-branch", "--no-tags", "--", link, dir)
+		depth := "--depth=1"
+		if history {
+			depth = "--depth=101"
+		}
+		c := git(ctx, temp, "clone", "--bare", "--quiet", depth, "--single-branch", "--no-tags", "--", link, dir)
 		if _, err = output(c, 4096); err != nil {
 			return result, errors.New("无法只读克隆仓库，请检查 Git 权限、主机信任或使用本机仓库绝对路径")
 		}
@@ -58,6 +64,8 @@ func repository(ctx context.Context, link string) (Snapshot, error) {
 	}
 	var files []blob
 	var overview []string
+	tracked := make(map[string]string)
+	overviewSize := 0
 	for _, line := range strings.Split(string(raw), "\x00") {
 		header, file, ok := strings.Cut(line, "\t")
 		if !ok || !utf8.ValidString(file) || strings.ContainsAny(file, "\n\r") {
@@ -84,8 +92,12 @@ func repository(ctx context.Context, link string) (Snapshot, error) {
 		case base == "go.mod" || base == "package.json" || base == "cargo.toml" || base == "pyproject.toml" || base == "pom.xml":
 			priority = 3
 		default:
-			if len(overview) < 250 && strings.Contains("|.go|.rs|.ts|.tsx|.jsx|.js|.java|.py|.swift|.kt|.c|.cpp|.rb|", "|"+ext+"|") && ext != "" {
-				overview = append(overview, file)
+			if kind := projectfiles.Class(file); kind != "" {
+				tracked[file] = kind
+				if overviewSize+len(file)+1 <= 384<<10 {
+					overview = append(overview, file)
+					overviewSize += len(file) + 1
+				}
 			}
 			continue
 		}
@@ -134,7 +146,14 @@ func repository(ctx context.Context, link string) (Snapshot, error) {
 		if u, _ := url.Parse(link); u != nil && u.Host != "" {
 			name = path.Base(strings.TrimSuffix(u.Path, ".git"))
 		}
-		result.Documents = append(result.Documents, Document{Title: name + " · 代码目录", Path: "(tree)", Text: fmt.Sprintf("仓库 %s · 源文件索引（最多 250 项）\n%s", name, strings.Join(overview, "\n"))})
+		result.Documents = append(result.Documents, Document{Title: name + " · 代码目录", Path: "(tree)", Text: fmt.Sprintf("仓库 %s · 源文件索引（%d/%d）\n%s", name, len(overview), len(tracked), strings.Join(overview, "\n"))})
+	}
+	if history {
+		changes, err := recentChanges(ctx, dir, result.Version, tracked)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		result.Documents = append(result.Documents, changes...)
 	}
 	if len(result.Documents) == 0 {
 		return result, errors.New("没有可读取的说明文档、依赖清单或源码目录")

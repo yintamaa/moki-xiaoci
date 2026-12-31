@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -45,8 +44,7 @@ func (a *Agy) Run(ctx context.Context, s Spec, emit func(Event)) error {
 		args = append(args, "--conversation", s.SessionID)
 	}
 	cmd := toolcmd.CommandContext(ctx, a.path(), append(args, "--print="+s.Prompt)...)
-	cmd.Dir = s.Workdir
-	cmd.Env = os.Environ()
+	s.configure(cmd)
 	if a.ConfigDir != "" {
 		cmd.Env = append(cmd.Env, "ANTIGRAVITY_CLI_CONFIG_DIR="+a.ConfigDir)
 	}

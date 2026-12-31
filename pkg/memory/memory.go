@@ -95,10 +95,19 @@ type Hit struct {
 }
 
 func Plan(text string) Query {
+	return plan(text, false)
+}
+
+func plan(text string, worker bool) Query {
 	query := Query{Projects: []string{""}, focus: questionFocus(text)}
 	for _, w := range strings.Fields(text) {
 		if strings.HasPrefix(w, "#") && len(query.Projects) < 10 {
 			name := strings.TrimRight(w[1:], "，。！,!?？:：")
+			// Work assigned to an existing checkout often quotes issue numbers.
+			// Exclude those before applying the tag limit, never a named scope.
+			if worker && issueNumber.MatchString(name) {
+				continue
+			}
 			if name != "" && !strings.Contains(name, "#") && !slices.Contains(query.Projects, name) {
 				query.Projects = append(query.Projects, name)
 			}
@@ -133,7 +142,7 @@ func Plan(text string) Query {
 // "This project" may select only the configured workspace's bound records.
 // Legacy project tags and links still need their explicit #name.
 func PlanFor(text string, ws Workspace, worker bool) Query {
-	query := Plan(text)
+	query := plan(text, worker)
 	query.Binding, query.Worker = ws.Key, worker
 	if !worker && ws.Key != "" && len(query.Projects) == 1 && projectCue.MatchString(strings.TrimSpace(text)) {
 		query.ImplicitWorkspace = true

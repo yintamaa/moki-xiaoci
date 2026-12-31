@@ -71,7 +71,7 @@ func (s *Store) PublishLink(ctx context.Context, d LibrarySource, snap kb.Snapsh
 		parts, fetchErr = kb.Split(snap)
 	}
 	if fetchErr != nil {
-		_, err := s.db.ExecContext(ctx, `UPDATE library_sources SET checked=?,due=?,problem=? WHERE id=? AND disabled=0`, now.UnixMilli(), now.Add(time.Hour).UnixMilli(), fetchErr.Error(), d.ID)
+		_, err := s.db.ExecContext(ctx, `UPDATE library_sources SET checked=?,due=?,problem=? WHERE id=? AND disabled=0 AND (kind=? OR ?='')`, now.UnixMilli(), now.Add(time.Hour).UnixMilli(), fetchErr.Error(), d.ID, d.Kind, d.Kind)
 		return err
 	}
 	var manifest strings.Builder
@@ -87,7 +87,7 @@ func (s *Store) PublishLink(ctx context.Context, d LibrarySource, snap kb.Snapsh
 	}
 	defer tx.Rollback()
 	var old string
-	err = tx.QueryRowContext(ctx, "SELECT stamp FROM library_sources WHERE id=? AND disabled=0", d.ID).Scan(&old)
+	err = tx.QueryRowContext(ctx, "SELECT stamp FROM library_sources WHERE id=? AND disabled=0 AND (kind=? OR ?='')", d.ID, d.Kind, d.Kind).Scan(&old)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

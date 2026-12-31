@@ -46,6 +46,8 @@ func (s *Server) changeLibrary(w http.ResponseWriter, r *http.Request) {
 		form.ID, err = s.Store.AddLink(ctx, store.LibrarySource{Link: form.Link, Kind: form.Kind, Project: form.Project})
 	case "sync", "pause", "remove":
 		err = s.Store.LinkAction(ctx, form.ID, action)
+	case "history":
+		err = s.Store.SetGitHistory(ctx, form.ID, form.Enabled)
 	case "auto":
 		value := "no"
 		if form.Enabled {

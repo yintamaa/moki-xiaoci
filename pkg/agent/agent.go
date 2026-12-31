@@ -9,6 +9,7 @@ package agent
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -70,6 +71,7 @@ func SupportsLiveInput(runtime string) bool {
 type Spec struct {
 	// NativeWorkdir creates the execution checkout on demand, after chat escalation.
 	NativeWorkdir func(context.Context) (string, error)
+	NativeHints   func(context.Context, string) string // only when escalating from isolated chat
 	Chat          *Chat
 	Preview       func(string) // transient assistant text, replaced on each update
 	PublishInput  func(LiveInput)
@@ -117,6 +119,17 @@ func compactJSON(v any, n int) string {
 	return clip(string(b), n)
 }
 
+// Set Dir before Environ so PWD points to this checkout. Never export a
+// turn override into the long-lived node or unrelated CLI invocations.
+func (s Spec) configure(cmd *exec.Cmd) {
+	cmd.Dir = s.Workdir
+	cmd.Env = append(cmd.Environ(), s.Env...)
+}
+
+func eventLine(line []byte) []byte {
+	return bytes.TrimSpace(bytes.TrimPrefix(bytes.TrimSpace(line), []byte("\xef\xbb\xbf")))
+}
+
 // runJSONL starts cmd, feeds every stdout line to onLine, and collects a
 // stderr tail for error reporting.
 func runJSONL(ctx context.Context, cmd *exec.Cmd, onLine func([]byte)) error {
@@ -131,15 +144,28 @@ func runJSONL(ctx context.Context, cmd *exec.Cmd, onLine func([]byte)) error {
 	}
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 0, 1<<20), 16<<20)
+	broken := false
 	for sc.Scan() {
-		line := sc.Bytes()
+		line := eventLine(sc.Bytes())
 		if len(line) > 0 && line[0] == '{' {
+			if !json.Valid(line) {
+				broken = true
+				continue
+			}
 			onLine(line)
 		}
+	}
+	if sc.Err() != nil {
+		// A writer may still be blocked on a full pipe after an oversized line.
+		_ = stdout.Close()
+		_ = cmd.Process.Kill()
 	}
 	err = cmd.Wait()
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if sc.Err() != nil || broken {
+		return fmt.Errorf("%s 输出了截断或无法解析的事件，请检查原会话", cmd.Args[0])
 	}
 	if err != nil {
 		return fmt.Errorf("%s 退出：%w：%s", cmd.Args[0], err, clip(stderr.String(), 500))

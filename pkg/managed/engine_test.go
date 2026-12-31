@@ -10,6 +10,7 @@ import (
 
 var start = time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
 
+const grouped = `{"items":[{"criteria":[1]}]}`
 const single = `{"items":[{"title":"检查","instruction":"提供依据"}]}`
 
 func demand(t *testing.T, mode string) Run {
@@ -150,7 +151,7 @@ func TestCheckIdentityAndBackoff(t *testing.T) {
 	r.Project.Check = "internal@1"
 	r.Begin(start, "")
 	r.Complete("clone", start)
-	result(&r, single)
+	result(&r, grouped)
 	result(&r, "changes")
 	seal(&r)
 	r.Begin(start, "pinned")
@@ -249,7 +250,7 @@ func TestPromptScopeAndRole(t *testing.T) {
 		}
 		switch r.Step().Kind {
 		case Plan:
-			result(&r, single)
+			result(&r, grouped)
 		case Execute:
 			result(&r, "done")
 			seal(&r)
@@ -276,7 +277,7 @@ func TestRejectConflictingEvidenceOrStaleGeneration(t *testing.T) {
 	r := demand(t, Git)
 	r.Begin(start, "")
 	r.Complete("clone", start)
-	result(&r, single)
+	result(&r, grouped)
 	result(&r, "result")
 	ready(t, &r)
 	prev := r.Head
@@ -298,7 +299,7 @@ func TestUncertainTestSubmissionUsesOriginalOperation(t *testing.T) {
 	r.Project.Check = "ci@1"
 	r.Begin(start, "")
 	r.Complete("clone", start)
-	result(&r, single)
+	result(&r, grouped)
 	result(&r, "result")
 	seal(&r)
 	r.Begin(start, "once")

@@ -77,7 +77,7 @@
  .app .memory-page .page-head .tabs.memory-sections { display:flex; justify-content:flex-start; gap:22px; }
  .studio .page-title-row { flex-wrap:wrap; }
 }
-.library-range { display:flex; gap:22px; }
+.library-range { display:flex; flex-wrap:wrap; gap:8px 18px; }
 .library-range .studio-check { margin:2px 0; }
 .library-preview,.library-members { display:grid; gap:8px; max-height:180px; overflow:auto; font-size:13px; padding:10px 0; }
 .library-preview { border-radius:var(--radius); padding:12px; background:var(--surface-2); }

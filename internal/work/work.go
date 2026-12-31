@@ -20,6 +20,7 @@ import (
 	model "github.com/yintamaa/life-agent/pkg/channel"
 	"github.com/yintamaa/life-agent/pkg/goal"
 	"github.com/yintamaa/life-agent/pkg/priority"
+	"github.com/yintamaa/life-agent/pkg/projectfiles"
 	"github.com/yintamaa/life-agent/pkg/reasoning"
 	"github.com/yintamaa/life-agent/pkg/roles"
 	"github.com/yintamaa/life-agent/pkg/workflow"
@@ -375,12 +376,12 @@ type CreateReq struct {
 	roleID          string
 	goal            *store.AssistantGoal
 	reviewResult    int64
-	reviewLesson    string
 	tier            string
 	routeReason     string
 	roleName        string
 	reviewOf        string
 	managed         *node.ManagedRequest
+	codeQuery       string
 	deliveryDir     string
 	workflowContext bool // include history without exposing an independent task reply button
 	reservedID      string
@@ -601,7 +602,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		t.WorkspaceEffort = req.mainChoice.WorkspaceEffort
 		req.mainChoice.WorkspaceEffort = ""
 		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamNote, Selection: req.mainChoice, RoleID: req.roleID, RoleName: req.roleName, ReviewOf: req.reviewOf, ReviewResult: req.reviewResult}
-		t.Team.Tier, t.Team.RouteReason, t.Team.ReviewLesson = req.tier, req.routeReason, req.reviewLesson
+		t.Team.Tier, t.Team.RouteReason = req.tier, req.routeReason
 	case req.parent != nil:
 		t.ParentID, t.Team = req.parent.ID, &store.Team{Role: store.TeamSub, Round: req.round}
 	case req.mainGen > 0:
@@ -619,6 +620,9 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		t.WorkspaceEffort = m.taskPreference(ctx, t, nil)
 	}
 	turn := taskTurn(t, prompt, readOnly)
+	if err := m.bindReviewTurn(ctx, t, &turn); err != nil {
+		return t, err
+	}
 	event := map[string]any{"text": req.Instruction}
 	if turn.Effort != "" {
 		event["effort"] = turn.Effort
@@ -642,12 +646,15 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", event, time.Now())
 	}
 	m.prepareAssistant(ctx, t, &turn)
-	if direct || isMain(t) || req.parent != nil && req.parent.ConversationID == "" {
+	if req.reviewOf == "" && (direct || isMain(t) || req.parent != nil && req.parent.ConversationID == "") {
 		m.prepareMemory(ctx, t, &turn, req.Instruction, event)
 	}
 	turn.DeliveryDir, turn.ForkFrom = req.deliveryDir, source.SessionID
 	if req.managed != nil {
 		turn.Managed, turn.ResumeDir = req.managed, node.ManagedMarker
+		turn.CodeQuery = clip(req.codeQuery, 1800)
+	} else if req.reviewOf == "" && (direct || req.parent != nil && req.parent.ConversationID == "") && projectfiles.Coding(req.Instruction) {
+		turn.CodeQuery = clip(req.Instruction, 1800)
 	}
 	if req.ResumeOriginal {
 		turn.SessionID, turn.ForkFrom = source.SessionID, ""
@@ -956,6 +963,9 @@ func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt strin
 		t.WorkspaceEffort = *inherited
 	}
 	turn := taskTurn(t, prompt, readOnly)
+	if err := m.bindReviewTurn(ctx, t, &turn); err != nil {
+		return err
+	}
 	if turn.Effort != "" {
 		if err := m.validateChoice(ctx, store.ModelChoice{Effort: turn.Effort}, Preset{Node: t.Node, Runtime: t.Runtime, Workspace: t.Workspace, Model: turn.Model}); err != nil {
 			return err
@@ -983,8 +993,11 @@ func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt strin
 		m.learnInput(ctx, t, text, event)
 	}
 	_, _ = m.store.AppendTaskEvent(ctx, t.ID, "user", event, time.Now())
-	if direct || t.ParentID != "" {
+	if turn.ReviewTask == "" && (direct || t.ParentID != "") {
 		m.prepareMemory(ctx, t, &turn, text, event)
+		if projectfiles.Coding(text) {
+			turn.CodeQuery = clip(text, 1800)
+		}
 	}
 	if automatic != nil {
 		queued.Automatic = automatic
