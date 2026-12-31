@@ -5,9 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/managed"
+	"github.com/yintamaa/life-agent/pkg/memory"
 )
 
 // Keep managed runs separate from legacy workflow_runs. An older Hub can
@@ -28,6 +32,34 @@ CREATE INDEX IF NOT EXISTS managed_order ON managed_runs(updated DESC);
 `
 
 var ErrManagedConflict = errors.New("项目或作业已变化，请刷新后核对")
+
+func (s *Store) ManagedKnowledge(ctx context.Context, p managed.Project, d managed.Demand) ([]managed.Reference, error) {
+	return managedKnowledge(ctx, s.db, p, d)
+}
+
+func managedKnowledge(ctx context.Context, db recordReader, p managed.Project, d managed.Demand) ([]managed.Reference, error) {
+	ws := memory.NewWorkspace(p.Node, p.Workspace, filepath.Clean(p.Path))
+	plan := memory.ProjectPlan(ws, d.Title, d.Goal, d.Criteria)
+	hits, err := knowledgeHits(ctx, db, strings.Join([]string{d.Title, d.Goal, d.Criteria}, "\n"), plan, true)
+	if err != nil {
+		return nil, err
+	}
+	var candidates []managed.Reference
+	for _, h := range hits {
+		item := managed.Reference{ID: h.ID, Updated: h.Updated, Origin: "saved", Title: h.Title, Source: h.Source, Text: plan.Passage(h)}
+		if h.Binding != "" {
+			// A workspace rule may contain a private task ID in its provenance.
+			item.Origin, item.Source = "workspace", "项目约定"
+			if h.Kind == "经验" {
+				item.Source = "项目经验"
+			}
+		} else if h.State == "linked" {
+			item.Origin = "linked"
+		}
+		candidates = append(candidates, item)
+	}
+	return managed.References(p.Memory, candidates), nil
+}
 
 func (s *Store) ManagedProjects(ctx context.Context) ([]managed.Project, error) {
 	return listRecords[managed.Project](ctx, s.db, "SELECT data FROM managed_projects ORDER BY rowid DESC")
@@ -170,6 +202,19 @@ func (s *Store) StartManaged(ctx context.Context, key, hash string, runs []manag
 		r := &runs[i]
 		if r.Project != p || r.Revision != 0 {
 			return nil, ErrManagedConflict
+		}
+		// Close the gap between preview and commit. A repeat may reuse only
+		// the previously confirmed excerpts, never newly discovered notes.
+		if len(r.Knowledge) > 0 {
+			current, err := managedKnowledge(ctx, tx, p, r.Demand)
+			if err != nil {
+				return nil, err
+			}
+			for _, ref := range r.Knowledge {
+				if !slices.Contains(current, ref) {
+					return nil, managed.ErrKnowledgeChanged
+				}
+			}
 		}
 		if err = saveManaged(ctx, tx, r, key, hash); err != nil {
 			return nil, err

@@ -118,6 +118,8 @@ if !immediate {
 
 定时运行使用 `scheduler.NextDeadline(due, now, interval)`，周期必须为正。保留原节奏并跳过错过的周期。工作流有上次定时记录时，`scheduler.AfterRun` 对已完成、失败或取消、仍未结束的运行分别返回 `Start`、`Pause`、`Skip`。宿主负责数据库事务、防重、派发和暂停后的人工恢复。
 
+**托管引用**沿用标准库包 `pkg/memory` 与 `pkg/managed`。用 `q := memory.ProjectPlan(ws, title, goal, criteria)` 取得查询范围，宿主在授权范围内查本地索引，用 `q.Passage(hit)` 取命中段，再交 `managed.References(background, candidates)` 去重、限长。预览后用 `managed.SelectReferences(offered, ids)` 取已核对的引用并赋给 `Run.Knowledge`。宿主核验版本、权限与幂等，复用原执行协议。前端用 `web/src/packages/memory/catalog.ts` 的 `noteFilters`、`noteQuery` 生成目录查询，`web/src/packages/managed` 接收预览、草稿、导航和可选 `knowledgeHref`，沿用 React、语言包和图标依赖。
+
 **项目托管**使用标准库包 `pkg/managed`。先调用 `p.Normalize()` 和 `d.Normalize()`，再用 `r := managed.New(id,p,d,now)` 构建作业。宿主保存 `r.Begin(now,taskID)` 后按 `r.Role()`、`r.Prompt()` 派发，将结束结果交给 `r.Result(text,now)`。宿主负责持久化、锁、审批、计时、实际版本核对、平台查询和本人确认。标准库包 `pkg/checkout` 依赖本地 Git。以 `c := checkout.Candidate{Dir: dir, Branch: branch}` 配合 `c.Clone(ctx,src,"")`、`c.Seal(ctx,base)`、`c.Inspect(ctx,base)` 和 `c.Verify(ctx,head)` 隔离及核对候选。授权来源、独占目录、清理和部署归宿主。
 
 前端 `web/src/packages/managed` 导出 `Managed` 和数据类型。宿主提供 `source`、`route`、`navigate`、`names`、`picker`、`drafts`、`peek`，见 [ManagedPage](../../web/src/components/ManagedPage.tsx)。依赖 React、lucide-react、语言包、工作台主题变量和按钮基础样式。纯 TypeScript 的 `samples(cards,asOf,days)`、`groups(cards,history)`、`validateBatch(demands)` 可独立调用。用 `make test-packages` 和 `cd web && node --experimental-strip-types --test tests/managed.test.mjs` 核对独立包。

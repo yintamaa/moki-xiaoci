@@ -1,25 +1,24 @@
 import { tr } from "@life-agent/language/locale";
-import { QueryFeedback, QueryField, useQueryRecovery } from "../packages/controls";
+import { noteScopes, noteState, noteViews, type NoteFilters, type NoteView } from "../packages/memory/catalog";
 import { Md } from "../lib/md";
-import { useEffect, useState } from "react";
-import { BookOpen, FileText, GitBranch, Link2 } from "lucide-react";
-import { postJSON, req } from "../api";
+import { useState } from "react";
+import { FileText, GitBranch, Link2, SlidersHorizontal } from "lucide-react";
+import { postJSON } from "../api";
 import { admin, Contribute, stamp, StudioDialog } from "./Knowledge";
 
 type Inventory = { members?: { title:string; link:string }[]; skipped:number };
 type Source = { members?:Source[]; pending?:number; failed?:number; title?:string; id:string; link:string; project:string; kind:string; checked:number; disabled:boolean; due:number; revision:string; problem:string; parts:number; files:number; skipped:number };
 type Report = { id:string; state:string; task:string; result?:string };
 type Group = { topic:string; project:string; count:number; duplicates:number; conflicts:number; reports?:Report[] };
-type Ref = { title:string; link:string; file:string };
-type Article = { id:string; title:string; project:string; kind:string; state:string; body:string; sources:Ref[]; conflict:boolean };
-type Catalogue = { sources:Source[]; groups:Group[]; items:Article[]; total:number; auto:boolean };
+export type Ref = { title:string; link:string; file:string };
+export type Catalogue = { sources:Source[]; groups:Group[]; total:number; auto:boolean };
 const change = (action:string, value:object) => postJSON("/api/library/" + action, value, admin);
-const groupName = (g:Group) => (g.project ? "#" + g.project : tr("全局")) + " · " + g.topic;
-const groupKey = (g:Group) => JSON.stringify([g.project, g.topic]);
+const groupName = (g:Pick<Group,"project"|"topic">) => (g.project ? "#" + g.project : tr("全局")) + " · " + tr(g.topic);
+const groupKey = (g:Pick<Group,"project"|"topic">) => JSON.stringify([g.project, g.topic]);
 
-function AddLinks({ close, refresh }: { close:()=>void; refresh:()=>void }) {
+export function AddLinks({ close, refresh, initial }: { close:()=>void; refresh:(project:string)=>void; initial?:string }) {
   const [links, set] = useState("");
-  const [project, scope] = useState("");
+  const [project, scope] = useState(initial || "");
   const [folder, directory] = useState(false);
   const [preview, result] = useState<Inventory>();
   const [checking, check] = useState(false);
@@ -51,7 +50,7 @@ function AddLinks({ close, refresh }: { close:()=>void; refresh:()=>void }) {
         try { await change("add", { link, project, kind }); }
         catch (e) { bad.push(link); errors.add((e as Error).message); }
       }
-      refresh();
+      if (bad.length < list.length) refresh(project.trim());
       if (!bad.length) { close(); return; }
       result(undefined); set(bad.join("\n")); lock(false);
       fail(tr("已添加") + " " + (list.length - bad.length) + " " + tr("条，以下链接未添加。") + [...errors].join(" · "));
@@ -70,6 +69,7 @@ function AddLinks({ close, refresh }: { close:()=>void; refresh:()=>void }) {
       </div>}
       <label>{tr("限定项目")}<input maxLength={60} disabled={busy} placeholder={tr("留空为全局")} value={project} onChange={e => scope(e.target.value)}/></label>
       <small>{tr("每 24 小时重新检查范围并同步。小刺会在相关对话中引用正文")}{project && tr("，提问时单独写出 #") + project}{tr("。启用自动归纳后会将正文发送给模型。")}</small>
+      {project && <small>{tr("托管预览会推荐同名标签的相关资料。确认勾选后，摘录才随作业交给 Agent。")}</small>}
       {error && <div role="alert">{error}</div>}
       <footer><button disabled={busy} type="button" className="btn btn-quiet" onClick={close}>{tr("取消")}</button>
         {folder && <button type="button" disabled={busy || checking || !list.length} className="btn btn-ghost" onClick={inspect}>{checking ? tr("查询中…") : tr("预览范围")}</button>}
@@ -82,31 +82,66 @@ function Address({ link }: { link:string }) {
   return link.startsWith("https://") ? <a href={link} target="_blank" rel="noreferrer">{link}</a> : <span>{link}</span>;
 }
 
-const readLibrary = (url: string, signal: AbortSignal) => req<Catalogue>(url, { signal });
 const syncing = (s:Source) => !s.disabled && (s.due <= Date.now() || !!s.pending);
+export const libraryDelay = (v?: Catalogue) => !v ? 0 : v.sources.some(syncing) ? 2400 : v.auto ? 12000 : 60000;
+export function Citations({refs,title}: {refs?:Ref[]; title:string}) {
+  return <>{refs?.filter(c=>c.link).map((c,i)=><small className="memory-source library-source" key={i}>
+    <Address link={c.link}/>{c.file && " · " + c.file}{c.title !== title && " · " + c.title}
+  </small>)}</>;
+}
 
-export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)=>void }) {
-  const [source, filter] = useState("");
-  const [key, select] = useState("");
-  const [q, search] = useState("");
-  const [conflicts, flag] = useState(false);
-  const [offset, page] = useState(0);
+type Filters = {filters:NoteFilters; set:(filters:NoteFilters)=>void; data?:Catalogue};
+export function LibraryFilters({data, filters, set}: Filters) {
+  const {scope,view} = filters;
+  const groups = data?.groups ?? [];
+  const options = noteScopes(groups,scope);
+  const projectName = (project:string) => project ? "#" + project : tr("全局");
+  return <>
+    <select aria-label={tr("筛选内容")} value={view} onChange={e=>{
+      const next = e.target.value as NoteView;
+      set({view:next, scope:noteState(next) === "active" ? scope : undefined});
+    }}>
+      {Object.entries(noteViews).map(([value,label])=><option value={value} key={value}>{tr(label)}</option>)}
+    </select>
+    {!!options.length && <select aria-label={tr("选择项目或主题")} value={scope?groupKey(scope):""}
+      onChange={e=>{
+        const [project,topic] = e.target.value ? JSON.parse(e.target.value) : [];
+        set({...filters,scope:project===undefined?undefined:{project,topic},offset:0});
+      }}>
+      <option value="">{tr("全部项目和主题")}</option>
+      {options.map(([project,p])=><optgroup key={project} label={projectName(project)}>
+        <option value={groupKey({project,topic:""})}>{projectName(project)} ({p.count})</option>
+        {p.topics.map(g=><option value={groupKey(g)} key={groupKey(g)}>{groupName(g)} ({g.count})</option>)}
+      </optgroup>)}
+    </select>}
+  </>;
+}
+
+export function LibraryTools({data,filters,set,busy,refresh}: Filters & {busy:boolean;refresh:()=>void}) {
+  const [open,toggle] = useState(false);
+  if(!data) return null;
+  const issues = data.sources.filter(s=>!s.disabled && (s.problem || s.failed)).length;
+  const disputed = data.groups.reduce((n,g)=>n+g.conflicts,0);
+  const source = data.sources.find(s=>s.id===filters.source);
+  return <>
+    <button className="btn btn-quiet btn-sm library-settings" onClick={()=>toggle(true)}>
+      <SlidersHorizontal size={15} aria-hidden/>{tr("来源与整理")}{issues ? tr(" · {0} 项异常",issues) : data.sources.some(syncing) ? tr(" · 同步中") : ""}
+    </button>
+    {(!!disputed || filters.conflicts) && <button className="btn btn-quiet btn-sm" aria-pressed={!!filters.conflicts}
+      onClick={()=>set(filters.conflicts?{view:"all"}:{view:"all",conflicts:true})}>
+      {filters.conflicts ? tr("取消筛选") : disputed + " " + tr("条同名待核对")}
+    </button>}
+    {filters.source && <button className="btn btn-quiet btn-sm library-selected" onClick={()=>set({view:"all"})}>
+      {tr("已筛选 ·")} {source?.link || tr("来源已移除")} ×
+    </button>}
+    {open && <SourceDialog data={data} filters={filters} set={set} pending={busy} refresh={refresh} close={()=>toggle(false)}/>}
+  </>;
+}
+
+function SourceDialog({data,filters,set,pending,refresh,close}: Filters & {data:Catalogue; pending:boolean; refresh:()=>void; close:()=>void}) {
   const [error, fail] = useState("");
   const [busy, lock] = useState(false);
-  const reset = () => { filter(""); select(""); search(""); page(0); flag(false); };
-  const [project, topic] = key ? JSON.parse(key) : ["",""];
-  const params = new URLSearchParams({ source, project, topic, q, conflicts: conflicts ? "1" : "", offset: String(offset) });
-  const query = useQueryRecovery("/api/library?" + params, readLibrary, q ? 220 : 0,
-    v => v.sources.some(syncing) ? 2400 : v.auto ? 12000 : 60000);
-  const { data, refresh, last } = query;
-  const pending = last?.sources.some(syncing);
-  useEffect(() => {
-    if (!data) return;
-    if (source && !data.sources.some(s => s.id === source)) { filter(""); page(0); }
-    if (key && !data.groups.some(g => groupKey(g) === key)) { select(""); page(0); }
-    if (offset && data.total <= offset) page(0);
-  }, [data, source, key, offset]);
-  const locked = busy || !data || query.busy || !!query.error;
+  const locked = busy || pending;
   async function act(action:string, id = "", enabled = false) {
     if (locked) return;
     lock(true); fail("");
@@ -114,30 +149,13 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
     catch (e) { fail((e as Error).message); }
     finally { lock(false); }
   }
-  const groups = last?.groups ?? [];
-  const count = groups.reduce((v,g) => v + g.count, 0);
-  const scoped = !!(source || key || conflicts);
-  const noMatch = count > 0 && (!!q.trim() || scoped);
-  const dup = groups.reduce((v,g) => v + g.duplicates, 0);
-  const disputed = groups.reduce((v,g) => v + g.conflicts, 0);
-  return <div className="studio-scroll">
-    {attach && <AddLinks refresh={() => { reset(); refresh(); }} close={() => show(false)}/>}
-    <div className="studio-grid library-view">
-      <section>
-        <div className="studio-meta library-stats"><b>{count} {tr("条知识")}</b> · {groups.length} {tr("个主题 · 已合并")} {dup} {tr("处重复")}
-          {!!disputed && <button className="btn btn-ghost btn-sm" aria-pressed={conflicts} onClick={() => { select(""); flag(!conflicts); page(0); }}>{conflicts ? tr("取消筛选") : disputed + " " + tr("条同名待核对")}</button>}
-        </div>
-        {source && <button className="btn btn-quiet btn-sm library-selected" onClick={reset}>{tr("已筛选 ·")} {last?.sources.find(s => s.id === source)?.link} ×</button>}
-        <div className="library-find">
-          <QueryField className="studio-find" input={query.input} label={tr("搜索全库")} placeholder={tr("搜索正文、标题或出处")}
-            value={q} onChange={value => { search(value); page(0); }}/>
-          <select aria-label={tr("选择主题")} value={key} onChange={e => { select(e.target.value); page(0); }}>
-            <option value="">{tr("全部主题")}</option>{groups.map(g => <option value={groupKey(g)} key={groupKey(g)}>{groupName(g)} ({g.count})</option>)}
-          </select>
-        </div>
-        {error && <p role="alert">{error}</p>}
-        <QueryFeedback query={query} label={tr("知识库")}/>
-        {data && !q && !conflicts && !offset && data.groups.map(g => g.reports?.length ? <details className="studio-card library-report" key={groupKey(g)} open={!!key}>
+  const count = data.groups.reduce((n,g)=>n+g.count,0);
+  const dup = data.groups.reduce((n,g)=>n+g.duplicates,0);
+  return <StudioDialog title={tr("来源与整理")} close={()=>!busy && close()}>
+    <div className="studio library-view">
+      <p className="studio-meta library-stats">{count} {tr("条知识")} · {data.groups.length} {tr("个主题 · 已合并")} {dup} {tr("处重复")}</p>
+      {error && <p role="alert">{error}</p>}
+        {data.groups.map(g => g.reports?.length ? <details className="studio-card library-report" key={groupKey(g)} open={!!filters.scope?.topic}>
           <summary>{groupName(g)} {tr("· 已归纳")} {g.reports.filter(r => r.state === "done").length}/{g.reports.length}</summary>
           {g.reports.map((r,i) => <div key={r.id}>
             <small>{tr("第 {0} 批 ·", i + 1)} {({running:tr("整理中"),queued:tr("排队中"),failed:tr("整理失败"),done:tr("模型归纳，请核对原文")} as Record<string,string>)[r.state]} {r.task && <a href={"#/session?id=" + encodeURIComponent(r.task)}>{tr("查看会话")}</a>}</small>
@@ -145,22 +163,6 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
             {r.result && <><div className="studio-body"><Md text={r.result} session={r.task}/></div><Contribute project={g.project} title={g.topic + " " + tr("· 归纳")} text={r.result} source={tr("归纳任务") + " " + r.task} onSaved={refresh}/></>}
           </div>)}
         </details> : null)}
-        {data && !data.items.length && <div className="studio-empty"><BookOpen size={28}/>
-          <h2>{noMatch ? tr("未找到匹配的知识") : pending ? tr("正在同步知识来源") : count ? tr("暂无可显示的知识") : tr("知识库暂无内容")}</h2>
-          <p>{noMatch ? tr("换个关键词，或调整筛选条件。") : !pending && !count ? tr("添加知识来源，或在长期记忆中确认知识后再搜索。") : null}
-            {pending && (noMatch ? tr("部分来源正在同步，结果会自动更新。") : tr("同步完成后会自动更新结果。"))}</p>
-          {scoped && <button type="button" className="btn btn-ghost" onClick={() => { reset(); query.input.current?.focus(); }}>{tr("清除全部筛选")}</button>}
-          {!count && !pending && <footer><button type="button" className="btn btn-ghost" onClick={() => show(true)}>{tr("添加知识来源")}</button></footer>}
-        </div>}
-        {data?.items.map(a => <article key={a.id} className="studio-card">
-          <div className="studio-meta"><span>{a.state === "active" ? tr("已确认") : tr("外部资料")}</span>{a.project && <b>#{a.project}</b>}{a.kind}{a.conflict && <b>{tr("同名内容有差异")}</b>}</div>
-          <h2>{a.title}</h2>
-          <div className="studio-body library-text">{a.body}</div>
-          {a.sources.map((c,i) => <small className="library-source" key={i}>{c.link ? <><Address link={c.link}/>{c.file && " · " + c.file}{c.title !== a.title && " · " + c.title}</> : c.title}</small>)}
-          {a.state === "linked" && <footer><Contribute project={a.project} title={a.title} text={a.body} source={a.sources[0].link + " " + a.sources[0].file} onSaved={refresh}/></footer>}
-        </article>)}
-        {data && data.total > 25 && <div className="studio-row"><button className="btn btn-ghost" disabled={!offset} onClick={() => page(offset-25)}>{tr("上一页")}</button><small>{offset+1}–{offset+data.items.length} / {data.total}</small><button className="btn btn-ghost" disabled={offset+25 >= data.total} onClick={() => page(offset+25)}>{tr("下一页")}</button></div>}
-      </section>
       <aside>
         <div className="studio-card">
           <h2><Link2 size={16}/>{tr("知识来源 ·")} {data?.sources.length ?? 0}</h2>
@@ -176,7 +178,7 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
                 <small>{m.problem || (!m.checked || !m.due ? tr("待同步") : m.parts + " " + tr("条 ·") + " " + stamp(m.checked))}</small>
               </div>)}</div>
             </details>}
-            {!!s.parts && <button className="btn btn-quiet btn-sm" onClick={() => { reset(); filter(s.id); }}>{tr("查看此来源知识")}</button>}
+            {!!s.parts && <button className="btn btn-quiet btn-sm" onClick={() => { set({view:"linked",source:s.id}); close(); }}>{tr("查看此来源知识")}</button>}
             <small>{s.checked ? tr("上次尝试") + " " + stamp(s.checked) : tr("首次读取")}{s.revision && " · " + s.revision.slice(0,9)}{s.files ? " · " + s.files + " " + tr("份资料") : ""}{s.skipped ? " " + tr("· 跳过") + " " + s.skipped + " " + tr("份") : ""}</small>
             {s.kind !== "archived" && !s.disabled && s.due > Date.now() && <small>{tr("下次同步")} {stamp(s.due)}</small>}
             {s.problem && <p role="alert">{s.problem}{s.parts ? tr("。保留上次成功版本。") : ""}</p>}
@@ -189,11 +191,11 @@ export function LibraryView({ attach, show }: { attach:boolean; show:(v:boolean)
         </div>
         <div className="studio-card">
           <h2>{tr("整理方式")}</h2>
-          <p>{tr("默认在本机分段、归类、去重，标记同名差异。待审核与归档内容不参与整理。")}</p>
-          <label className="studio-check"><input type="checkbox" checked={!!last?.auto} disabled={locked} onChange={e => act("auto","",e.target.checked)}/>{tr("自动归纳全库")}</label>
+          <p>{tr("在本机整理手动保存的知识和外部资料。自动记忆、建议和归档不会发送给归纳模型。")}</p>
+          <label className="studio-check"><input type="checkbox" checked={!!data.auto} disabled={locked} onChange={e => act("auto","",e.target.checked)}/>{tr("自动归纳全库")}</label>
           <small>{tr("开启后按项目和主题分批发送全文给小刺的模型，生成有出处的笔记。每 24 小时最多 12 批，内容不变不重复调用。关闭后不再启动新任务，已发送内容无法撤回。")}</small>
         </div>
       </aside>
     </div>
-  </div>;
+  </StudioDialog>;
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/yintamaa/life-agent/internal/node"
+	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/work"
 	"github.com/yintamaa/life-agent/pkg/managed"
 )
@@ -69,12 +70,13 @@ func TestManagedWorkbenchAndPhoneGrants(t *testing.T) {
 		}
 	}
 	var board struct {
-		Targets []work.ManagedTarget `json:"targets"`
-		Manage  bool                 `json:"can_manage"`
-		Runs    []managed.Card       `json:"runs"`
+		Targets   []work.ManagedTarget `json:"targets"`
+		Manage    bool                 `json:"can_manage"`
+		Knowledge bool                 `json:"knowledge_preview"`
+		Runs      []managed.Card       `json:"runs"`
 	}
 	call("web", "", nil, true, 200, &board)
-	if len(board.Targets) != 1 || !board.Manage {
+	if len(board.Targets) != 1 || !board.Manage || !board.Knowledge {
 		t.Fatal(board)
 	}
 	for _, c := range []string{"android", "ios"} {
@@ -115,7 +117,31 @@ func TestManagedWorkbenchAndPhoneGrants(t *testing.T) {
 	var v work.ManagedPreview
 	call("ios", "/preview", q, true, 200, &v)
 	call("web", "/runs", q, true, 400, nil)
+	if v.Knowledge != nil {
+		t.Fatal("unaware client")
+	}
+	k, err := db.SaveKnowledge(t.Context(), store.Knowledge{Title: "Evidence", Body: "Sample note", Project: p.Workspace, Kind: "知识", State: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.WithKnowledge = true
+	for _, c := range []string{"web", "android", "ios"} {
+		call(c, "/preview", q, false, 403, nil)
+		call(c, "/preview", q, true, 200, &v)
+		if len(v.Knowledge) != 1 || len(v.Knowledge[0]) != 1 || v.Knowledge[0][0].ID != k.ID {
+			t.Fatal("missing project note", c, v)
+		}
+	}
 	q.Fingerprint = v.Fingerprint
+	q.Selected = [][]string{{"other"}}
+	var rejected struct {
+		Repreview bool `json:"repreview"`
+	}
+	call("android", "/runs", q, true, 409, &rejected)
+	if !rejected.Repreview {
+		t.Fatal("stale knowledge must allow a fresh preview")
+	}
+	q.Selected = [][]string{{k.ID}}
 	var runs []managed.Card
 	call("web", "/runs", q, true, 200, &runs)
 	if len(runs) != 1 {
@@ -124,7 +150,7 @@ func TestManagedWorkbenchAndPhoneGrants(t *testing.T) {
 	path := "/runs/" + runs[0].ID
 	var r managed.Run
 	call("ios", path, nil, false, 200, &r)
-	if r.Project != p || r.ID != runs[0].ID {
+	if r.Project != p || r.ID != runs[0].ID || len(r.Knowledge) != 1 || r.Knowledge[0].Text != k.Body {
 		t.Fatal(r)
 	}
 	cmd := managed.Command{Action: "pause", Revision: r.Revision}

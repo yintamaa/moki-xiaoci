@@ -52,10 +52,10 @@ Android 0.6.4 和 iOS 0.4.2 构建 13 起按仓库编号查询。Android [更新
 | [inbox-triage.md](inbox-triage.md) | [回来先看什么](inbox-triage.md#回来先看什么)、待办委托和原答复、每日提醒、分拣与飞书 AI 授权 | 核对今日重点、误判恢复、截止日期、筛选和模型范围 |
 | [public-dependencies.md](public-dependencies.md) | 构建与各能力的公开工具、下载入口及验证 | 安装、升级或检查新依赖时 |
 | [meego-delivery.md](meego-delivery.md) | 飞书项目 CLI 与 GitHub 交付、方案与合入确认、测试证据和故障恢复 | 接入业务仓库、处理发布失败时 |
-| [memory-dev.md](memory-dev.md) | 近期常提方向和原话、已保存偏好、答复回执、项目范围、改口和撤销、资料同步与研发订阅 | 接入仓库或检查小刺记忆、自动化行为时 |
+| [memory-dev.md](memory-dev.md) | 近期常提方向和原话、已保存偏好、答复回执、知识库筛选、项目范围、改口和撤销、资料同步与研发订阅 | 接入仓库或检查小刺记忆、自动化行为时 |
 | [memory-comparison.md](memory-comparison.md) | 小刺记忆实测与 Multica、Persona 源码对照 | 判断换话题、切项目、改口或派给其他 Agent 后，哪些记忆会生效时 |
 | [project-workflow.md](project-workflow.md) | Claude Code 项目工作流的 12 条做法与小刺对照 | 从持续推进到团队复核、定时维护和研发交付，判断哪里仍需本人介入 |
-| [managed-workflows.md](managed-workflows.md) | 项目记忆、托管作业、流程看板和成果统计 | 批量挂需求、定制[内部测试](../managed-tests.md)、处理受阻、核对证据及本人验收 |
+| [managed-workflows.md](managed-workflows.md) | 项目记忆、逐条选用知识、托管作业、流程看板和成果统计 | 批量挂需求、定制[内部测试](../managed-tests.md)、处理受阻、核对证据及本人验收 |
 | [工作台设置](../guide.md#工作台设置) | 本机偏好、工作台规则和管理授权 | 找设置入口、核对生效时间和草稿范围时 |
 | [用量统计](../guide.md#用量统计) | 三端入口、套餐余量与重置周期、Token、缓存和费用口径 | 核对未上报、升级前记录或[用量包](tech-stack.md#能力包的移植与验收)时 |
 | [自建公网中继](../../deploy/relay/README.md#复用已有-nginx-入口) | 复用 HTTPS 站点或固定隧道，只转发两个 WebSocket 入口。服务端配置、配对实测和回退见 [TASK-188](../../tasks/context/TASK-188.md) | 核对中继上线、管理入口隔离和断线恢复时 |

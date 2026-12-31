@@ -243,7 +243,7 @@ try {
     await visit("memory");
     await page.getByRole("heading", { name: "会话恢复" }).waitFor();
     await page.getByRole("button", { name: "知识库", exact: true }).click();
-    await page.getByLabel("搜索全库").waitFor();
+    await page.getByLabel("搜索知识").waitFor();
     await visit("dev");
     await page.getByRole("heading", { name: "修复连接" }).waitFor();
     await page.locator(".tabs").getByText("飞书项目交付").click();

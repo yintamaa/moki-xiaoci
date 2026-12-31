@@ -44,7 +44,8 @@ export function ProjectInfo({p, names}: {p: Project; names: Names}) {
   </div>;
 }
 
-export function Projects({data, names, edit, board, start}: {
+export function Projects({data, names, edit, board, start, knowledgeHref}: {
+  knowledgeHref?:(workspace:string)=>string;
   data: Dashboard; names: Names; edit: (p: Project) => void; board: (id?: string) => void; start: (p: Project) => void;
 }) {
   const add = () => edit(data.targets.length === 1 ? chooseTarget(emptyProject(), data.targets[0], data.targets) : emptyProject());
@@ -52,7 +53,7 @@ export function Projects({data, names, edit, board, start}: {
   const list = data.projects.map(p => {
     const rows = data.runs.filter(r => r.project_id === p.id && !r.superseded);
     const attention = rows.filter(r => r.needs_approval || ["blocked","ready"].includes(r.state));
-    const available = data.targets.some(t => sameTarget(t, p));
+    const available = data.targets.find(t => sameTarget(t, p));
     return <article className="mg-project" key={p.id}>
       <div className="mg-top"><h3><BookOpen size={17}/>{p.name}</h3>
         {data.can_manage && <button className="btn btn-quiet" onClick={() => edit(p)}>
@@ -64,8 +65,11 @@ export function Projects({data, names, edit, board, start}: {
       {p.memory && <p className="mg-sample">{p.memory}</p>}
       <details><summary>{tr("项目与节点配置")}</summary><ProjectInfo p={p} names={names}/></details>
       <div className="mg-top">
+        <div className="mg-inline">
+        {knowledgeHref && data.knowledge_preview && !available?.knowledge_unavailable && <a className="mg-link" href={knowledgeHref(p.workspace)}>{tr("查看项目知识")}<ChevronRight size={15}/></a>}
         <button className="mg-link" onClick={() => board(p.id)}>{tr("查看 {0} 条作业", rows.length)}
           {attention.length > 0 && tr(" · {0} 条等我处理",attention.length)}<ChevronRight size={15}/></button>
+        </div>
         {data.can_manage && !p.archived && <button className="btn btn-primary" onClick={() => start(p)}><Plus size={15}/>{tr("挂需求")}</button>}
       </div>
     </article>;
@@ -151,7 +155,7 @@ export function ProjectEditor({initial, data, names, picker: Picker, source, ref
       <div className="mg-field">
         <strong>{tr("执行电脑与项目目录")}</strong>
         <Picker value={p} busy={busy} onSelect={t => {
-          if (p.path && !sameTarget(p,t) && (p.id || p.memory || Object.values(p.rules).some(Boolean) || p.check || p.name!==p.workspace)) switchTo(t);
+          if (p.path && !sameTarget(p,t) && (p.id || p.memory || p.select_library || Object.values(p.rules).some(Boolean) || p.check || p.name!==p.workspace)) switchTo(t);
           else choose(t);
         }} refresh={refresh}/>
         {pending && <div className="mg-confirm">
@@ -170,6 +174,13 @@ export function ProjectEditor({initial, data, names, picker: Picker, source, ref
         placeholder={tr("这个项目解决什么问题？哪些做法需要保留？请勿填写密钥或登录信息。")}/></label>
       {p.workspace && <ImportMemory key={JSON.stringify([p.node,p.workspace,p.path])} source={source} project={p.workspace}
         append={text => update({memory:[p.memory,text].filter(Boolean).join("\n\n")})}/>}
+      {target?.knowledge_unavailable && <small>{tr("工作区名称无法用作知识标签。可将必要的背景写入项目记忆。")}</small>}
+      {p.workspace && data.knowledge_preview && !target?.knowledge_unavailable && <label className="mg-check">
+        <input type="checkbox" checked={!!p.select_library} onChange={e => update({select_library:e.target.checked})}/>
+        <span>{tr("预选知识库中 #{0} 的相关资料",p.workspace)}
+          <small>{tr("包括同名标签下的手写知识和外部资料。请确认它们属于这个项目。每次提交前都能取消勾选。")}</small>
+        </span>
+      </label>}
       <div className="mg-field">
         <strong>{tr("交付方式")}</strong>
         <div className="mg-modes">{(["git","report"] as const).map(mode =>

@@ -46,7 +46,10 @@ type Project struct {
 	Worker   string `json:"worker"`
 	Reviewer string `json:"reviewer"`
 	Memory   string `json:"memory"`
-	Rules    Rules  `json:"rules"`
+	// SelectLibrary preselects same-tag notes in the confirmation screen.
+	// It is a choice on this exact target, never an authorization by name.
+	SelectLibrary bool  `json:"select_library,omitempty"`
+	Rules         Rules `json:"rules"`
 	// Check is the ID of a host-configured verification adapter. An empty
 	// value requests an agent test and never produces a platform receipt.
 	Check    string `json:"check,omitempty"`
@@ -177,9 +180,10 @@ func (s Step) Agent() bool {
 }
 
 type Run struct {
-	ID       string  `json:"id"`
-	Revision int     `json:"revision"`
-	Project  Project `json:"project"`
+	ID        string      `json:"id"`
+	Revision  int         `json:"revision"`
+	Project   Project     `json:"project"`
+	Knowledge []Reference `json:"knowledge,omitempty"`
 	Demand
 	State      string `json:"state"`
 	Current    int    `json:"current"`

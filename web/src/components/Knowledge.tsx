@@ -11,14 +11,20 @@ import { postJSON, req } from "../api";
 import { Md } from "../lib/md";
 import { sessionHref } from "../lib/task";
 import { Hedgehog } from "../hedgehog/Hedgehog";
-import { LibraryView } from "./LibraryView";
+import { AddLinks, Citations, LibraryFilters, LibraryTools, libraryDelay, type Catalogue, type Ref } from "./LibraryView";
+import { noteFilters, noteQuery, noteState, type NoteFilters } from "../packages/memory/catalog";
 import "./studio.css";
 
 type Entry = { automatic?: boolean; shared?: boolean; replaces?: boolean; task?: string; id?: string; kind: string; title: string; body: string; source: string; project: string; state: string; updated?: number };
 type Review = { day: string; at: number; added: number; pending: number };
-type Library = { learning?: boolean; items: Entry[]; activity?: Record<string, Activity>; interests?: Interests; interests_unavailable?: boolean; last: Review; handoff: boolean; auto?: boolean; digest?: { state: string; id: string; added: number } };
+type Article = Entry & { sources?: Ref[]; conflict?: boolean };
+type Library = { catalog?: Catalogue; learning?: boolean; items: Article[]; activity?: Record<string, Activity>; interests?: Interests; interests_unavailable?: boolean; last: Review; handoff: boolean; auto?: boolean; digest?: { state: string; id: string; added: number } };
 const kinds = ["知识", "偏好", "经验", "目标", "技能"];
-const states = { active: "生效中", projects:"项目", library: "知识库", pending: "建议", archive: "已归档" };
+function editable({sources, conflict, ...entry}: Article): Entry { return entry; }
+function noteAudience(k: Article) {
+  if (k.project && !k.shared && !k.task && k.kind !== "偏好") return tr("项目标签 · #{0}",k.project);
+  return audience(k);
+}
 export const admin = { "X-Lifeagent-Admin": "1" };
 const undo = (id: string, updated: number, restore: boolean) => postJSON<void>(restore ? "/api/knowledge/restore" : "/api/knowledge/undo", { id, updated }, admin);
 export function TurnMemory({ payload }: { payload: TaskEventPayload }) {
@@ -61,7 +67,7 @@ function Editor({ entry, close, quick = false, subject }: { entry: Entry; quick?
         {k.body.length > 8000 && <small>{tr("请将正文精简到 8000 字以内。")}</small>}
         <label>{tr("来源")}<input value={k.source} maxLength={300} placeholder={tr("手动贡献，可填写文档地址或出处")} onChange={e => update({ source: e.target.value })}/></label>
       </>}
-      <small>{k.shared ? tr("同一工作区的会话、团队成员和复核者可参考此条。范围固定，归档后停止引用。") : k.project ? tr("小刺仅在消息中单独写出 #{0} 时引用。", k.project) : tr("仅供小刺在后续对话中参考。")} {tr("已发给模型的内容无法撤回。")}</small>
+      <small>{k.shared ? tr("同一工作区的会话、团队成员和复核者可参考此条。范围固定，归档后停止引用。") : k.project ? tr("和小刺对话时，单独写出 #{0} 可引用这条内容。", k.project) : tr("仅供小刺在后续对话中参考。")} {k.project && !k.task && k.kind !== "偏好" && tr("托管预览会推荐同名标签的相关资料。确认勾选后，摘录才随作业交给 Agent。")} {tr("已发给模型的内容无法撤回。")}</small>
       {error && <p role="alert">{error}</p>}
       <footer><button type="button" className="btn btn-quiet" onClick={() => close()} disabled={busy}>{tr("取消")}</button><button className="btn btn-primary" disabled={busy || k.body.length > 8000 || !k.body.trim() || !k.title.trim()}>{busy ? tr("保存中…") : tr("确认保存")}</button></footer>
     </form>
@@ -83,9 +89,12 @@ export function Contribute({ text = "", source = "", compact = false, project = 
 const readMemory = (url: string, signal: AbortSignal) => req<Library>(url, { signal });
 
 export function MemoryPage({ params }: { params: URLSearchParams }) {
-  const initial = params.get("tab") || "active";
-  const [state, select] = useState(Object.hasOwnProperty.call(states,initial) ? initial : "active");
-  const projects = state === "projects";
+  const projects = params.get("tab") === "projects";
+  const [criteria, setCriteria] = useState<NoteFilters>(()=>noteFilters(params));
+  const state = noteState(criteria.view);
+  const offset = criteria.offset ?? 0;
+  const scroll = useRef<HTMLDivElement>(null);
+  const [archiveHint, archived] = useState(false);
   const item = state === "active" ? params.get("item") : null;
   const personal = state === "active" && !item && params.get("tab") === "preferences";
   const [reviewing, setReviewing] = useState(false);
@@ -96,20 +105,31 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
   const [subject, setSubject] = useState("");
   const [error, fail] = useState("");
   const [msg, say] = useState("");
-  const filters = new URLSearchParams({ state, q: item ? "" : q });
-  if (state === "active") filters.set("activity", "1");
-  if (item) filters.set("item", item);
-  if (personal) filters.set("tab", "preferences");
-  if (personal && !q) filters.set("interests", "1");
-  const query = useQueryRecovery(state === "library" || projects ? null : "/api/knowledge?" + filters,
-    readMemory, q ? 180 : 0, v => v.digest?.state === "running" ? 6000 : 0);
+  const filters = noteQuery(criteria,q,item,personal);
+  const query = useQueryRecovery(projects ? null : "/api/knowledge?" + filters,
+    readMemory, q ? 180 : 0, v => v.digest?.state === "running" ? 6000 : libraryDelay(v.catalog));
   const { data, refresh } = query;
   const visible = data?.items.filter(k => (!item || item === k.id) && (!personal || k.kind === "偏好" && !k.project));
   const learning = data?.learning ?? query.last?.learning;
+  const catalog = filters.has("catalog") ? (data ?? query.last)?.catalog : undefined;
+  const filtered = !!(criteria.scope || criteria.source || criteria.conflicts || state === "active" && criteria.view !== "all");
+  function change(next: NoteFilters) {
+    setCriteria(next); fail(""); say(""); archived(false);
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }
+  function select(s: "active" | "pending" | "archive") {
+    setCriteria({view:s === "active" ? "all" : s});
+    archived(false);
+  }
+  useEffect(() => {
+    if (offset && data?.catalog && offset >= data.catalog.total) {
+      setCriteria(c => ({...c, offset:Math.max(0,offset-25)}));
+    }
+  }, [data,offset]);
   function showSaved(saved: Entry) {
     // A restored item has left its previous tab. A changed project or kind
     // may also mean that the current search no longer includes the item.
-    if (state !== "active" || q || item && item !== saved.id || personal && (saved.kind !== "偏好" || saved.project)) {
+    if (state !== "active" || q || filtered || offset || item && item !== saved.id || personal && (saved.kind !== "偏好" || saved.project)) {
       const target = memoryHref("#/memory", saved);
       if (location.hash !== target) { location.hash = target; return; }
     }
@@ -120,6 +140,7 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
     lock(true); fail(""); say("");
     try {
       const result = await postJSON<Review>("/api/knowledge/" + action, value, admin);
+      archived(action === "undo" || action === "save" && value.state === "archive");
       if (action === "review" || action === "distill") setReviewing(false);
       if (action === "review") { select("pending"); search(""); say(tr("复盘完成，新增 {0} 条建议", result.added)); }
       else if (action === "distill") { say(tr("已启动独立复盘任务")); select("pending"); search(""); }
@@ -145,27 +166,55 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
       <div className="page-title-row"><h1>{personal ? tr("我的偏好") : tr("长期记忆")}</h1>
         {personal ? <button className="btn btn-ghost" onClick={addPreference} aria-label={tr("添加偏好")}><Plus size={16}/><span>{tr("添加偏好")}</span></button> : projects ? null :
         <div className="studio-meta">
-          {state !== "library" && <button className="btn btn-quiet" onClick={() => { say(""); setReviewing(true); }}><Clock3 size={16}/>{tr("复盘")}</button>}
-          <button className="btn btn-ghost" onClick={() => { select("library"); show(true); }}><Link2 size={16}/>{tr("挂链接")}</button>
-          <Contribute onSaved={showSaved}/>
+          <button className="btn btn-quiet" onClick={() => { say(""); setReviewing(true); }}><Clock3 size={16}/>{tr("复盘")}</button>
+          <button className="btn btn-ghost" onClick={() => { show(true); }}><Link2 size={16}/>{tr("挂链接")}</button>
+          <Contribute project={criteria.scope?.project} onSaved={showSaved}/>
         </div>}
         <DeskActions/>
       </div>
-      {!personal && <div className="tabs">{Object.entries(states).map(([s, label]) => <button key={s} className={"tab" + (state === s ? " is-active" : "")} onClick={() => { if (projects || s==="projects") {location.hash="/memory?tab="+s; return;} select(s); show(false); fail(""); say(""); }}>{tr(label)}</button>)}</div>}
+      {!personal && <div className="tabs memory-sections">
+        <button className={"tab" + (!projects ? " is-active" : "")} aria-pressed={!projects}
+          onClick={() => {if (projects || item || params.has("tab") || params.has("project")) location.hash="/memory"; else { change({view:"all"});search(""); }}}>{tr("知识库")}</button>
+        <button className={"tab" + (projects ? " is-active" : "")} aria-pressed={projects}
+          onClick={() => {location.hash="/memory?tab=projects";}}>{tr("项目")}</button>
+      </div>}
     </header>
-    {projects ? <ManagedPage memory params={params}/> : state === "library" ? <LibraryView attach={attach} show={show}/> : <div className="studio-scroll"><div className="memory-list">
+    {attach && <AddLinks initial={criteria.scope?.project} refresh={project => {
+      if(item) location.hash="/memory";
+      else { change({view:"all",scope:project ? {project,topic:""} : undefined}); search(""); refresh(); }
+    }} close={() => show(false)}/>}
+    {projects ? <ManagedPage memory params={params}/> : <div className="studio-scroll" ref={scroll}><div className="memory-list">
       <section>
-        {state === "active" && learning !== undefined &&
-          <LearningSwitch compact={personal} enabled={learning} busy={writing || query.busy || !data} change={on => act("learning", { state: on ? "yes" : "no" })}/>}
-        {state === "pending" && <p className="studio-hint">{tr("这些建议不会自动引用，留在这里不影响工作。")}</p>}
-        {state === "active" && <div className="memory-filter">
-          {item && <strong>{tr("记忆详情")}</strong>}
-          {personal && <a href="#/xiaoci?topic=current">{tr("回到小刺对话")}</a>}
-          {item || personal ? <a href="#/memory">{tr("查看全部记忆")}</a> :
-            <a href="#/memory?tab=preferences">{tr("我的偏好")}</a>}
+        {!item && !personal && <div className="library-find">
+          <QueryField className="studio-find" input={query.input} label={tr("搜索知识")}
+            placeholder={state === "active" ? tr("搜索标题、正文、项目或出处") : tr("搜索标题、内容或项目")}
+            value={q} onChange={v => { search(v); change({...criteria,offset:0}); }}/>
+          <LibraryFilters data={catalog} filters={criteria} set={change}/>
         </div>}
-        {!item && (!personal || q || (visible?.length ?? 0) > 5) && <QueryField className="studio-find" input={query.input} label={tr("搜索知识")} placeholder={personal ? tr("搜索我的偏好") : tr("搜索标题、内容或项目")} value={q} onChange={search}/>}
-        {error && <p role="alert">{error}</p>}{msg && <p role="status">{msg}</p>}
+        {state === "active" && <div className="memory-tools">
+          {personal && (q || (visible?.length ?? 0) > 5) && <QueryField className="studio-find" input={query.input} label={tr("搜索知识")}
+            placeholder={tr("搜索我的偏好")} value={q} onChange={search}/>}
+          <div className="memory-filter">
+            {item && <strong>{tr("记忆详情")}</strong>}
+            {personal && <a href="#/xiaoci?topic=current">{tr("回到小刺对话")}</a>}
+            {item || personal ? <a href="#/memory">{tr("查看全部记忆")}</a> :
+              <a href="#/memory?tab=preferences">{tr("我的偏好")}</a>}
+          </div>
+          <LibraryTools filters={criteria} set={change} data={catalog} busy={writing || !data || query.busy || !!query.error} refresh={refresh}/>
+          {learning !== undefined && <LearningSwitch compact enabled={learning} busy={writing || query.busy || !data}
+            change={on => act("learning", { state: on ? "yes" : "no" })}/>}
+        </div>}
+        {state === "pending" && <p className="studio-hint">{tr("这些建议不会自动引用，留在这里不影响工作。")}</p>}
+        {data?.catalog && (q || filtered) && <div className="library-result">
+          <span>{tr("找到 {0} 条", data.catalog.total)}</span>
+          <button type="button" className="btn btn-quiet btn-sm" onClick={()=>{change({view:"all"});search("");query.input.current?.focus();}}>{tr("清除全部筛选")}</button>
+        </div>}
+        {error && <p role="alert">{error}</p>}{msg && <p role="status">{msg}
+          {archiveHint && <button className="btn btn-quiet btn-sm" onClick={()=>{
+            if (personal || item) location.hash="/memory?tab=archive";
+            else { change({view:"archive"}); search(""); }
+          }}>{tr("已归档")}</button>}
+        </p>}
         <QueryFeedback query={query} label={tr("知识")}/>
         {personal && !q && learning && data?.interests &&
           <RecentInterests data={data.interests} expanded={params.get("show") === "interests"} busy={writing || query.busy}
@@ -175,27 +224,41 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
           <div className="memory-filter" role="alert">{tr("没能读取最近常提的方向")}<button className="btn btn-quiet btn-sm" onClick={() => refresh()}>{tr("重试")}</button></div>}
         {item && visible && (!visible.length || params.has("v") && String(visible[0].updated) !== params.get("v")) &&
           <p role="status">{visible.length ? tr("对话里的版本已更改，下面是当前内容。") : tr("这条记忆已不再生效。")}</p>}
-        {!item && visible && !visible.length && <div className="studio-empty">{state === "active" && !q ? <Hedgehog size={72} mood="thinking"/> : <BookOpen size={28}/>}<h2>{q ? tr("没有匹配的知识") : personal ? tr("还没有个人偏好") : state === "active" ? tr("让小刺记住第一件事") : state === "pending" ? tr("暂无建议") : tr("暂无归档")}</h2>
-          <p>{q ? tr("换个关键词，或切换分类查看。") : state === "active" ? learning ? tr("试着对小刺说「每次汇报请先放风险」。下一次汇报时，小刺会直接参考这条偏好。") : tr("写下偏好、项目决策或排查经验，也可以挂上文档或仓库链接。") : state === "pending" ? tr("需要时再来查看复盘发现的重复任务。") : tr("归档内容不会再自动引用。")}</p>
-          {state === "active" && !personal && !q && <button className="btn btn-ghost" onClick={addPreference}>{tr("写下我的偏好")}</button>}
+        {!item && visible && !visible.length && <div className="studio-empty">{state === "active" && !q && !filtered ? <Hedgehog size={72} mood="thinking"/> : <BookOpen size={28}/>}<h2>{q || filtered ? tr("没有匹配的知识") : personal ? tr("还没有个人偏好") : state === "active" ? tr("让小刺记住第一件事") : state === "pending" ? tr("暂无建议") : tr("暂无归档")}</h2>
+          <p>{q || filtered ? tr("换个关键词，或切换分类查看。") : state === "active" ? learning ? tr("试着对小刺说「每次汇报请先放风险」。下一次汇报时，小刺会直接参考这条偏好。") : tr("写下偏好、项目决策或排查经验，也可以挂上文档或仓库链接。") : state === "pending" ? tr("需要时再来查看复盘发现的重复任务。") : tr("归档内容不会再自动引用。")}</p>
+          {state === "active" && !personal && !q && !filtered && <button className="btn btn-ghost" onClick={addPreference}>{tr("写下我的偏好")}</button>}
         </div>}
-        {visible?.map(k => <article className="studio-card" key={k.id}>
-          <div className="studio-meta"><span>{personal ? preferenceOrigin(k) : kinds.includes(k.kind) ? tr(k.kind) : k.kind}</span><b>{audience(k)}</b><small>{stamp(k.updated!)}</small></div>
+        {visible?.map(k => k.state === "linked" ? <article key={k.id} className="studio-card">
+          <div className="studio-meta">{tr("外部资料")} · {k.project ? "#" + k.project : tr("全局")}</div>
+          <h2>{k.title}</h2>
+          <div className="studio-body library-text">{k.body}</div>
+          {k.conflict && <small className="memory-source">{tr("同名内容有差异")}</small>}
+          <Citations refs={k.sources} title={k.title}/>
+          <footer><Contribute project={k.project} title={k.title} text={k.body} source={k.sources?.[0] ? (k.sources[0].link + " " + k.sources[0].file).trim() : k.source} onSaved={showSaved}/></footer>
+        </article> : <article className="studio-card" key={k.id}>
+          <div className="studio-meta"><span>{personal ? preferenceOrigin(k) : kinds.includes(k.kind) ? tr(k.kind) : k.kind}</span><b>{noteAudience(k)}</b><small>{stamp(k.updated!)}</small></div>
           <h2>{k.title}</h2>
           {k.body !== k.title && <div className="studio-body"><Md text={k.body}/></div>}
           <MemoryActivity usage={k.id ? data?.activity?.[k.id] : undefined} updated={k.updated} stamp={stamp}
             href={sessionHref}/>
           {personal && k.id && data?.activity && !data.activity[k.id] && <p className="studio-hint">{tr("近 7 天暂无引用记录")}</p>}
           {(k.task || k.source && (!personal || k.source !== "手动贡献")) && <small>{k.task ? <a href={sessionHref(k.task)}>{k.automatic ? memorySource(k.source, k.task) : tr("已编辑")} {tr("· 查看来源")}</a> : tr("来源 ·") + " " + k.source}</small>}
+          {k.conflict && <small className="memory-source">{tr("同名内容有差异")}</small>}
+          <Citations refs={k.sources} title={k.title}/>
           <footer>
-          {k.state === "active" && k.automatic && <button className="btn btn-ghost btn-sm" disabled={writing} onClick={() => act("undo", k)}>{k.replaces ? tr("撤销并恢复上一版") : tr("撤销记忆")}</button>}
+          {k.state === "active" && k.automatic && <button className="btn btn-ghost btn-sm" disabled={writing} onClick={() => act("undo", editable(k))}>{k.replaces ? tr("撤销并恢复上一版") : tr("撤销记忆")}</button>}
           {k.state === "archive" && k.automatic ?
-            <button className="btn btn-ghost btn-sm" disabled={writing} onClick={() => act("restore", k)}>{tr("恢复记忆")}</button> :
-            <button className="btn btn-quiet btn-sm" disabled={writing} onClick={() => open(k)}>{k.state === "pending" ? tr("查看并采纳") : k.state === "archive" ? tr("编辑并恢复") : tr("编辑")}</button>}
-          {k.state === "active" && (!k.automatic || k.replaces) && <button disabled={writing} className="btn btn-quiet btn-sm" onClick={() => act("save", { ...k, state: "archive" })}>{tr("归档")}</button>}
-          {k.state === "pending" ? <button className="btn btn-quiet btn-sm" disabled={writing} onClick={() => act("save", { ...k, state: "archive" })}>{tr("忽略")}</button> :
-          <button className="btn btn-quiet btn-sm" disabled={writing} onClick={() => confirm(tr("删除「{0}」？此操作无法撤销。", k.title)) && act("delete", k)}>{tr("删除")}</button>}</footer>
+            <button className="btn btn-ghost btn-sm" disabled={writing} onClick={() => act("restore", editable(k))}>{tr("恢复记忆")}</button> :
+            <button className="btn btn-quiet btn-sm" disabled={writing} onClick={() => open(editable(k))}>{k.state === "pending" ? tr("查看并采纳") : k.state === "archive" ? tr("编辑并恢复") : tr("编辑")}</button>}
+          {k.state === "active" && (!k.automatic || k.replaces) && <button disabled={writing} className="btn btn-quiet btn-sm" onClick={() => act("save", { ...editable(k), state: "archive" })}>{tr("归档")}</button>}
+          {k.state === "pending" ? <button className="btn btn-quiet btn-sm" disabled={writing} onClick={() => act("save", { ...editable(k), state: "archive" })}>{tr("忽略")}</button> :
+          <button className="btn btn-quiet btn-sm" disabled={writing} onClick={() => confirm(tr("删除「{0}」？此操作无法撤销。", k.title)) && act("delete", editable(k))}>{tr("删除")}</button>}</footer>
         </article>)}
+        {data?.catalog && data.catalog.total > 25 && <div className="studio-row">
+          <button className="btn btn-ghost" disabled={!offset} onClick={()=>change({...criteria,offset:offset-25})}>{tr("上一页")}</button>
+          <small>{offset+1}–{offset+data.items.length} / {data.catalog.total}</small>
+          <button className="btn btn-ghost" disabled={offset+25>=data.catalog.total} onClick={()=>change({...criteria,offset:offset+25})}>{tr("下一页")}</button>
+        </div>}
         {data?.items.length === 150 && <small>{tr("仅显示最近 150 条，请搜索更早内容。")}</small>}
       </section>
     </div></div>}
@@ -206,7 +269,7 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
           <h2><Clock3 size={16}/> {tr("每日复盘")}</h2>
           <p>{tr("明确的偏好和项目约定会即时记住。独立复核通过的交付经验自动归入执行项目。每天 04:00 后只为重复验收的便签生成技能建议，不调用模型。")}</p>
           {data?.last.at ? <p>{tr("上次复盘 ·")} {stamp(data.last.at)}<br/>{tr("当天新增 {0} 条，未关闭便签 {1} 张", data.last.added, data.last.pending)}</p> : null}
-          {data?.learning === false && <p>{tr("自动记忆已暂停。可在「生效中」恢复。")}</p>}
+          {data?.learning === false && <p>{tr("自动记忆已暂停。可在「知识库」恢复。")}</p>}
           <button className="btn btn-ghost" disabled={writing || data?.learning === false} onClick={() => act("review", {})}>{tr("立即复盘")}</button>
           <label className="studio-check"><input type="checkbox" checked={!!data?.handoff} onChange={e => act("handoff", { state: e.target.checked ? "yes" : "no" })}/>{tr("达到设定轮数后，夜间空闲时自动交接")}</label>
           <small>{tr("交接会启动新会话并使用模型额度。")}</small>
@@ -218,7 +281,7 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
           <label className="studio-check"><input type="checkbox" checked={!!data?.auto} onChange={e => act("digest", { state: e.target.checked ? "yes" : "no" })}/>{tr("每日复盘时自动运行")}</label>
           {data?.digest?.id && <a href={"#/session?id=" + encodeURIComponent(data.digest.id)}><small>{data.digest.state === "running" ? tr("复盘中") : data.digest.state === "done" ? tr("已生成") + " " + data.digest.added + " " + tr("条建议") : data.digest.state === "paused" ? tr("已暂停") : data.digest.state === "invalid" ? tr("结果格式不符") : tr("复盘失败")} {tr("· 查看会话")}</small></a>}
         </div>
-        <div className="studio-hint">{tr("和小刺聊天时，用独立的 #工作区名 指定项目。与小刺当前工作区匹配的自动记忆可供该项目成员参考。仅供小刺的条目不会自动交给其他 Agent。")}</div>
+        <div className="studio-hint">{tr("和小刺聊天时，用独立的 #工作区名 指定项目。与小刺当前工作区匹配的自动记忆可供该项目成员参考。托管只附带提交前勾选的项目知识。")}</div>
         </aside>
       </div>
     </StudioDialog>}

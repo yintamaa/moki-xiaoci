@@ -1,0 +1,114 @@
+package memory
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
+)
+
+var skipKnowledge = regexp.MustCompile(`(?i)(?:不用(?:查|引用|参考)?|别用|不要(?:使用|查|用|引用|参考)|不(?:查|用|引用|参考|使用)|跳过|忽略)(?:任何|已有|项目|之前的|自动)*(?:知识库|项目知识|记忆)|\b(?:skip|ignore|without|do not use|don't use) (?:the |project )*knowledge base\b`)
+
+// ProjectPlan is a preview query, not a grant. Trust only the configured
+// target and give acceptance criteria a turn even after a long goal.
+func ProjectPlan(ws Workspace, title, goal, criteria string) Query {
+	text := strings.Join([]string{title, goal, criteria}, "\n")
+	q := PlanFor(text, ws, true)
+	if len(q.Projects) != 1 || SkipContext(text) || skipKnowledge.MatchString(text) {
+		return Query{}
+	}
+	q.Trigrams, q.Pairs = nil, nil
+	for _, field := range []string{goal, criteria, title} {
+		q.addProjectTerms(field)
+	}
+	return q
+}
+
+var latinWord = regexp.MustCompile(`[a-zA-Z0-9]+`)
+
+// The FTS index accepts a longer phrase as a sequence of trigrams. Query
+// "printing" as a unit instead of matching every unrelated word ending in
+// "ing". Give each field a bounded share, including the end of a long brief.
+func (q *Query) addProjectTerms(field string) {
+	var words []string
+	for _, w := range strings.Fields(field) {
+		if !strings.HasPrefix(w, "#") {
+			words = append(words, w)
+		}
+	}
+	text := strings.ToLower(strings.Join(words, " "))
+	terms, pairs := 0, 0
+	add := func(word string) {
+		switch word {
+		case "完成", "需要", "一个", "这个", "项目", "测试", "工作", "验证", "检查", "通过", "进行", "要求", "使用", "可以", "是否", "相关", "所有", "实现", "支持",
+			"to", "at", "we", "on", "in", "of", "is", "it", "or", "as", "be", "if", "an", "no", "do", "by", "my", "up",
+			"the", "and", "for", "this", "that", "with", "from", "are", "not", "can", "should", "has", "have", "use", "all", "only", "test", "tests", "check", "please":
+			return
+		}
+		switch utf8.RuneCountInString(word) {
+		case 0, 1:
+			return
+		case 2:
+			pair := Pair{Text: word, IncludeBody: true}
+			if pairs < 8 && !slices.Contains(q.Pairs, pair) {
+				q.Pairs = append(q.Pairs, pair)
+				pairs++
+			}
+		default:
+			if terms < 36 && !slices.Contains(q.Trigrams, word) {
+				q.Trigrams = append(q.Trigrams, word)
+				terms++
+			}
+		}
+	}
+	for _, word := range latinWord.FindAllString(text, 20) {
+		if len(word) <= 64 {
+			add(word)
+		}
+	}
+	runes := []rune(latinWord.ReplaceAllString(text, " "))
+	parts := []string{string(runes)}
+	if len(runes) > 8 {
+		parts = []string{string(runes[:5]), string(runes[len(runes)-5:]), string(runes)}
+	}
+	for _, part := range parts {
+		plan := Plan(part)
+		for _, term := range plan.Trigrams {
+			add(term)
+		}
+		for _, pair := range plan.Pairs {
+			add(pair.Text)
+		}
+	}
+}
+
+// Passage keeps the actual hit visible even when the match was too short
+// for FTS5 (two Chinese characters, for example).
+func (q Query) Passage(hit Hit) string {
+	if utf8.RuneCountInString(hit.Body) <= 650 {
+		return hit.Body
+	}
+	if hit.Passage != "" && strings.HasPrefix(hit.Passage, "…") {
+		return hit.Passage
+	}
+	lower := strings.ToLower(hit.Body)
+	first := len(lower)
+	for _, term := range q.Trigrams {
+		if i := strings.Index(lower, strings.ToLower(term)); i >= 0 {
+			first = min(first, i)
+		}
+	}
+	if first == len(lower) {
+		for _, pair := range q.Pairs {
+			if i := strings.Index(lower, strings.ToLower(pair.Text)); i >= 0 {
+				first = min(first, i)
+			}
+		}
+	}
+	if first < len(lower) {
+		if at := utf8.RuneCountInString(lower[:first]); at > 300 {
+			return "…" + string([]rune(hit.Body)[at-180:])
+		}
+	}
+	return hit.Body
+}

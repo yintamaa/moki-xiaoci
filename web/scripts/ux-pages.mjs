@@ -243,6 +243,13 @@ export async function auditPages(page, origin, out, width, failures) {
   }, "channels");
   await visit("agents?tab=resident", ".agent-library", () => tabs("agents"));
   await visit("memory", ".memory-page", async () => {
+    if (await main.locator(".memory-sections .tab").count() !== 2) throw Error("记忆页应只有知识库和项目两个常驻入口");
+    const contents = main.getByLabel("筛选内容");
+    await contents.selectOption("pending");
+    await main.getByText("这些建议不会自动引用，留在这里不影响工作。").waitFor();
+    await contents.selectOption("archive");
+    await main.getByRole("button", {name:"编辑并恢复"}).first().waitFor();
+    await contents.selectOption("all");
     const query = main.getByLabel("搜索知识");
     await query.fill("恢复");
     await record("knowledge-error", ".memory-retry");
@@ -258,7 +265,7 @@ export async function auditPages(page, origin, out, width, failures) {
   });
   await visit("memory?tab=library", ".memory-page", async () => {
     await main.locator(".page-head .tabs button.tab").filter({ hasText: "知识库" }).click();
-    const input = main.getByLabel("搜索全库");
+    const input = main.getByLabel("搜索知识");
     await input.fill("重试样本");
     const retry = main.getByRole("button", { name: "重试", exact: true });
     await retry.click({ timeout: 2500 });

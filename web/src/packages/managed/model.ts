@@ -2,12 +2,13 @@
 // of the same request must never change the denominator.
 export type Target = {node: string; workspace: string; path: string; worktree: boolean};
 export type Check = {provider: string; project: string; connection: string; worker?: string};
-export type Choice = Target & {workers: string[]; reviewers: string[]; checks: Check[]};
+export type Choice = Target & {workers: string[]; reviewers: string[]; checks: Check[]; knowledge_unavailable?: boolean};
 export type Rules = {plan: string; execute: string; test: string; review: string};
 export type Project = Target & {
   id: string; revision: number; name: string; mode: "git" | "report"; memory: string;
   worker: string; reviewer: string; worker_model?: string; reviewer_model?: string;
   check?: string; binding?: string; rules: Rules; archived?: boolean;
+  select_library?: boolean;
 };
 export type Demand = {
   goal: string; title?: string; criteria: string; reference?: string; minutes: number; interval?: number;
@@ -30,14 +31,21 @@ export type Step = {
   version?: string; started?: number; ended?: number; operation?: string; next?: number;
 };
 export type Run = Progress & Demand & {
+  knowledge?: Reference[];
   project: Project; current: number; steps: Step[]; deadline: number; head?: string; base?: string;
   directory?: string; branch?: string; changes?: string; feedback?: string; cancel_task?: string;
   report_from?: number;
   predecessor?: string; retries: number;
 };
-export type Batch = {project_id: string; revision: number; demands: Demand[]; fingerprint?: string};
-export type Preview = {project: Project; demands: Demand[]; base: string; max_items: number; max_repairs: number; fingerprint: string};
-export type Dashboard = {as_of: number; projects: Project[]; runs: Card[]; targets: Choice[]; can_manage: boolean};
+export type Reference = {id: string; updated: number; origin: "workspace" | "saved" | "linked"; title: string; source: string; text: string};
+export type Batch = {project_id: string; revision: number; demands: Demand[]; fingerprint?: string; with_knowledge?: boolean; selected?: string[][]};
+export type Preview = {project: Project; demands: Demand[]; base: string; max_items: number; max_repairs: number; fingerprint: string; knowledge?: Reference[][]};
+export type Dashboard = {as_of: number; projects: Project[]; runs: Card[]; targets: Choice[]; can_manage: boolean; knowledge_preview?: boolean};
+// A revised preview may narrow the previous selection, never silently add
+// back something that the user just excluded.
+export const initialSelection = (v: Preview, previous?: string[][]) => v.knowledge?.map((rows, i) =>
+  rows.filter(r => !previous?.[i] || previous[i].includes(r.id))
+    .filter(r => r.origin === "workspace" || v.project.select_library && (r.origin === "saved" || r.origin === "linked")).map(r => r.id));
 export type Command = {action: string; revision: number; feedback?: string; version?: string};
 export type Source = {
   list(): Promise<Dashboard>;
@@ -46,6 +54,7 @@ export type Source = {
   save(project: Project, key: string): Promise<Project>;
   preview(batch: Batch): Promise<Preview>;
   start(batch: Batch, key: string): Promise<Card[]>;
+  needsPreview?(error: unknown): boolean;
   read(id: string): Promise<Run>;
   act(id: string, command: Command): Promise<Run>;
   diff(id: string, revision: number, head: string): Promise<{diff: string}>;

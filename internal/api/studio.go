@@ -53,9 +53,29 @@ func (s *Server) registerStudio(mux *http.ServeMux) {
 		if state == "" {
 			state = "active"
 		}
-		list, err := s.Store.ListKnowledge(ctx, store.KnowledgeFilter{
-			State: state, Query: q.Get("q"), ID: q.Get("item"), PersonalPreferences: q.Get("tab") == "preferences",
-		})
+		var (
+			list    []store.Knowledge
+			catalog *libraryPage
+			err     error
+		)
+		if view := q.Get("catalog"); view != "" && state == "active" && q.Get("item") == "" && q.Get("tab") != "preferences" {
+			switch view {
+			case "all", "saved", "learned", "linked":
+				catalog, err = s.readLibrary(ctx, q, view)
+				if err == nil {
+					for _, a := range catalog.Items {
+						list = append(list, a.Knowledge)
+					}
+				}
+			default:
+				writeErr(w, 400, "未知知识筛选")
+				return
+			}
+		} else {
+			list, err = s.Store.ListKnowledge(ctx, store.KnowledgeFilter{
+				State: state, Query: q.Get("q"), ID: q.Get("item"), PersonalPreferences: q.Get("tab") == "preferences",
+			})
+		}
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
@@ -75,6 +95,10 @@ func (s *Server) registerStudio(mux *http.ServeMux) {
 		auto, _ := s.Store.Cursor(ctx, "knowledge", "digest")
 		digest, _ := s.Store.LastDigest(ctx)
 		result := map[string]any{"learning": learning, "digest": digest, "auto": auto == "yes", "items": list, "last": last, "handoff": handoff == "yes"}
+		if catalog != nil {
+			result["items"] = catalog.Items
+			result["catalog"] = map[string]any{"groups": catalog.Groups, "total": catalog.Total, "sources": catalog.Sources, "auto": catalog.Auto}
+		}
 		if state == "active" && q.Get("activity") == "1" {
 			if activity, err := s.Store.RecentMemory(ctx, list, time.Now()); err == nil {
 				result["activity"] = activity

@@ -323,6 +323,12 @@ final class PairingTests: XCTestCase {
         if !managedSample.isHittable { web.swipeUp() }
         managedSample.tap()
         XCTAssertTrue(control("核对文件名和格式").waitForExistence(timeout: 10))
+        let excerpt = control("照片格式说明")
+        XCTAssertTrue(excerpt.waitForExistence(timeout: 10))
+        if !excerpt.isHittable { web.swipeUp() }
+        excerpt.tap()
+        XCTAssertTrue(control("图片格式以文件头为准").waitForExistence(timeout: 10))
+        XCTAssertTrue(control("相册规范").exists)
         XCTAssertFalse(web.buttons["确认验收"].exists)
         web.buttons["返回看板"].firstMatch.tap()
         XCTAssertTrue(control("成果统计").waitForExistence(timeout: 10))
@@ -342,6 +348,12 @@ final class PairingTests: XCTestCase {
         let memory = web.buttons["记忆"].firstMatch
         XCTAssertTrue(memory.waitForExistence(timeout: 10))
         memory.tap()
+        XCTAssertTrue(web.buttons["知识库"].firstMatch.waitForExistence(timeout: 10))
+        let librarySources = control("来源与整理")
+        XCTAssertTrue(librarySources.waitForExistence(timeout: 10))
+        librarySources.tap()
+        XCTAssertTrue(control("自动归纳全库").waitForExistence(timeout: 10))
+        web.buttons["关闭"].firstMatch.tap()
         // The page shell can still be showing the initial query spinner. Wait
         // for a real result before evaluating the contents of the memory.
         let undo = web.buttons["撤销记忆"].firstMatch

@@ -238,13 +238,13 @@ export async function capture(out, checkStorage = true, source = resolve("web"),
         if (url.origin === origin && route.request().method() === "GET") {
           const reply = json => route.fulfill({ json });
           if (url.pathname === "/api/knowledge") {
+            if (url.searchParams.get("catalog") === "all" && url.searchParams.get("q") === "重试样本" && ++libraryAttempts < 3)
+              return route.fulfill({ status: 503, json: { error: "模拟中断" } });
             if (url.searchParams.get("q") === "恢复" && ++attempts === 1)
               return route.fulfill({ status: 503, json: { error: "模拟连接中断" } });
             return reply({ last: {}, items: [{ id: "sample", title: "会话恢复", project: "示例", kind: "经验",
               body: "切换会话保留草稿。", source: "示例", state: url.searchParams.get("state"), updated: Date.now() }] });
           }
-          if (url.pathname === "/api/library" && url.searchParams.get("q") === "重试样本" && ++libraryAttempts < 3)
-            return route.fulfill({ status: 503, json: { error: "模拟中断" } });
           if (url.pathname === "/api/library") return reply({ items: [], total: 0, sources: [], groups: [] });
           if (url.pathname === "/api/dev/deliveries") return reply({ profiles: [], runs: [] });
           if (url.pathname === "/api/dev") return reply({ sources: [{ repo: "demo/ui", mode: "notify" }],

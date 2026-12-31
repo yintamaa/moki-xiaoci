@@ -37,6 +37,14 @@
 .mg textarea { resize:vertical; line-height:1.6; }
 .mg select { text-overflow:ellipsis; max-width:min(260px,100%); }
 .mg .mg-editor label, .mg-field { display:grid; gap:6px; min-width:0; font-size:14px; font-weight:550; }
+.mg .mg-editor .mg-check, .mg-ref { display:flex; gap:10px; align-items:flex-start; min-width:0; }
+.mg-check small, .mg-ref small { display:block; margin-top:3px; }
+.mg :is(.mg-check,.mg-ref) input { flex:none; width:19px; height:19px; margin:1px 0; accent-color:var(--accent); cursor:pointer; }
+.mg .mg-knowledge { display:grid; gap:6px; padding-block:8px; min-width:0; }
+.mg .mg-ref { border-block-start:1px solid var(--border); padding-block:4px; }
+.mg .mg-editor .mg-ref label { width:44px; min-height:44px; place-items:center; cursor:pointer; }
+.mg .mg-ref details { flex:1; min-width:0; margin:0; }
+.mg .mg-ref summary { font-size:14px; color:var(--text); }
 .mg .mg-editor > fieldset { display:grid; padding:0; border:0; min-inline-size:0; margin:18px 0; gap:17px; }
 .mg .mg-tools { margin:0; font-weight:400; }
 .mg .workspace-picker { justify-self:start; max-width:100%; }

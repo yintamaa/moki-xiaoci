@@ -15,6 +15,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/pkg/checkout"
 	"github.com/yintamaa/life-agent/pkg/managed"
+	"github.com/yintamaa/life-agent/pkg/memory"
 	"github.com/yintamaa/life-agent/pkg/workspace"
 )
 
@@ -22,9 +23,10 @@ import (
 // Read-only roles must be enforced by both the runtime and the executor.
 type ManagedTarget struct {
 	managed.Target
-	Workers   []string       `json:"workers"`
-	Reviewers []string       `json:"reviewers"`
-	Checks    []ManagedCheck `json:"checks"`
+	KnowledgeUnavailable bool           `json:"knowledge_unavailable,omitempty"`
+	Workers              []string       `json:"workers"`
+	Reviewers            []string       `json:"reviewers"`
+	Checks               []ManagedCheck `json:"checks"`
 }
 
 func managedRoles(info node.Info, workspace string) (workers, reviewers []string) {
@@ -52,6 +54,7 @@ func (m *Manager) ManagedTargets(ctx context.Context) []ManagedTarget {
 				continue
 			}
 			t := ManagedTarget{Target: managed.Target{Node: n.Name, Workspace: ws.Name, Path: ws.Path, Worktree: ws.Worktree}}
+			t.KnowledgeUnavailable = memory.NewWorkspace(n.Name, ws.Name, ws.Path).Key == ""
 			t.Workers, t.Reviewers = managedRoles(*n.Info, ws.Name)
 			t.Checks = m.managedChecks(t.Target)
 			out = append(out, t)
@@ -233,14 +236,18 @@ type ManagedBatch struct {
 	Revision    int              `json:"revision"`
 	Demands     []managed.Demand `json:"demands"`
 	Fingerprint string           `json:"fingerprint,omitempty"`
+	// Clients that cannot display the preview never opt into knowledge.
+	WithKnowledge bool       `json:"with_knowledge,omitempty"`
+	Selected      [][]string `json:"selected,omitempty"`
 }
 type ManagedPreview struct {
-	Project     managed.Project  `json:"project"`
-	Demands     []managed.Demand `json:"demands"`
-	Base        string           `json:"base"`
-	Fingerprint string           `json:"fingerprint"`
-	MaxItems    int              `json:"max_items"`
-	MaxRepairs  int              `json:"max_repairs"`
+	Project     managed.Project       `json:"project"`
+	Demands     []managed.Demand      `json:"demands"`
+	Base        string                `json:"base"`
+	Fingerprint string                `json:"fingerprint"`
+	MaxItems    int                   `json:"max_items"`
+	MaxRepairs  int                   `json:"max_repairs"`
+	Knowledge   [][]managed.Reference `json:"knowledge,omitempty"`
 }
 
 func (m *Manager) PreviewManaged(ctx context.Context, q ManagedBatch) (ManagedPreview, error) {
@@ -271,6 +278,15 @@ func (m *Manager) PreviewManaged(ctx context.Context, q ManagedBatch) (ManagedPr
 		return v, err
 	}
 	v.Project, v.Base, v.MaxItems, v.MaxRepairs = p, base, managed.MaxItems, managed.MaxRepairs
+	if q.WithKnowledge {
+		for _, d := range v.Demands {
+			refs, err := m.store.ManagedKnowledge(ctx, p, d)
+			if err != nil {
+				return v, err
+			}
+			v.Knowledge = append(v.Knowledge, refs)
+		}
+	}
 	v.Fingerprint = digest(v)
 	return v, nil
 }
@@ -290,13 +306,25 @@ func (m *Manager) StartManaged(ctx context.Context, q ManagedBatch, key string) 
 		return nil, err
 	}
 	if q.Fingerprint != v.Fingerprint {
+		if q.WithKnowledge {
+			return nil, managed.ErrKnowledgeChanged
+		}
 		return nil, errors.New("需求、项目或基线已变化，请重新预览")
+	}
+	if len(q.Selected) != len(v.Knowledge) {
+		return nil, managed.ErrKnowledgeChanged
 	}
 	now := time.Now()
 	runs := make([]managed.Run, len(v.Demands))
 	for i, d := range v.Demands {
 		runs[i] = managed.New(managedID(), v.Project, d, now)
 		runs[i].Base = v.Base
+		if q.WithKnowledge {
+			runs[i].Knowledge, err = managed.SelectReferences(v.Knowledge[i], q.Selected[i])
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	return m.store.StartManaged(ctx, key, hash, runs, nil)
 }

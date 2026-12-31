@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chooseTarget, deliverables, emptyDemand, emptyProject, groups, lane, sameTarget, samples, validateBatch } from "../src/packages/managed/model.ts";
+import { chooseTarget, deliverables, emptyDemand, emptyProject, groups, initialSelection, lane, sameTarget, samples, validateBatch } from "../src/packages/managed/model.ts";
 
 const day = 86400000;
 const now = Date.UTC(2026,11,30);
 const row = (id,days,state,extra) => ({id,created:now-days*day,state,...extra});
 const ids = cards => cards.map(c=>c.id);
+
+test("managed previews select only bound notes unless a project explicitly opts into its label", () => {
+  const project = { ...emptyProject(), node:"one", workspace:"photos", path:"/photos" };
+  const knowledge = [[{origin:"saved",id:"note"}, {origin:"workspace",id:"shared"}], [{origin:"linked",id:"doc"}], []];
+  assert.deepEqual(initialSelection({project,knowledge}),[["shared"],[],[]]);
+  project.select_library=true;
+  assert.deepEqual(initialSelection({project,knowledge}),[["note","shared"],["doc"],[]]);
+  assert.deepEqual(initialSelection({project,knowledge},[["note"],[]]),[["note"],[],[]]);
+  const moved = chooseTarget(project,{node:"two",workspace:"photos",path:"/photos"},[]);
+  assert.deepEqual(initialSelection({project:moved,knowledge}),[["shared"],[],[]]);
+  assert.equal(initialSelection({project}),undefined);
+});
 
 test("a corrected report replaces all earlier sections but leaves the timeline intact",()=>{
   const steps=["A","B","updated"].map(output=>({kind:"execute",state:"passed",output}));

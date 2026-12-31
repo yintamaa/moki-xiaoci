@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { tr } from "@life-agent/language/locale";
-import { api, folderActions, newOpKey, postJSON, req, subscribe } from "../api";
+import { api, ApiError, folderActions, newOpKey, postJSON, req, subscribe } from "../api";
 import { desk } from "../lib/desktop";
 import { RUNTIME_LABEL } from "../lib/task";
 import { ActionDialog } from "../packages/controls";
@@ -23,6 +23,7 @@ const source: Source = {
   save: (p,key) => postJSON("/api/managed/projects",p,{...admin,"Idempotency-Key":key}),
   preview: batch => postJSON("/api/managed/preview",batch,admin),
   start: (batch,key) => postJSON("/api/managed/runs",batch,{...admin,"Idempotency-Key":key}),
+  needsPreview: e => e instanceof ApiError && e.status === 409 && (e.body as {repreview?: boolean})?.repreview === true,
   read: id => req(runURL(id)),
   act: (id,command) => postJSON(runURL(id),command,admin),
   diff: (id,revision,version) => postJSON(runURL(id)+"/diff",{revision,version},admin),
@@ -102,5 +103,6 @@ export function ManagedPage({params, memory, peek}: {params: URLSearchParams; me
   const route: Destination=memory ? {view:"projects"} : {view:"board",job:params.get("job")||undefined,
     project:params.get("project")||undefined, compose:params.get("compose")||undefined};
   return <Managed source={source} picker={Picker} route={route} navigate={navigate} drafts={drafts}
+    knowledgeHref={workspace=>"#/memory?project="+encodeURIComponent(workspace)}
     names={{computer,tool: id=>RUNTIME_LABEL[id] || id}} peek={id=>peek?.(id)}/>;
 }

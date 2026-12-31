@@ -324,8 +324,14 @@ func (m *Manager) repeatManaged(ctx context.Context, r *managed.Run, now time.Ti
 		return m.store.SaveManaged(ctx, r)
 	}
 	next := managed.New(managedID(), p, r.Demand, now)
+	next.Knowledge = r.Knowledge
 	next.Series, next.Predecessor = r.Series, r.ID
 	_, err = m.store.StartManaged(ctx, "repeat/"+r.ID, digest(r.Demand), []managed.Run{next}, r)
+	if errors.Is(err, managed.ErrKnowledgeChanged) {
+		r.SchedulePaused = true
+		r.Problem = "已确认的项目知识已变化，后续作业已暂停，请重新挂需求并核对引用"
+		return m.store.SaveManaged(ctx, r)
+	}
 	return err
 }
 

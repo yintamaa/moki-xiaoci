@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -30,7 +31,7 @@ func (s *Server) registerManaged(mux *http.ServeMux) {
 			notFoundOr500(w, err)
 			return
 		}
-		writeJSON(w, map[string]any{"projects": projects, "runs": runs, "targets": s.Work.ManagedTargets(ctx), "as_of": time.Now().UnixMilli(), "can_manage": canManage(r)})
+		writeJSON(w, map[string]any{"projects": projects, "runs": runs, "targets": s.Work.ManagedTargets(ctx), "as_of": time.Now().UnixMilli(), "can_manage": canManage(r), "knowledge_preview": true})
 	})
 	handle("GET /api/managed/runs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		run, err := s.Store.ManagedRun(r.Context(), r.PathValue("id"))
@@ -97,6 +98,12 @@ func (s *Server) registerManaged(mux *http.ServeMux) {
 			return
 		}
 		runs, err := s.Work.StartManaged(r.Context(), q, r.Header.Get("Idempotency-Key"))
+		if errors.Is(err, managed.ErrKnowledgeChanged) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			writeJSON(w, map[string]any{"error": err.Error(), "repreview": true})
+			return
+		}
 		if err != nil {
 			notFoundOr400(w, err)
 			return

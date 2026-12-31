@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -72,7 +74,7 @@ func (s *Server) changeLibrary(w http.ResponseWriter, r *http.Request) {
 }
 
 func matchArticle(a store.Article, q string) bool {
-	if q == "" || strings.Contains(strings.ToLower(a.Title+"\n"+a.Body+"\n"+a.Project), q) {
+	if q == "" || strings.Contains(strings.ToLower(a.Title+"\n"+a.Body+"\n"+a.Project+"\n"+a.Source), q) {
 		return true
 	}
 	for _, c := range a.Sources {
@@ -83,29 +85,40 @@ func matchArticle(a store.Article, q string) bool {
 	return false
 }
 
+type libraryPage struct {
+	Sources []store.LibrarySource `json:"sources"`
+	Groups  []store.Collection    `json:"groups"`
+	Items   []store.Article       `json:"items"`
+	Total   int                   `json:"total"`
+	Auto    bool                  `json:"auto"`
+}
+
 func (s *Server) library(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	sources, err := s.Store.Links(ctx)
+	page, err := s.readLibrary(r.Context(), r.URL.Query(), "")
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, page)
+}
+
+// The legacy catalogue and AI summarizer only see confirmed, manually
+// contributed knowledge and source documents. Merge learned rules into
+// the interactive view only after computing the original report identities.
+func (s *Server) readLibrary(ctx context.Context, v url.Values, view string) (*libraryPage, error) {
+	sources, err := s.Store.Links(ctx)
+	if err != nil {
+		return nil, err
 	}
 	groups, err := s.Store.Collections(ctx)
 	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
+		return nil, err
 	}
 	auto, err := s.Store.Cursor(ctx, "library", "ai")
 	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
+		return nil, err
 	}
-	reports, err := s.Store.LibraryReports(ctx)
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	v := r.URL.Query()
 	var selected map[string]bool
 	if id := v.Get("source"); id != "" {
 		selected = map[string]bool{}
@@ -122,12 +135,24 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request) {
 	}
 	q := strings.ToLower(strings.TrimSpace(v.Get("q")))
 	offset, _ := strconv.Atoi(v.Get("offset"))
-	items := []store.Article{}
-	total := 0
-	for i := range groups {
-		g := &groups[i]
-		if v.Get("topic") == "" || g.Topic == v.Get("topic") && g.Project == v.Get("project") {
-			if selected == nil && q == "" && (auto == "yes" || len(reports) > 0) {
+	inScope := func(g *store.Collection) bool {
+		if v.Get("topic") != "" {
+			return g.Topic == v.Get("topic") && g.Project == v.Get("project")
+		}
+		return view == "" || v.Get("project_only") != "1" || g.Project == v.Get("project")
+	}
+
+	if selected == nil && q == "" && offset == 0 && view != "learned" && v.Get("conflicts") != "1" {
+		reports, err := s.Store.LibraryReports(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if auto == "yes" || len(reports) > 0 {
+			for i := range groups {
+				g := &groups[i]
+				if !inScope(g) {
+					continue
+				}
 				for _, b := range g.Batches() {
 					report, ok := reports[b.ID]
 					if !ok && auto != "yes" {
@@ -139,32 +164,55 @@ func (s *Server) library(w http.ResponseWriter, r *http.Request) {
 					g.Reports = append(g.Reports, report)
 				}
 			}
-			for _, a := range g.Items {
-				if v.Get("conflicts") == "1" && !a.Conflict || !matchArticle(a, q) {
+		}
+	}
+	if view != "" {
+		groups, err = s.Store.BrowseNotes(ctx, groups)
+		if err != nil {
+			return nil, err
+		}
+	}
+	items := []store.Article{}
+	for i := range groups {
+		g := &groups[i]
+		for _, a := range g.Items {
+			if !inScope(g) ||
+				v.Get("conflicts") == "1" && !a.Conflict || !matchArticle(a, q) {
+				continue
+			}
+			external := a.State == "linked"
+			if selected != nil || view == "linked" {
+				found := false
+				for _, ref := range a.Sources {
+					if ref.Link != "" && (selected == nil || selected[a.Project+"\x00"+ref.Link]) {
+						found = true
+						break
+					}
+				}
+				if !found {
 					continue
 				}
-				if selected != nil {
-					found := false
-					for _, ref := range a.Sources {
-						if selected[a.Project+"\x00"+ref.Link] {
-							found = true
-							break
-						}
-					}
-					if !found {
-						continue
-					}
-				}
-				if total >= offset && len(items) < 25 {
-					items = append(items, a)
-				}
-				total++
 			}
+			if view == "learned" && !a.Automatic || view == "saved" && (external || a.Automatic) {
+				continue
+			}
+			items = append(items, a)
 		}
 		g.Items = nil
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]any{"sources": sources, "groups": groups, "items": items, "total": total, "auto": auto == "yes"})
+	if view != "" {
+		sort.Slice(items, func(i, j int) bool {
+			a, b := items[i], items[j]
+			if a.Updated != b.Updated {
+				return a.Updated > b.Updated
+			}
+			return a.ID < b.ID
+		})
+	}
+	total := len(items)
+	offset = min(total, max(0, offset))
+	page := items[offset:min(total, offset+25)]
+	return &libraryPage{Sources: sources, Groups: groups, Items: page, Total: total, Auto: auto == "yes"}, nil
 }
 
 func (s *Server) syncLink(ctx context.Context, d store.LibrarySource) error {

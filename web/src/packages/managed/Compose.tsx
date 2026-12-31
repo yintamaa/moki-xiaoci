@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, CircleCheck, Plus, Trash2 } from "lucide-react";
 import { tr } from "@life-agent/language/locale";
-import { emptyDemand, validateBatch, type Card, type Demand, type Preview, type Project, type Source } from "./model";
+import { emptyDemand, initialSelection, validateBatch, type Card, type Demand, type Preview, type Project, type Source } from "./model";
+import { Knowledge } from "./Knowledge";
 import { ProjectInfo, type Names } from "./Projects";
 import { modeLabel } from "./Board";
 
-export type Draft = {demands: Demand[]; attempt?: {key: string; fingerprint: string; revision: number}};
+export type Draft = {demands: Demand[]; attempt?: {key: string; fingerprint: string; revision: number; selected?: string[][]}};
 export type Drafts = {load: (id: string) => Draft | undefined; save: (id: string, value?: Draft) => void};
 
-export function Compose({project: p, options, names, source, drafts, close, change, sent}: {
+export function Compose({project: p, options, names, source, drafts, close, change, sent, knowledge, unavailable}: {
   project: Project; options: Project[]; names: Names; source: Source; drafts: Drafts;
   close: () => void; change: (p: Project) => void; sent: (cards: Card[]) => void;
+  knowledge?: boolean; unavailable?: boolean;
 }) {
   const [revision] = useState(p.revision);
   const [draft, set] = useState<Draft>(() => drafts.load(p.id) ?? {demands:[emptyDemand()]});
   const [preview, show] = useState<Preview>();
+  const [selected, select] = useState<string[][] | undefined>(draft.attempt?.selected);
   const [error, fail] = useState("");
   const [busy, lock] = useState(false);
   const guard = useRef(false);
@@ -37,19 +40,27 @@ export function Compose({project: p, options, names, source, drafts, close, chan
     try {
       const batch = {project_id:p.id,revision:p.revision,demands};
       if (!start) {
-        show(await source.preview(batch));
+        const v = await source.preview({...batch, with_knowledge: knowledge || undefined});
+        if (knowledge && v.knowledge?.length !== demands.length) throw new Error(tr("未能核对项目知识，请重新预览。"));
+        select(initialSelection(v, selected));
+        show(v);
         return;
       }
       // Keep the exact user-confirmed request identity through a reload,
       // even if the response is lost or the project was subsequently edited.
-      const op = attempt ?? {key:source.key(), fingerprint:preview!.fingerprint, revision:p.revision};
+      const op = attempt ?? {key:source.key(), fingerprint:preview!.fingerprint, revision:p.revision, selected};
       keep({demands,attempt:op});
-      const cards = await source.start({...batch, revision:op.revision, fingerprint:op.fingerprint}, op.key);
+      const cards = await source.start({...batch, revision:op.revision, fingerprint:op.fingerprint,
+        with_knowledge: op.selected ? true : undefined, selected:op.selected}, op.key);
       if (cards.length!==demands.length) throw new Error(tr("未收到整批作业的确认，请核对看板。"));
       drafts.save(p.id,undefined);
       sent(cards);
     } catch (e) {
-      fail((e as Error).message);
+      if (start && source.needsPreview?.(e)) {
+        keep({demands});
+        show(undefined);
+      }
+      fail(tr((e as Error).message));
     } finally { guard.current=false;lock(false); }
   };
   return <section className="mg-editor">
@@ -71,9 +82,14 @@ export function Compose({project: p, options, names, source, drafts, close, chan
           {options.map(item => <option key={item.id} value={item.id}>{item.name} · {item.workspace}</option>)}
         </select></label>
         <small>{modeLabel(p)} · {names.computer(p.node)} · {names.tool(p.worker)} / {names.tool(p.reviewer)}</small>
+        <small>{unavailable ? tr("工作区名称无法用作知识标签。可将必要的背景写入项目记忆。") :
+          knowledge ? tr("预览时，会按每条需求和验收标准查找项目知识。") : tr("当前工作台不支持自动查找知识，仍会使用已保存的项目记忆。")}</small>
         {demands.map((d,i) => <section key={i} className="mg-demand">
           <div className="mg-top"><h3>{tr("需求 {0}",i+1)}</h3>
-            {demands.length > 1 && <button className="btn btn-quiet" onClick={() => keep({demands:demands.filter((_,k) => k!==i)})}><Trash2 size={14}/>{tr("移除")}</button>}
+            {demands.length > 1 && <button className="btn btn-quiet" onClick={() => {
+              select(selected?.filter((_,k) => k!==i));
+              keep({demands:demands.filter((_,k) => k!==i)});
+            }}><Trash2 size={14}/>{tr("移除")}</button>}
           </div>
           <label>{tr("要完成什么")}<textarea rows={3} maxLength={8000} value={d.goal} onChange={e => patch(i,{goal:e.target.value})}
             placeholder={p.mode==="git" ? tr("例如检查导入同名照片是否会覆盖旧文件，能复现就修复并补回归测试。") : tr("例如梳理这个项目当前的发布步骤，标注尚缺的条件。")}/></label>
@@ -98,10 +114,13 @@ export function Compose({project: p, options, names, source, drafts, close, chan
         <p>{tr("每条需求独立运行，最多自动拆成 {0} 步，发现问题后最多自动返工 {1} 次。",preview.max_items,preview.max_repairs)}</p>
         <small>{p.mode==="git" ? tr("每条需求使用单独的本地副本，不包含未提交的更改。各副本不会自动合并。") : tr("报告只读当前工作区。回答和引用保存在本次作业里。")}</small>
         {p.mode==="git" && <small>{tr("副本隔离代码改动。工具仍沿用执行电脑上的访问权限和审批设置。")}</small>}
+        {preview.knowledge?.some(items => items.length) && <small>{tr("勾选的摘录会保存在作业中，供规划、执行、测试和复核参考。重复作业遇到引用变化会暂停。")}</small>}
         {preview.demands.map((d,i) => <div className="mg-demand" key={i}>
           <h3>{tr("需求 {0}",i+1)}</h3>
           <p className="mg-prose">{d.goal}</p><h4>{tr("验收标准")}</h4><p className="mg-prose">{d.criteria}</p>
           {d.reference && <p>{tr("测试单号")} · {d.reference}</p>}
+          {preview.knowledge && selected && <Knowledge items={preview.knowledge[i]} selected={selected[i]} workspace={preview.project.workspace}
+            change={ids=>select(selected.map((prev,n)=>n===i ? ids : prev))}/>}
           <small>{tr("时限 {0} 分钟",d.minutes)} · {d.interval ? tr("验收后每隔 {0} 分钟运行", d.interval) : tr("只执行一次")}</small>
         </div>)}
         <div className="mg-info">{tr("提交后即使离开页面也会继续。请保持 Hub 和执行电脑在线。需要审批时会等待你，全部检查通过后仍由你验收。")}</div>

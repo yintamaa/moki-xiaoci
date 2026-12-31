@@ -97,6 +97,8 @@ iOS 0.2.1 从「更多 → 手机设置 → 连接状态」查看[局域网、Ta
 
 ## 实现与验证
 
+手机在「更多 → 记忆」打开知识库，按内容和项目筛选，从「来源与整理」管理资料。在「项目」挂需求，预览时逐条展开、勾选或排除[项目知识](knowledge/managed-workflows.md#如何选用项目知识)。提交后从「Agent → 托管」回看当时的摘录。此能力由配对的 Hub 提供，旧 Hub 仅有固定项目记忆。
+
 `ios/Sources/LifeCore` 使用 Foundation、Network、Security 和 CryptoKit。宿主执行 `try Invite(text, qr: true)` 、`try Invite(code)`、`try Invite(pastedText)` 或 `try Invite(code, relay: address)`，创建 `Enrollment(invite:deviceName:)`，调用 `begin()` 显示确认数字，定时调用 `poll()`。只有电脑批准且凭据验证通过后才能保存 Hub。取消时调用 `cancel()`。通过 `try HubClient(hub)` 发起工作台请求，通过 `await client.refresh()` 获取各条线路的状态。配对前只做身份探测和邀请交换。
 
 原生宿主负责钥匙串、扫码、应用生命周期、网络失败与授权恢复。TLS 公钥指纹、私网地址和服务端身份一起核验，重定向不跟随。公钥摘要、设备凭据和配对数字不注入网页。每个 Hub 在 App 内使用独立的虚拟来源。网页只能使用受限的资源加载和主框架请求通道。设备凭据仅保存在本机解锁时可用的钥匙串项。不要在日志、截图或仓库保存真实邀请或设备数据。

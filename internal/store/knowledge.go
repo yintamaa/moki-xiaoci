@@ -168,9 +168,18 @@ func (s *Store) Recall(ctx context.Context, text string) string {
 // Filter by audience before ranking, including inside the FTS candidate limit.
 // An unrelated preference must never displace the only matching evidence.
 func (s *Store) MemoryContext(ctx context.Context, text string, plan memory.Query, budget int) (memory.Context, error) {
-	var empty memory.Context
+	hits, err := knowledgeHits(ctx, s.db, text, plan, false)
+	if err != nil {
+		return memory.Context{}, err
+	}
+	return plan.Context(hits, budget), nil
+}
+
+// A managed preview may suggest a tagged note for explicit confirmation.
+// Never broaden the ordinary worker or assistant query to include it.
+func knowledgeHits(ctx context.Context, db recordReader, text string, plan memory.Query, preview bool) ([]memory.Hit, error) {
 	if len(plan.Projects) == 0 || (plan.Worker && plan.Binding == "") {
-		return empty, nil
+		return nil, nil
 	}
 	scopes := make([]any, len(plan.Projects))
 	for index, project := range plan.Projects {
@@ -201,6 +210,20 @@ func (s *Store) MemoryContext(ctx context.Context, text string, plan memory.Quer
 	if plan.Worker {
 		filter = `k.project IN (` + marks + `) AND k.state='active' AND r.binding=?`
 	}
+	include := `exact OR matched OR (state='active' AND (kind IN ('偏好','目标') OR project<>''))`
+	order, sourceFilter := "", ""
+	if preview {
+		if !plan.Worker || len(plan.Projects) != 1 || plan.Projects[0] == "" {
+			return nil, nil
+		}
+		filter = `k.project=? AND ((k.state='active' AND r.binding=?) OR
+			(r.item IS NULL AND ((k.state='active' AND k.kind<>'偏好') OR
+			(k.state='linked' AND EXISTS(SELECT 1 FROM library_refs l JOIN library_sources s ON s.id=l.origin
+				WHERE l.item=k.id AND s.disabled=0 AND s.project=k.project)))))`
+		include = "exact OR matched"
+		order = "binding<>'' DESC,"
+		sourceFilter = " AND s.disabled=0 AND s.project=c.project"
+	}
 	scopes = append(scopes, plan.Binding)
 	query := `WITH hits AS MATERIALIZED (
 	SELECT knowledge_fts.rowid AS rid,rank AS relevance,snippet(knowledge_fts,1,'','','…',60) AS passage
@@ -214,17 +237,17 @@ func (s *Store) MemoryContext(ctx context.Context, text string, plan memory.Quer
 	FROM knowledge k LEFT JOIN hits h ON h.rid=k.rowid LEFT JOIN memory_rules r ON r.item=k.id
 	WHERE ` + filter + `)
 	SELECT id,updated,title,body,kind,project,passage,state,binding,slot,automatic,exact,matched,sequence,
-	CASE WHEN state='linked' THEN coalesce((SELECT s.link||' '||l.file FROM library_refs l JOIN library_sources s ON s.id=l.origin WHERE l.item=c.id ORDER BY l.origin LIMIT 1),'') ELSE source END
-	FROM candidates c WHERE exact OR matched OR (state='active' AND (kind IN ('偏好','目标') OR project<>''))
-	ORDER BY exact DESC,matched DESC,rank IS NOT NULL DESC,project<>'' DESC,rank,state='active' DESC,
+	CASE WHEN state='linked' THEN coalesce((SELECT s.link||' '||l.file FROM library_refs l JOIN library_sources s ON s.id=l.origin WHERE l.item=c.id` + sourceFilter + ` ORDER BY l.origin,l.file,l.title LIMIT 1),'') ELSE source END
+	FROM candidates c WHERE ` + include + `
+	ORDER BY ` + order + `exact DESC,matched DESC,rank IS NOT NULL DESC,project<>'' DESC,rank,state='active' DESC,
 	kind IN ('偏好','目标') DESC,updated DESC,id LIMIT 24`
 	args := append([]any{"{title body} : (" + strings.Join(terms, " OR ") + ")"}, scopes...)
 	args = append(args, text)
 	args = append(args, extras...)
 	args = append(args, scopes...)
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return empty, err
+		return nil, err
 	}
 	defer rows.Close()
 	var hits []memory.Hit
@@ -232,16 +255,13 @@ func (s *Store) MemoryContext(ctx context.Context, text string, plan memory.Quer
 		var h memory.Hit
 		var exact, partial bool
 		if err = rows.Scan(&h.ID, &h.Updated, &h.Title, &h.Body, &h.Kind, &h.Project, &h.Passage, &h.State, &h.Binding, &h.Slot, &h.Automatic, &exact, &partial, &h.Sequence, &h.Source); err != nil {
-			return empty, err
+			return nil, err
 		}
 		h.Relevant = plan.Match(h, exact, partial)
 		h.InPrompt = h.Automatic && h.Body == strings.TrimSpace(text)
 		hits = append(hits, h)
 	}
-	if err = rows.Err(); err != nil {
-		return empty, err
-	}
-	return plan.Context(hits, budget), nil
+	return hits, rows.Err()
 }
 
 type Review struct {

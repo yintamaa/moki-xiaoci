@@ -5,6 +5,7 @@ import { ProjectEditor, Projects, type Names, type TargetPicker } from "./Projec
 import { Compose, type Drafts } from "./Compose";
 import { Detail } from "./Detail";
 import type { Card, Dashboard, Project, Run, Source } from "./model";
+import { sameTarget } from "./model";
 import "./managed.css";
 export type { Names, TargetPicker } from "./Projects";
 export type { Draft, Drafts } from "./Compose";
@@ -14,9 +15,9 @@ export type Destination = {view: "projects" | "board"; project?: string; job?: s
 // A workbench supplies storage, navigation and the authenticated transport.
 // Keep the board mounted while inspecting a run so returning does not reset
 // filters or scroll position. Never reuse a detail across two run IDs.
-export function Managed({source, route, navigate, names, picker, drafts, peek}: {
+export function Managed({source, route, navigate, names, picker, drafts, peek, knowledgeHref}: {
   source: Source; route: Destination; navigate: (target: Destination) => void;
-  names: Names; picker: TargetPicker; drafts: Drafts; peek: (id: string) => void;
+  names: Names; picker: TargetPicker; drafts: Drafts; peek: (id: string) => void; knowledgeHref?:(workspace:string)=>string;
 }) {
   const [data, set] = useState<Dashboard>();
   const [error, fail] = useState("");
@@ -98,14 +99,15 @@ export function Managed({source, route, navigate, names, picker, drafts, peek}: 
         {route.view==="projects" ? (editing && data.can_manage ?
           <ProjectEditor initial={editing} data={data} picker={picker} refresh={load} names={names} source={source} offline={!!error}
             close={()=>edit(undefined)} saved={p=>{edit(undefined);load();say(p.archived?tr("项目已归档"):tr("已保存「{0}」，现在可以挂需求了。",p.name));}}/> :
-          <Projects data={data} names={names} board={board} start={start} edit={edit}/>) :
+          <Projects data={data} names={names} board={board} start={start} edit={edit} knowledgeHref={knowledgeHref}/>) :
           <>
             <div hidden={!!page}>
               <Board data={data} selected={selected} select={id=>board(id)} start={start} manage={projects}
                 open={open} projects={projects}/>
             </div>
             {route.compose && !job && (current && data.can_manage ?
-              <Compose key={current.id} project={current} options={options} source={source} names={names} drafts={drafts}
+              <Compose key={current.id} project={current} options={options} source={source} names={names} drafts={drafts} knowledge={data.knowledge_preview}
+                unavailable={data.targets.find(t=>sameTarget(t,current))?.knowledge_unavailable}
                 close={()=>board(selected)} change={start} sent={sent}/> :
               <div className="mg-info">{tr("项目已归档、找不到或当前无权提交。")} <button className="mg-link" onClick={projects}>{tr("查看项目")}</button></div>)}
             {job && (run?.id===job ?

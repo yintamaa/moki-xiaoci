@@ -21,6 +21,12 @@ func managedPhoneSample(t *testing.T, ctx context.Context, db *store.Store, dir 
 	now := time.Now()
 	d := managed.Demand{Title: "同名照片验收样例", Goal: "记录样例照片", Criteria: "核对文件名和格式", Minutes: 15}
 	r := managed.New("fixture-job", p, d, now)
+	note, err := db.SaveKnowledge(ctx, store.Knowledge{Title: "照片格式说明", Body: "图片格式以文件头为准", Project: p.Workspace, Kind: "知识", State: "active", Source: "相册规范"})
+	must(t, err)
+	refs, err := db.ManagedKnowledge(ctx, p, d)
+	must(t, err)
+	r.Knowledge, err = managed.SelectReferences(refs, []string{note.ID})
+	must(t, err)
 	r.Begin(now, "")
 	r.Result(`{"items":[{"title":"检查样例","instruction":"列出样例文件"}]}`, now)
 	r.Begin(now, "")
@@ -42,4 +48,6 @@ func managedPhoneSample(t *testing.T, ctx context.Context, db *store.Store, dir 
 	if len(rows) != 1 || !rows[0].Reviewed {
 		t.Fatal("managed sample unavailable")
 	}
+	// A past run keeps its confirmed excerpt even after the note disappears.
+	must(t, db.DeleteKnowledge(ctx, note.ID, note.Updated))
 }

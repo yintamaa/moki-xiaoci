@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -130,6 +131,9 @@ type Article struct {
 	Knowledge
 	Sources  []Citation `json:"sources"`
 	Conflict bool       `json:"conflict"`
+	// Each explicitly saved note must remain independently editable, even
+	// when its text is consolidated with another note for summarization.
+	Copies []Knowledge `json:"-"`
 }
 type Collection struct {
 	Project    string          `json:"project"`
@@ -168,6 +172,9 @@ func (s *Store) Collections(ctx context.Context) ([]Collection, error) {
 			g := &out[pos.group]
 			item := &g.Items[pos.item]
 			item.Sources = append(item.Sources, ref)
+			if k.State == "active" {
+				item.Copies = append(item.Copies, k.Knowledge)
+			}
 			g.Duplicates++
 			continue
 		}
@@ -210,4 +217,50 @@ func (s *Store) Collections(ctx context.Context) ([]Collection, error) {
 		return out[i].Topic < out[j].Topic
 	})
 	return out, rows.Err()
+}
+
+// BrowseNotes adds editable copies and learned rules to a display-only
+// catalogue. These rows must never enter Collections or its AI batches.
+func (s *Store) BrowseNotes(ctx context.Context, groups []Collection) ([]Collection, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT k.*,r.automatic,r.binding<>'',r.previous<>'',r.task
+		FROM knowledge k JOIN memory_rules r ON r.item=k.id WHERE k.state='active'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	index := map[string]int{}
+	for i := range groups {
+		g := &groups[i]
+		index[g.Project+"\x00"+g.Topic] = i
+		for n, item := range g.Items {
+			// Each saved copy is independently editable here. Its citation
+			// must not also match the first copy in a search by source.
+			if len(item.Copies) > 0 {
+				g.Items[n].Sources = slices.DeleteFunc(item.Sources, func(c Citation) bool { return c.Link == "" })
+			}
+			for _, k := range item.Copies {
+				g.Items = append(g.Items, Article{Knowledge: k})
+				g.Count++
+				g.Duplicates--
+			}
+		}
+	}
+	for rows.Next() {
+		var k Knowledge
+		if err := rows.Scan(&k.ID, &k.Title, &k.Body, &k.Kind, &k.Project, &k.Source, &k.State, &k.Updated, &k.Automatic, &k.Shared, &k.Replaces, &k.Task); err != nil {
+			return nil, err
+		}
+		topic := kb.Topic(k.Kind, k.Title, k.Body)
+		key := k.Project + "\x00" + topic
+		i, ok := index[key]
+		if !ok {
+			i = len(groups)
+			index[key] = i
+			groups = append(groups, Collection{Project: k.Project, Topic: topic})
+		}
+		g := &groups[i]
+		g.Items = append(g.Items, Article{Knowledge: k})
+		g.Count++
+	}
+	return groups, rows.Err()
 }

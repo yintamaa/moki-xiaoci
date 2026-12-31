@@ -4,6 +4,7 @@ import { tr } from "@life-agent/language/locale";
 import { deliverables, type Run, type Source, type Step } from "./model";
 import { chip, stamp } from "./Board";
 import { ProjectInfo, type Names } from "./Projects";
+import { Knowledge } from "./Knowledge";
 
 const stepLabel = (s: Step) => ({
   pending:tr("未开始"), running:tr("进行中"), passed:tr("已通过"), rejected:tr("已退回"),
@@ -127,6 +128,7 @@ export function Detail({run:r, source, names, canManage, back, peek, open, refre
       {r.title !== r.goal && <p className="mg-prose">{r.goal}</p>}
       <h4>{tr("验收标准")}</h4><p className="mg-prose">{r.criteria}</p>
       {r.reference && <p>{tr("测试单号")} · {r.reference}</p>}
+      {!!r.knowledge?.length && <Knowledge items={r.knowledge} workspace={r.project.workspace}/>}
       <details><summary>{tr("本次使用的项目约定")} · {tr("第 {0} 版",r.project.revision)}</summary>
         <ProjectInfo p={r.project} names={names}/>
       </details>
