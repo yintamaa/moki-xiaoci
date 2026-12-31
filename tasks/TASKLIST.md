@@ -6,6 +6,7 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-204 | 建立技术文档目录，拆解 Persona 消息托管与语气模仿 | completed | P1 | agent | 2027-01-01 | [context](context/TASK-204.md) | [目录](../docs/tech/README.md)与[首篇](../docs/tech/persona-replies.md)已核对两版源码、模拟代答和小刺计分，未向真实会话发送 |
 | TASK-202 | 飞书消息托管与本人语气学习 | in_progress | P0 | agent | 2026-12-31 | [context](context/TASK-202.md) | 已上线单会话观察、确认和有限自动回复。Android、真实模型与离线插件验证。缺正式飞书接入、真实回执和 iOS 界面 |
 | TASK-201 | 核实远程工作台流量并减少列表重复下载 | in_progress | P0 | agent | 2026-12-31 | [context](context/TASK-201.md) | 主电脑已热更，首批列表体积减少 94.6%。配对笔记本、浏览器实屏和 iOS 界面待验 |
 | TASK-200 | 整理 Agent 与记忆页，优先看成员与记忆正文 | in_progress | P1 | agent | 2026-12-31 | [context](context/TASK-200.md) | 已上线纸笔图标。Web 328 项与 Android 窄屏保存重试通过。iOS 界面与电脑浏览器实屏待验 |

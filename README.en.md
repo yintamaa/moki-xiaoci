@@ -265,6 +265,7 @@ Most detailed docs are currently in Chinese:
 | **Getting Started &amp; Networking** | [Full Guide](docs/guide.md) · [Pairing &amp; Network Switching](docs/pairing.md) · [Self-Hosted HTTPS Relay](deploy/relay/README.md) · [Android](docs/android.md) · [iOS](docs/ios.md) · [Windows](docs/windows.md) |
 | **Managed Teams &amp; Workflows** | [Managed Workflows &amp; Board](docs/knowledge/managed-workflows.md) · [Custom Test Adapters](docs/managed-tests.md) · [Agent Design](docs/design-agents.md) · [Memory &amp; Knowledge](docs/knowledge/memory-dev.md) |
 | **Runtimes &amp; Integrations** | [Agent Coverage Matrix](docs/knowledge/agent-coverage.md) · [Chat Integrations](docs/guide.md#渠道) · [Persona Extensions (Feishu)](docs/extensions.md) · [Workflow Plugins](docs/workflow-plugins.md) |
+| **Engineering Notes** | [Article Index](docs/tech/README.md) · [How Persona Handles Replies and Learns Your Writing Style](docs/tech/persona-replies.md) |
 | **Architecture &amp; Contributing** | [Product Roadmap](docs/product-life.md) · [Tech Stack &amp; Packages](docs/knowledge/tech-stack.md) · [Competitive Analysis](docs/competitive-analysis.md) · [Development](docs/guide.md#开发) |
 
 ---

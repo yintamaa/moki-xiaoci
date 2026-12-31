@@ -266,6 +266,7 @@ make start
 | **Agent 团队与托管** | [项目记忆与托管作业](docs/knowledge/managed-workflows.md) · [定制测试节点](docs/managed-tests.md) · [小刺主会话](docs/design-agents.md#36-小刺常驻主会话) · [团队与工作流](docs/design-agents.md#39-常驻-agent团队与工作流) · [记忆与知识库](docs/knowledge/memory-dev.md) |
 | **运行时与工具能力** | [各工具接入与验收表](docs/knowledge/agent-coverage.md) · [Agent 协同与节点预设](docs/guide.md#agent-协同) · [T3 与 TRAE 边界](docs/guide.md#t3-code-和-trae-cli) · [独立历史读取](docs/pd/history.md) |
 | **消息渠道与扩展** | [接入渠道与验证范围](docs/guide.md#渠道) · [找回飞书（LarkAgentX）](docs/extensions.md#找回飞书) · [消息规则与确认回复](docs/design-agents.md#310-消息规则与确认回复) · [工作流插件](docs/workflow-plugins.md) |
+| **技术文档** | [技术文章目录](docs/tech/README.md) · [Persona 的消息托管与语气模仿](docs/tech/persona-replies.md) |
 | **设计、对比与开发** | [产品规划](docs/product-life.md) · [技术栈与能力包](docs/knowledge/tech-stack.md) · [同类项目对比](docs/competitive-analysis.md) · [飞书项目与 GitHub 交付](docs/knowledge/meego-delivery.md) · [参与开发](docs/guide.md#开发) |
 
 ---

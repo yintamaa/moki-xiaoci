@@ -40,6 +40,4 @@
 
 ## 与 Persona 的对应关系
 
-核对 Persona 源码版本 `d977ed8e5c`。[分身建议自动发送](https://github.com/nwverse/persona/blob/d977ed8e5c6af89e41565f011374894412ecbc9b/server/internal/assistant/outbound_messages.go#L407)检查 larkcli 来源、当前建议、语气和隐私拦截以及长期授权。[LarkAgentX 访客代答](https://github.com/nwverse/persona/blob/d977ed8e5c6af89e41565f011374894412ecbc9b/extensions/larkx/src/larkx_persona/connector.py#L1265)另有发送人、会话和主题限制。两条路径不能互相推定权限。
-
-Persona 将[本人发言样本](https://github.com/nwverse/persona/tree/d977ed8e5c6af89e41565f011374894412ecbc9b/server/internal/assistant/ownerstyle)、[语气卡](https://github.com/nwverse/persona/blob/d977ed8e5c6af89e41565f011374894412ecbc9b/docs/assistant/tone-cards.md)和[校准偏好](https://github.com/nwverse/persona/blob/d977ed8e5c6af89e41565f011374894412ecbc9b/server/internal/assistant/memorydream/memory_dream_style.go)用于个性化。小刺把样本、偏好和授权都限制在单个会话。没有复刻跨会话人物记忆或通用访客问答。
+小刺只在当前聊天里取样、记录偏好和授权。Persona 的收件箱分身与 LarkAgentX 访客代答各自检查权限，另有按联系人和场合选语气的机制。两条路径的源码、改稿示例和小刺的取舍见[《Persona 的消息托管与语气模仿》](../tech/persona-replies.md)。
