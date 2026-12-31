@@ -85,7 +85,7 @@
   .app .assistant-head .page-title-actions { flex:none; flex-wrap:nowrap; gap:2px; }
   .app .assistant-head .page-title-actions .btn { min-height:44px; min-width:44px; padding-inline:6px; justify-content:center; }
   .app .assistant-head .page-title-actions .btn svg { width:18px; height:18px; }
-  .app .assistant-head :is(.contribute-label,.btn-label) { display:none; }
+  .app .assistant-head .btn-label { display:none; }
   .app .assistant-head .desk-actions { margin-left:0; }
   .app .assistant-head .assistant-tabs { margin-top:4px; }
 }
@@ -179,6 +179,5 @@
   .agents-page .page-title-actions:empty { display:none; }
 }
 @container collection-head (max-width:345px) {
-  .app .memory-page .page-title-actions .btn-primary span { display:none; }
   .app:not(.has-panel) :is(.agents-page,.memory-page) .page-title-row:has(> .page-title-actions):not(:has(.desk-pair)) { gap:6px; }
 }

@@ -55,13 +55,15 @@ export async function checkLanguage(context, origin) {
   // A modal stays open while a second tab changes the language. Localize the
   // visible category, leaving both the API value and authored title intact.
   await page.goto(origin + "/#/memory");
-  await label(page, "贡献知识").click();
+  await label(page, "写笔记").click();
   const editor = page.locator(".studio-dialog[open]");
-  const kind = editor.locator("select");
+  await page.getByRole("dialog", { name: "写笔记" }).waitFor();
+  const kind = editor.getByRole("combobox", { name: /^(分类|Category)$/ });
   await kind.selectOption("偏好");
   await editor.getByLabel("标题").fill("今天");
   await label(other, "Switch to English").click();
   await editor.getByLabel("Category").waitFor();
+  assert.equal(await editor.getAttribute("aria-label"), "New note");
   assert.equal(await kind.inputValue(), "偏好");
   assert.equal(await kind.locator("option:checked").innerText(), "Preferences");
   assert.equal(await editor.getByLabel("Title", { exact: true }).inputValue(), "今天");

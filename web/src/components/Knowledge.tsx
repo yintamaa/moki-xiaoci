@@ -4,7 +4,7 @@ import { DeskActions } from "../packages/desk";
 import { audience, ProjectField, LearningSwitch, MemoryActivity, MemoryNote, MemoryReceipt, RecentInterests, memoryError, memoryHref, memorySource, preferenceOrigin, preferenceTitle, type Activity, type Interests } from "../packages/memory";
 import type { TaskEventPayload } from "../types";
 import { ActionMenu, QueryFeedback, QueryField, useQueryRecovery } from "../packages/controls";
-import { Archive, BookOpen, BookmarkPlus, ChevronRight, Clock3, Link2, Pencil, Plus, Trash2, UserRound, X } from "lucide-react";
+import { Archive, BookOpen, BookmarkPlus, Check, ChevronRight, Clock3, Link2, Pencil, Plus, SquarePen, Trash2, UserRound, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { postJSON, req } from "../api";
@@ -42,12 +42,16 @@ export function StudioDialog({ title, close, children }: { title: string; close:
   </dialog>, document.body);
 }
 
+const noteAction = (text: string) => text ? tr("存为知识") : tr("写笔记");
+
 function Editor({ entry, close, quick = false, subject }: { entry: Entry; quick?: boolean; subject?: string; close: (saved?: Entry) => void }) {
   const [k, set] = useState(entry);
   const [busy, lock] = useState(false);
   const [error, fail] = useState("");
   const update = (a: Partial<Entry>) => set({ ...k, ...a });
-  return <StudioDialog title={quick ? tr("添加偏好") : entry.id ? entry.state === "pending" ? tr("采纳建议") : tr("编辑知识") : tr("贡献知识")} close={() => !busy && close()}>
+  const title = quick ? tr("添加偏好") : !entry.id ? noteAction(entry.body)
+    : entry.state === "pending" ? tr("采纳建议") : tr("编辑知识");
+  return <StudioDialog title={title} close={() => !busy && close()}>
     <form onSubmit={async e => {
       e.preventDefault(); if (busy) return;
       lock(true);
@@ -65,7 +69,7 @@ function Editor({ entry, close, quick = false, subject }: { entry: Entry; quick?
         </div>
         <label>{tr("内容 · Markdown")}<textarea required rows={7} placeholder={tr("记下事实、偏好、经验或长期目标。请勿保存密钥。")} maxLength={8000} value={k.body} onChange={e => update({ body: e.target.value })}/></label>
         {k.body.length > 8000 && <small>{tr("请将正文精简到 8000 字以内。")}</small>}
-        <label>{tr("来源")}<input value={k.source} maxLength={300} placeholder={tr("手动贡献，可填写文档地址或出处")} onChange={e => update({ source: e.target.value })}/></label>
+        <label>{tr("来源")}<input value={k.source} maxLength={300} placeholder={tr("文档链接或其他出处（选填）")} onChange={e => update({ source: e.target.value })}/></label>
       </>}
       <small>{k.shared ? tr("同一工作区的会话、团队成员和复核者可参考此条。范围固定，归档后停止引用。") : k.project ? tr("和小刺对话时，单独写出 #{0} 可引用这条内容。", k.project) : tr("仅供小刺在后续对话中参考。")} {k.project && !k.task && k.kind !== "偏好" && tr("托管预览会推荐同名标签的相关资料。确认勾选后，摘录才随作业交给 Agent。")} {tr("已发给模型的内容无法撤回。")}</small>
       {error && <p role="alert">{error}</p>}
@@ -78,9 +82,12 @@ export function Contribute({ text = "", source = "", compact = false, project = 
   const [open, set] = useState(false);
   const [saved, mark] = useState(false);
   useEffect(() => { if (saved) { const timer = setTimeout(() => mark(false), 2500); return () => clearTimeout(timer); } }, [saved]);
+  const label = saved ? tr("已保存") : noteAction(text);
+  const Icon = saved ? Check : text ? BookmarkPlus : SquarePen;
   return <>
-    <button className={compact ? "icon-btn im-reply" : text ? "btn btn-quiet btn-sm" : "btn btn-primary"} aria-label={saved ? tr("已保存") : tr("贡献知识")} title={saved ? tr("已保存") : tr("贡献知识")} onClick={() => set(true)}>
-      {saved ? tr("已保存") : text ? <><BookmarkPlus size={15}/>{!compact && tr("存为知识")}</> : <><Plus size={15}/><span className="contribute-label">{tr("贡献知识")}</span></>}
+    <button className={compact ? "icon-btn im-reply" : text ? "btn btn-quiet btn-sm" : "btn btn-quiet"} aria-label={label} title={label} onClick={() => set(true)}>
+      <Icon size={text ? 15 : 17} aria-hidden/>
+      {!compact && (text ? label : <span className="btn-label">{label}</span>)}
     </button>
     {open && <Editor entry={{ title: title || text.trim().split("\n")[0].slice(0, 36), kind: "知识", project, body: text, source: source.slice(0,300), state: "active" }} close={saved => { set(false); if (saved) { mark(true); onSaved?.(saved); } }}/>}
   </>;
@@ -256,7 +263,7 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
         {item && visible && (!visible.length || params.has("v") && String(visible[0].updated) !== params.get("v")) &&
           <p role="status">{visible.length ? tr("对话里的版本已更改，下面是当前内容。") : tr("这条记忆已不再生效。")}</p>}
         {!item && visible && !visible.length && <div className="studio-empty">{state === "active" && !q && !filtered ? <Hedgehog size={72} mood="thinking"/> : <BookOpen size={28}/>}<h2>{emptyProject ? tr("#{0} 还没有知识", emptyProject) : q || filtered ? tr("没有匹配的知识") : personal ? tr("还没有个人偏好") : state === "active" ? tr("让小刺记住第一件事") : state === "pending" ? tr("暂无建议") : tr("暂无归档")}</h2>
-          <p>{emptyProject ? tr("点「贡献知识」或「挂链接」添加资料。托管时会按需求推荐相关内容。") : q || filtered ? tr("换个关键词，或切换分类查看。") : state === "active" ? learning ? tr("试着对小刺说「每次汇报请先放风险」。下一次汇报时，小刺会直接参考这条偏好。") : tr("写下偏好、项目决策或排查经验，也可以挂上文档或仓库链接。") : state === "pending" ? tr("需要时再来查看复盘发现的重复任务。") : tr("归档内容不会再自动引用。")}</p>
+          <p>{emptyProject ? tr("写一条笔记或挂个链接，托管时会按需求推荐相关内容。") : q || filtered ? tr("换个关键词，或切换分类查看。") : state === "active" ? learning ? tr("试着对小刺说「每次汇报请先放风险」。下一次汇报时，小刺会直接参考这条偏好。") : tr("写下偏好、项目决策或排查经验，也可以挂上文档或仓库链接。") : state === "pending" ? tr("需要时再来查看复盘发现的重复任务。") : tr("归档内容不会再自动引用。")}</p>
           {state === "active" && !personal && !q && !filtered && <button className="btn btn-ghost" onClick={addPreference}>{tr("写下我的偏好")}</button>}
         </div>}
         {visible?.map(k => k.state === "linked" ? <MemoryNote key={k.id} kind={k.kind} title={k.title}
