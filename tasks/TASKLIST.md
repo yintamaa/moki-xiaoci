@@ -13,7 +13,7 @@
 | TASK-193 | 工作区首响应和长任务等待 | completed | P0 | agent | 2026-12-29 | [context](context/TASK-193.md) | 本机新开 6.5 秒、续聊 7.0 秒，35 秒作业一次 shell 等完 |
 | TASK-189 | 会话上下键找回历史发言与终端编辑快捷键 | in_progress | P1 | agent | 2026-12-29 | [context](context/TASK-189.md) | 已上线，Chrome 与 Android 15 模拟器按键通过，签名版可找回电脑发言。iOS 设备、Windows 和 TRAE CLI 真会话仍缺验收 |
 | TASK-188 | 自建公网中继接入在用工作台 | in_progress | P0 | agent | 2026-12-29 | [context](context/TASK-188.md) | 两台 Mac 的 Hub 与笔记本常驻 bcb1e198。热点实机自动选路列表 4/4，仅公网 8/8，空闲恢复和双向项目浏览通过。iOS 原生界面仍缺运行环境 |
-| TASK-187 | 添加工作区分开本机和远程目录 | in_progress | P0 | agent | 2026-12-31 | [context](context/TASK-187.md) | 核对 Remote 内笔记本和主机从磁盘打开、登记及其他入口 |
+| TASK-187 | 添加工作区分开本机和远程目录 | in_progress | P0 | agent | 2026-12-31 | [context](context/TASK-187.md) | 主机 ce5fefff 已热更，双机隔离端到端及 Android 15 从磁盘打开通过。正式笔记本仍需升级，iOS UI 待验 |
 | TASK-186 | 同一工作台跨电脑和手机续聊、选机执行与外置盘访问 | in_progress | P0 | agent | 2026-12-29 | [context](context/TASK-186.md) | 双机 Hub、当前执行器和笔记本常驻 a9ab94c4。原首页六轮就绪，原线程收到追问一次。主机常驻保留原窗口，实体手机待验 |
 | TASK-185 | 小刺个性化与八小时自迭代实测 | in_progress | P0 | agent | 2026-12-27 | [context](context/TASK-185.md) | 个人偏好、短名、今日重点已上线，Android 0.6.9 已发。四种工具验证学习、回顾与交付汇报，旧候选已改为先复现，回顾先显示依据。Mac 正式回顾约 13 秒收到完整回复。问偏好是否生效能核对原答复，查询不再增加使用次数 |
 | TASK-184 | 晚间 RSI 选题、运行条件与验证方案 | completed | P1 | agent | 2026-12-27 | [context](context/TASK-184.md) | PA 24 例对照定位 4 处差异，已核对工作台命名、跨端路径和巡检前提。交付评估方案，未启动调度 |
