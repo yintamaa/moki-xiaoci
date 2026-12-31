@@ -68,6 +68,16 @@ export async function auditPages(page, origin, out, width, failures) {
     }
     flows.push({ name, actions: count, passed: failures.length === start, failures: failures.slice(start) });
   }
+  async function checkNoteEntry() {
+    const note = main.locator(".page-title-actions").getByRole("button", {name:"写笔记", exact:true});
+    if (!await note.locator("svg").isVisible()) throw Error("页头缺少写笔记图标");
+    if (width <= 760 && !await note.evaluate(b => !b.innerText.trim() && Math.min(b.offsetWidth, b.offsetHeight) >= 44))
+      throw Error("手机写笔记应只显示图标，点击区至少 44 像素");
+    await note.click();
+    const dialog = page.getByRole("dialog", { name:"写笔记", exact:true });
+    await dialog.getByRole("button", { name:"取消", exact:true }).click();
+    await dialog.waitFor({ state:"hidden" });
+  }
   async function tabs(name) {
     const list = main.locator(".page-head .tabs button.tab:visible");
     const count = await list.count();
@@ -165,6 +175,7 @@ export async function auditPages(page, origin, out, width, failures) {
     window.dispatchEvent(new Event("audit-refresh"));
   });
   await visit("xiaoci", ".assistant", async () => {
+    await checkNoteEntry();
     if (await main.locator(".assistant-tabs:visible").count()) await tabs("assistant");
     const progress = main.getByRole("tab", { name: /任务进度/ });
     if (await progress.count()) await progress.click();
@@ -243,6 +254,7 @@ export async function auditPages(page, origin, out, width, failures) {
   }, "channels");
   await visit("agents?tab=resident", ".agent-library", () => tabs("agents"));
   await visit("memory", ".memory-page", async () => {
+    await checkNoteEntry();
     if (await main.locator(".memory-sections .tab").count() !== 2) throw Error("记忆页应只有知识库和项目两个常驻入口");
     const contents = main.getByLabel("筛选内容");
     const suggestions = main.getByRole("button", {name:"查看 1 条建议"});

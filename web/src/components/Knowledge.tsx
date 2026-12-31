@@ -52,7 +52,7 @@ function Editor({ entry, close, quick = false, subject }: { entry: Entry; quick?
   const title = quick ? tr("添加偏好") : !entry.id ? noteAction(entry.body)
     : entry.state === "pending" ? tr("采纳建议") : tr("编辑知识");
   return <StudioDialog title={title} close={() => !busy && close()}>
-    <form onSubmit={async e => {
+    <form className={quick ? undefined : "note-editor"} onSubmit={async e => {
       e.preventDefault(); if (busy) return;
       lock(true);
       try { close(await save({ ...k, state: "active" })); }
@@ -65,7 +65,7 @@ function Editor({ entry, close, quick = false, subject }: { entry: Entry; quick?
         <label>{tr("标题")}<input autoFocus required maxLength={100} placeholder={tr("例如，超时重试排查顺序")} value={k.title} onChange={e => update({ title: e.target.value })}/></label>
         <div className="studio-fields">
           <label>{tr("分类")}<select value={k.kind} onChange={e => update({ kind: e.target.value })}>{kinds.map(v => <option key={v} value={v}>{tr(v)}</option>)}</select></label>
-          <ProjectField readOnly={!!k.task} disabled={busy} value={k.project} placeholder={tr("留空可供小刺全局使用")} change={project => update({ project })}/>
+          <ProjectField readOnly={!!k.task} disabled={busy} value={k.project} placeholder={tr("不限定项目")} change={project => update({ project })}/>
         </div>
         <label>{tr("内容 · Markdown")}<textarea required rows={7} placeholder={tr("记下事实、偏好、经验或长期目标。请勿保存密钥。")} maxLength={8000} value={k.body} onChange={e => update({ body: e.target.value })}/></label>
         {k.body.length > 8000 && <small>{tr("请将正文精简到 8000 字以内。")}</small>}

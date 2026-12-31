@@ -40,7 +40,16 @@
  .studio-card { padding:14px; }
  .studio-dialog { padding:16px; }
  .studio-dialog form { font-size:16px; }
+ .studio-dialog:has(.note-editor) > .studio-row .icon-btn { width:44px; height:44px; margin:-6px; }
+ .studio-dialog .note-editor footer .btn { min-height:44px; }
+ .note-editor:lang(en) .studio-fields { grid-template-columns:1fr 1fr; gap:8px; }
+ .note-editor:lang(en) .studio-fields :is(input,select) { padding-inline:6px; }
  .studio-filter select { min-width:0; }
+}
+@media (max-width:760px) and (max-height:740px) {
+ .studio-dialog .note-editor { gap:8px; margin-top:8px; }
+ .studio-dialog .note-editor textarea { height:7em; }
+ .studio-dialog .note-editor footer { margin-top:0; }
 }
 .library-stats { margin:12px 0; font-size:13px; }
 .library-find { display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; margin-bottom:8px; }
