@@ -76,6 +76,7 @@
   .page-title-row:has(.desk-actions) > .page-title-actions:empty { display:none; }
 }
 
+.app .assistant-head .desk-actions { margin-left:0; }
 /* A separate row per control can hide the conversation on a small phone. */
 @media (max-width:760px) {
   .app:not(.has-panel) .assistant-head .page-title-row:has(> .desk-actions) {
@@ -86,7 +87,6 @@
   .app .assistant-head .page-title-actions .btn { min-height:44px; min-width:44px; padding-inline:6px; justify-content:center; }
   .app .assistant-head .page-title-actions .btn svg { width:18px; height:18px; }
   .app .assistant-head .btn-label { display:none; }
-  .app .assistant-head .desk-actions { margin-left:0; }
   .app .assistant-head .assistant-tabs { margin-top:4px; }
 }
 @media (max-width:380px) {
