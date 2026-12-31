@@ -48,6 +48,10 @@ function Editor({ entry, close, quick = false, subject }: { entry: Entry; quick?
   const [k, set] = useState(entry);
   const [busy, lock] = useState(false);
   const [error, fail] = useState("");
+  const actions = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (error) actions.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
   const update = (a: Partial<Entry>) => set({ ...k, ...a });
   const title = quick ? tr("添加偏好") : !entry.id ? noteAction(entry.body)
     : entry.state === "pending" ? tr("采纳建议") : tr("编辑知识");
@@ -73,7 +77,7 @@ function Editor({ entry, close, quick = false, subject }: { entry: Entry; quick?
       </>}
       <small>{k.shared ? tr("同一工作区的会话、团队成员和复核者可参考此条。范围固定，归档后停止引用。") : k.project ? tr("和小刺对话时，单独写出 #{0} 可引用这条内容。", k.project) : tr("仅供小刺在后续对话中参考。")} {k.project && !k.task && k.kind !== "偏好" && tr("托管预览会推荐同名标签的相关资料。确认勾选后，摘录才随作业交给 Agent。")} {tr("已发给模型的内容无法撤回。")}</small>
       {error && <p role="alert">{error}</p>}
-      <footer><button type="button" className="btn btn-quiet" onClick={() => close()} disabled={busy}>{tr("取消")}</button><button className="btn btn-primary" disabled={busy || k.body.length > 8000 || !k.body.trim() || !k.title.trim()}>{busy ? tr("保存中…") : tr("确认保存")}</button></footer>
+      <footer ref={actions}><button type="button" className="btn btn-quiet" onClick={() => close()} disabled={busy}>{tr("取消")}</button><button className="btn btn-primary" disabled={busy || k.body.length > 8000 || !k.body.trim() || !k.title.trim()}>{busy ? tr("保存中…") : tr("确认保存")}</button></footer>
     </form>
   </StudioDialog>;
 }

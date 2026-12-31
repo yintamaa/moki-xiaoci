@@ -49,6 +49,7 @@
 @media (max-width:760px) and (max-height:740px) {
  .studio-dialog .note-editor { gap:8px; margin-top:8px; }
  .studio-dialog .note-editor textarea { height:7em; }
+ .studio-dialog .note-editor [role=alert] { margin:0; }
  .studio-dialog .note-editor footer { margin-top:0; }
 }
 .library-stats { margin:12px 0; font-size:13px; }
