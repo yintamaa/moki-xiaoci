@@ -403,6 +403,7 @@ final class PairingTests: XCTestCase {
         web.buttons["确认保存"].firstMatch.tap()
         XCTAssertTrue(control("记忆已生效").waitForExistence(timeout: 10))
         XCTAssertTrue(web.staticTexts["KeepItShort"].firstMatch.waitForExistence(timeout: 10))
+        control("管理记忆「KeepItShort」").tap()
         web.buttons["归档"].firstMatch.tap()
         XCTAssertTrue(control("已更新").waitForExistence(timeout: 10))
         web.links["查看全部记忆"].firstMatch.tap()

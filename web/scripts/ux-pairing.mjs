@@ -105,7 +105,7 @@ try {
           const usable = await tabs.evaluate(row => {
             const bounds = row.getBoundingClientRect();
             const buttons = [...row.querySelectorAll("button")];
-            return buttons.length === 4 && buttons.every(button => {
+            return buttons.length === 5 && buttons.every(button => {
               const box = button.getBoundingClientRect();
               return box.height >= 44 && box.left >= bounds.left && box.right <= bounds.right &&
                 button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));

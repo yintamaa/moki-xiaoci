@@ -146,13 +146,18 @@ export async function capture(out, checkStorage = true, source = resolve("web"),
         await page.evaluate(async () => {
           const { agents: presets, templates } = window.uxFixtures;
           presets.push({ ...presets[0], name: "ux-agy", title: "交互设计", runtime: "agy" });
-          templates.push({ id: String(templates.length + 1), name: "UX 设计师", kind: "resident", agent: presets[0].name, notes: "复核桌面与手机的关键操作，记录改动前后的差异。" });
+          templates.push({ id: String(templates.length + 1), name: "UX 设计师", kind: "resident", assistant_role: "worker", agent: presets[0].name, notes: "复核桌面与手机的关键操作，记录改动前后的差异。" });
           templates.push({ id: String(templates.length + 1), name: "UX 体验团队", kind: "team", agent: presets[0].name, members: ["ux-agy"] });
         });
         await page.goto(origin + "/#/agents?tab=resident");
-        await page.locator(".agent-library .library-hint").waitFor();
-        await page.getByRole("heading", { name: "UX 设计师" }).waitFor();
+        const profile = page.locator(".agent-library .member-profile").filter({ has: page.getByRole("heading", { name: "UX 设计师" }) });
+        await profile.getByText("团队执行", { exact: true }).waitFor();
         await shot("agents");
+        const details = profile.getByRole("button", { name: /查看 UX 设计师 的详情/ });
+        await details.click();
+        await profile.locator(".member-details").getByText(/Agent 预设/).waitFor();
+        await details.press("Enter");
+        await profile.locator(".member-details").waitFor({ state: "detached" });
         await page.getByRole("tab", { name: "团队", exact: true }).click();
         await button("交给团队").waitFor();
         await shot("team");

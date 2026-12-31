@@ -6,7 +6,9 @@
 
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| TASK-200 | 整理 Agent 与记忆页，优先看成员与记忆正文 | in_progress | P1 | agent | 2026-12-31 | [context](context/TASK-200.md) | 成员列表和记忆正文已整理。Web 323 项、Go、双端编译通过。Android 模拟器复验中，iOS 界面缺运行环境 |
 | TASK-199 | 精简记忆栏目并让托管按需求取用项目知识 | in_progress | P0 | agent | 2026-12-31 | [context](context/TASK-199.md) | 统一知识库与托管逐条引用已接通，核对主线集成、手机与运行版本 |
+| TASK-198 | 强化角色验收与结构化回执校验 | in_progress | P0 | agent | 2026-12-31 | [context](context/TASK-198.md) | 复核结论、标准匹配、计划纠正与回执竞态回归通过，保留真实工具和手机验收缺口 |
 | TASK-197 | 确立根目录 Elastic License 2.0 许可并同步双语 README 与知识库 | completed | P1 | agent | 2026-12-31 | [context](context/TASK-197.md) | 根目录已写入标准 Elastic License 2.0 原文，中英文 README、orca.md 与 6 处子目录 MIT 声明核验通过，已推送远端 main 并待/回读协议识别 |
 | TASK-196 | 美化仓库中英文 README，对标开源项目首页结构 | completed | P1 | agent | 2026-12-30 | [context](context/TASK-196.md) | 中英文 README 已同步重排，GitHub GFM API 渲染、全量本地路径与锚点、徽章与公开链接 200、站点 11 项单测及远端 main 回读通过 |
 | TASK-195 | Agent 团队托管、项目记忆、可定制节点与成果看板 | in_progress | P0 | agent | 2026-12-30 | [context](context/TASK-195.md) | [托管指南](../docs/knowledge/managed-workflows.md)与[节点接入](../docs/managed-tests.md)。工作台已更新至 aca81788。保留 iOS 界面和 TRAE CLI 等实测缺口 |
@@ -14,7 +16,7 @@
 | TASK-193 | 工作区首响应和长任务等待 | completed | P0 | agent | 2026-12-29 | [context](context/TASK-193.md) | 本机新开 6.5 秒、续聊 7.0 秒，35 秒作业一次 shell 等完 |
 | TASK-189 | 会话上下键找回历史发言与终端编辑快捷键 | in_progress | P1 | agent | 2026-12-29 | [context](context/TASK-189.md) | 已上线，Chrome 与 Android 15 模拟器按键通过，签名版可找回电脑发言。iOS 设备、Windows 和 TRAE CLI 真会话仍缺验收 |
 | TASK-188 | 自建公网中继接入在用工作台 | in_progress | P0 | agent | 2026-12-29 | [context](context/TASK-188.md) | 两台 Mac 的 Hub 与笔记本常驻 bcb1e198。热点实机自动选路列表 4/4，仅公网 8/8，空闲恢复和双向项目浏览通过。iOS 原生界面仍缺运行环境 |
-| TASK-187 | 添加工作区分开本机和远程目录 | in_progress | P0 | agent | 2026-12-31 | [context](context/TASK-187.md) | 主机 ce5fefff 已热更，双机隔离端到端及 Android 15 从磁盘打开通过。正式笔记本仍需升级，iOS UI 待验 |
+| TASK-187 | 添加工作区分开本机和远程目录 | in_progress | P0 | agent | 2026-12-31 | [context](context/TASK-187.md) | 主机 ce5fefff 已热更，双机隔离端到端及 Android 15 从磁盘打开通过。笔记本 cf412fd6 热更后双机磁盘读取成功，常驻进程与 iOS UI 待验 |
 | TASK-186 | 同一工作台跨电脑和手机续聊、选机执行与外置盘访问 | in_progress | P0 | agent | 2026-12-29 | [context](context/TASK-186.md) | 双机 Hub、当前执行器和笔记本常驻 a9ab94c4。原首页六轮就绪，原线程收到追问一次。主机常驻保留原窗口，实体手机待验 |
 | TASK-185 | 小刺个性化与八小时自迭代实测 | in_progress | P0 | agent | 2026-12-27 | [context](context/TASK-185.md) | 个人偏好、短名、今日重点已上线，Android 0.6.9 已发。四种工具验证学习、回顾与交付汇报，旧候选已改为先复现，回顾先显示依据。Mac 正式回顾约 13 秒收到完整回复。问偏好是否生效能核对原答复，查询不再增加使用次数 |
 | TASK-184 | 晚间 RSI 选题、运行条件与验证方案 | completed | P1 | agent | 2026-12-27 | [context](context/TASK-184.md) | PA 24 例对照定位 4 处差异，已核对工作台命名、跨端路径和巡检前提。交付评估方案，未启动调度 |
@@ -22,7 +24,7 @@
 | TASK-182 | 同一工作台选电脑、浏览和创建工作区并免逐次审批启动 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-182.md) | 副机常驻节点已更新，实机两台电脑同名项目可区分。实机双向派发已通，iOS 界面和工具限制见 TASK-186 |
 | TASK-181 | 排查手机端样式错位 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-181.md) | Android 360dp 和 411dp 已验。两个正式版的 72 张首页截图未复现文字重影，其中一张尚在加载。待实体手机与 iOS 界面复验 |
 | TASK-180 | 简化工作台切换和电脑接单来源 | in_progress | P0 | agent | 2026-12-28 | [context](context/TASK-180.md) | 主机首次常驻升级已完成，Hub 和新任务执行器 c6427bb9 已上线。Android 0.6.12 切换与恢复通过，Windows、iOS 整机待验 |
-| TASK-179 | 部署最新小刺并核对 Tailscale 跨机连接 | in_progress | P0 | agent | 2026-12-30 | [context](context/TASK-179.md) | 笔记本三组件已到 983e2774，原共享入口双机在线。主机进程和手机跨网待复核 |
+| TASK-179 | 部署最新小刺并核对 Tailscale 跨机连接 | in_progress | P0 | agent | 2026-12-31 | [context](context/TASK-179.md) | 笔记本 Hub 与接单执行器已到 cf412fd6，双机在线。常驻节点待空闲切换，手机跨网未复测 |
 | TASK-178 | 小刺独立启动与协同平台定位 | in_progress | P0 | agent | 2026-12-26 | [context](context/TASK-178.md) | 原程序外置盘预检和两次独立服务交接演练通过。原工作台仍有任务和直连，待空闲切换 |
 | TASK-177 | 外置盘本地测试 | in_progress | P0 | agent | 2026-12-25 | [context](context/TASK-177.md) | 本机 Go、Web、Android 与 Swift 通过，配对及重试演练已补。待 iOS 运行时及本地 Windows |
 | TASK-176 | 开发缓存回迁与跨平台选盘 | completed | P1 | agent | 2026-12-24 | [context](context/TASK-176.md) | 回迁通用缓存，验证 Go 选盘，明确 Windows 测试盘规则 |

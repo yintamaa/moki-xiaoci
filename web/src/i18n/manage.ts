@@ -1,5 +1,13 @@
 export const manage = {
   // AgentsPage
+  "常驻": "Agents",
+  "团队执行": "Team worker",
+  "团队只读复核": "Read-only team reviewer",
+  "查看 {0} 的详情": "Details for {0}",
+  "长期说明与会话详情": "Instructions and session details",
+  "管理记忆「{0}」": "Manage memory “{0}”",
+  "手动贡献": "Added manually",
+  "展开全文": "Read more",
   "给常用的 Agent 留一个固定会话，随时续聊，也可以让它定时执行指令。": "Keep a dedicated session for each favorite agent. Resume anytime or schedule instructions.",
   "选择团队，写下目标。确认计划后，成员才会开始执行。": "Choose a team and describe your goal. Work starts when you approve the plan.",
   "工作流": "Workflows",

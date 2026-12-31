@@ -14,3 +14,46 @@
 .role-board .role-seat details[open] svg { transform: rotate(180deg); }
 .role-board .role-seat button { display: block; background: transparent; border: 0; padding: 0; cursor: pointer; font-family: inherit; }
 .role-board .role-seat button:disabled { cursor: default; }
+
+.member-profile {
+  display:grid; grid-template-columns:48px minmax(0,1fr) auto; gap:4px 16px;
+  align-items:center; padding-block:22px; overflow-wrap:anywhere;
+}
+.member-profile + .member-profile { border-top:1px solid var(--border); }
+.member-portrait { grid-row:1/3; align-self:start; }
+.member-name, .member-actions, .member-info > button { display:flex; align-items:center; }
+.member-name { gap:4px 10px; flex-wrap:wrap; font-size:13px; color:var(--text-2); }
+.member-name h2 { margin:0; font-size:17px; line-height:1.45; font-weight:650; color:var(--text); }
+.member-actions { grid-area:1/3/3/4; gap:6px; }
+.member-brief { margin:0; grid-column:2; line-height:1.65; font-size:14px; color:var(--text-2);
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.member-details > p { white-space:pre-wrap; }
+.member-info { grid-column:2/-1; min-width:0; color:var(--text-2); font-size:13px; }
+.member-info > button {
+  background:none; border:0; color:inherit; font:inherit; cursor:pointer; text-align:start; padding:4px 0;
+  gap:6px; min-height:32px; max-width:100%; overflow-wrap:anywhere;
+}
+.member-info > button svg { flex:none; }
+.member-info > button:is(:hover,[aria-expanded=true]) { color:var(--accent); }
+.member-info > button[aria-expanded=true] svg:last-child { transform:rotate(180deg); }
+.member-details { border-inline-start:2px solid var(--border-strong); padding-inline-start:12px; margin:6px 0 10px; }
+.member-info p { margin:4px 0; }
+@container (max-width:620px) {
+  .member-profile { grid-template-columns:44px minmax(0,1fr) auto; padding-block:16px; gap:6px 10px; }
+  .member-portrait { width:44px; height:44px; grid-row:1; align-self:center; }
+  .member-name { gap:2px 8px; }
+  .member-name h2 { flex-basis:100%; font-size:16px; }
+  .member-actions { grid-row:1; gap:2px; }
+  .member-info, .member-brief { grid-column:1/-1; }
+  .member-info > button { min-height:44px; }
+}
+
+/* Leave space for the name when the conversation and assign buttons both fit only on a new line. */
+@container (max-width:360px) {
+  .member-profile { grid-template-columns:44px minmax(0,1fr); }
+  .member-actions { grid-area:auto/1/auto/-1; justify-content:flex-end; flex-wrap:wrap; }
+}
+@container (max-width:460px) {
+  .member-profile:lang(en) { grid-template-columns:44px minmax(0,1fr); }
+  .member-profile:lang(en) .member-actions { grid-area:auto/1/auto/-1; justify-content:flex-end; flex-wrap:wrap; }
+}

@@ -47,7 +47,10 @@ func (r Run) Prompt() string {
 			rule = r.Project.Rules.Review
 			instruction = "你是独立只读复核者。逐条检查成果、实际差异和上一节点的证据，主动找反例。执行者自述不足以证明结果。核对版本和验收标准，不能替用户验收。"
 		}
-		instruction += fmt.Sprintf("只输出 JSON {\"status\":\"pass\",\"version\":%q,\"evidence\":\"具体操作、依据和结论\"}。status 仅限 pass（有完整依据）、rework（返工可修复，给出反例）或 blocked（缺少权限、条件或证据）。version 必须原样返回，evidence 不超过 4000 字。", r.Head)
+		instruction += fmt.Sprintf("只输出 JSON {\"status\":\"pass\",\"version\":%q,\"evidence\":\"具体操作、依据和结论\"}。status 仅限 pass（有完整依据）、rework（返工可修复，给出反例）或 blocked（缺少权限、条件或证据）。version 必须原样返回，evidence 不超过 4000 字，不能只写通过。", r.Head)
+		if count := criteriaCount(r.Criteria); count > 1 {
+			instruction += fmt.Sprintf("验收标准每个非空行一项，共 %d 项。pass 时 evidence 必须按原顺序逐项写实际操作与结果，每项一行，以 1. 、2. 等序号开头，JSON 字符串内用转义换行。缺项不得通过。", count)
+		}
 	default:
 		return ""
 	}

@@ -1,4 +1,5 @@
 import { tr } from "@life-agent/language/locale";
+import { ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import "./memory.css";
 
@@ -55,7 +56,7 @@ export function MemoryActivity({ usage, updated, href, stamp }: {
   const reply = usage.reply && usage.reply > 0 && Number.isSafeInteger(usage.reply) ? usage.reply : undefined;
   const reason = reasonLabel(usage.reason);
   return <div className="memory-activity">
-    <span>{tr("7 天内附带 {0} 次", usage.count)}</span>
+    <span>{usage.count === 1 ? tr("7 天内附带 1 次") : tr("7 天内附带 {0} 次", usage.count)}</span>
     <a href={href(usage.task, reply)}>{reply ? tr("查看当时的答复") : tr("查看最近的对话")}</a>
     <span>{reason && reason + " · "}{stamp(usage.at)}</span>
   </div>;
@@ -300,11 +301,13 @@ export function LearningSwitch({ enabled, busy, compact, change }: { enabled: bo
   const hint = enabled ? tr("明确的偏好会直接记住。7 天内在 3 个不同话题重复的答复习惯也会生效。小刺和各个工作区分开记。") :
     tr("已暂停学习和复盘。原有记忆仍可引用，恢复后跳过暂停期间的消息。");
   return <div className="memory-mode">
-    {compact && enabled ? <details><summary><strong>{tr("自动记忆")}</strong></summary><p>{hint}</p></details> :
+    {compact && enabled ? <details><summary><strong>{tr("自动记忆")}</strong><ChevronDown size={14} aria-hidden/></summary><p>{hint}</p></details> :
       <div><strong>{tr("自动记忆")}</strong><p>{hint}</p></div>}
-    <button className="btn btn-ghost btn-sm" type="button" role="switch" aria-label={tr("自动记忆")}
+    <button type="button" role="switch" aria-label={tr("自动记忆")}
       aria-checked={enabled} disabled={busy} onClick={() => change(!enabled)}>
       <span aria-hidden="true"/>{enabled ? tr("已开启") : tr("已暂停")}
     </button>
   </div>;
 }
+
+export { MemoryNote } from "./MemoryNote";

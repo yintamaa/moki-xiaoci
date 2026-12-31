@@ -1,10 +1,10 @@
 import { ManagedPage } from "./ManagedPage";
 import { tr, locale } from "@life-agent/language/locale";
 import { DeskActions } from "../packages/desk";
-import { audience, LearningSwitch, MemoryActivity, MemoryReceipt, RecentInterests, memoryError, memoryHref, memorySource, preferenceOrigin, preferenceTitle, type Activity, type Interests } from "../packages/memory";
+import { audience, LearningSwitch, MemoryActivity, MemoryNote, MemoryReceipt, RecentInterests, memoryError, memoryHref, memorySource, preferenceOrigin, preferenceTitle, type Activity, type Interests } from "../packages/memory";
 import type { TaskEventPayload } from "../types";
-import { QueryFeedback, QueryField, useQueryRecovery } from "../packages/controls";
-import { BookOpen, BookmarkPlus, Clock3, Link2, Plus, X } from "lucide-react";
+import { ActionMenu, QueryFeedback, QueryField, useQueryRecovery } from "../packages/controls";
+import { Archive, BookOpen, BookmarkPlus, ChevronRight, Clock3, Link2, Pencil, Plus, Trash2, UserRound, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { postJSON, req } from "../api";
@@ -161,13 +161,40 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
   function addPreference() {
     open({ title: "", kind: "偏好", project: "", body: "", source: "", state: "active" });
   }
+  function noteActions(k: Entry) {
+    const archive = () => act("save", { ...k, state: "archive" });
+    const edit = <button className="btn btn-quiet" disabled={writing} onClick={() => open(k)}>
+      {k.state === "pending" ? tr("查看并采纳") : k.state === "archive" ? tr("编辑并恢复") : <><Pencil size={14} aria-hidden/>{tr("编辑")}</>}
+    </button>;
+    if (k.state === "pending") return <>
+      {edit}
+      <button className="btn btn-quiet" disabled={writing} onClick={archive}>{tr("忽略")}</button>
+    </>;
+    const canUndo = k.state === "active" && k.automatic;
+    const canRestore = k.state === "archive" && k.automatic;
+    return <>
+      {canUndo && <button className="btn btn-quiet" disabled={writing} onClick={() => act("undo", k)}>
+        {k.replaces ? tr("撤销并恢复上一版") : tr("撤销记忆")}
+      </button>}
+      {canRestore && <button className="btn btn-quiet" disabled={writing} onClick={() => act("restore", k)}>{tr("恢复记忆")}</button>}
+      {!canUndo && !canRestore && edit}
+      <ActionMenu label={tr("管理记忆「{0}」", k.title)}>
+        {canUndo && <button disabled={writing} onClick={() => open(k)}><Pencil size={15}/>{tr("编辑")}</button>}
+        {k.state === "active" && (!k.automatic || k.replaces) &&
+          <button disabled={writing} onClick={archive}><Archive size={15}/>{tr("归档")}</button>}
+        <button className="destructive" disabled={writing} onClick={() => confirm(tr("删除「{0}」？此操作无法撤销。", k.title)) && act("delete", k)}>
+          <Trash2 size={15}/>{tr("删除")}
+        </button>
+      </ActionMenu>
+    </>;
+  }
   return <div className="page studio memory-page">
     <header className={personal ? "page-head preference-head" : "page-head"}>
       <div className="page-title-row"><h1>{personal ? tr("我的偏好") : tr("长期记忆")}</h1>
         {personal ? <button className="btn btn-ghost" onClick={addPreference} aria-label={tr("添加偏好")}><Plus size={16}/><span>{tr("添加偏好")}</span></button> : projects ? null :
-        <div className="studio-meta">
-          <button className="btn btn-quiet" onClick={() => { say(""); setReviewing(true); }}><Clock3 size={16}/>{tr("复盘")}</button>
-          <button className="btn btn-ghost" onClick={() => { show(true); }}><Link2 size={16}/>{tr("挂链接")}</button>
+        <div className="page-title-actions">
+          <button className="btn btn-quiet" aria-label={tr("复盘")} title={tr("复盘")} onClick={() => { say(""); setReviewing(true); }}><Clock3 size={17}/><span>{tr("复盘")}</span></button>
+          <button className="btn btn-quiet" aria-label={tr("挂链接")} title={tr("挂链接")} onClick={() => { show(true); }}><Link2 size={17}/><span>{tr("挂链接")}</span></button>
           <Contribute project={criteria.scope?.project} onSaved={showSaved}/>
         </div>}
         <DeskActions/>
@@ -198,7 +225,7 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
             {item && <strong>{tr("记忆详情")}</strong>}
             {personal && <a href="#/xiaoci?topic=current">{tr("回到小刺对话")}</a>}
             {item || personal ? <a href="#/memory">{tr("查看全部记忆")}</a> :
-              <a href="#/memory?tab=preferences">{tr("我的偏好")}</a>}
+              <a href="#/memory?tab=preferences"><UserRound size={15} aria-hidden/>{tr("我的偏好")}<ChevronRight size={14} aria-hidden/></a>}
           </div>
           <LibraryTools filters={criteria} set={change} data={catalog} busy={writing || !data || query.busy || !!query.error} refresh={refresh}/>
           {learning !== undefined && <LearningSwitch compact enabled={learning} busy={writing || query.busy || !data}
@@ -228,32 +255,24 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
           <p>{q || filtered ? tr("换个关键词，或切换分类查看。") : state === "active" ? learning ? tr("试着对小刺说「每次汇报请先放风险」。下一次汇报时，小刺会直接参考这条偏好。") : tr("写下偏好、项目决策或排查经验，也可以挂上文档或仓库链接。") : state === "pending" ? tr("需要时再来查看复盘发现的重复任务。") : tr("归档内容不会再自动引用。")}</p>
           {state === "active" && !personal && !q && !filtered && <button className="btn btn-ghost" onClick={addPreference}>{tr("写下我的偏好")}</button>}
         </div>}
-        {visible?.map(k => k.state === "linked" ? <article key={k.id} className="studio-card">
-          <div className="studio-meta">{tr("外部资料")} · {k.project ? "#" + k.project : tr("全局")}</div>
-          <h2>{k.title}</h2>
-          <div className="studio-body library-text">{k.body}</div>
+        {visible?.map(k => k.state === "linked" ? <MemoryNote key={k.id} kind={k.kind} title={k.title}
+          label={tr("外部资料")} scope={k.project ? "#" + k.project : tr("全局")} date={k.updated ? stamp(k.updated) : undefined}
+          body={k.body} full={!!q} render={text=><p className="library-text">{text}</p>}
+          actions={<Contribute project={k.project} title={k.title} text={k.body} source={k.sources?.[0] ? (k.sources[0].link + " " + k.sources[0].file).trim() : k.source} onSaved={showSaved}/>}>
           {k.conflict && <small className="memory-source">{tr("同名内容有差异")}</small>}
           <Citations refs={k.sources} title={k.title}/>
-          <footer><Contribute project={k.project} title={k.title} text={k.body} source={k.sources?.[0] ? (k.sources[0].link + " " + k.sources[0].file).trim() : k.source} onSaved={showSaved}/></footer>
-        </article> : <article className="studio-card" key={k.id}>
-          <div className="studio-meta"><span>{personal ? preferenceOrigin(k) : kinds.includes(k.kind) ? tr(k.kind) : k.kind}</span><b>{noteAudience(k)}</b><small>{stamp(k.updated!)}</small></div>
-          <h2>{k.title}</h2>
-          {k.body !== k.title && <div className="studio-body"><Md text={k.body}/></div>}
+        </MemoryNote> : <MemoryNote key={k.id} kind={k.kind} title={k.title}
+          label={personal ? preferenceOrigin(k) : kinds.includes(k.kind) ? tr(k.kind) : k.kind}
+          scope={noteAudience(k)} date={k.updated ? stamp(k.updated) : undefined}
+          body={k.body} full={!!item || !!q} render={text => <Md text={text}/>}
+          actions={noteActions(editable(k))}>
           <MemoryActivity usage={k.id ? data?.activity?.[k.id] : undefined} updated={k.updated} stamp={stamp}
             href={sessionHref}/>
           {personal && k.id && data?.activity && !data.activity[k.id] && <p className="studio-hint">{tr("近 7 天暂无引用记录")}</p>}
-          {(k.task || k.source && (!personal || k.source !== "手动贡献")) && <small>{k.task ? <a href={sessionHref(k.task)}>{k.automatic ? memorySource(k.source, k.task) : tr("已编辑")} {tr("· 查看来源")}</a> : tr("来源 ·") + " " + k.source}</small>}
+          {(k.task || k.source && (!personal || k.source !== "手动贡献")) && <small className="memory-source">{k.task ? <a href={sessionHref(k.task)}>{k.automatic ? memorySource(k.source, k.task) : tr("已编辑")} {tr("· 查看来源")}</a> : k.source === "手动贡献" ? tr("手动贡献") : tr("来源 ·") + " " + k.source}</small>}
           {k.conflict && <small className="memory-source">{tr("同名内容有差异")}</small>}
           <Citations refs={k.sources} title={k.title}/>
-          <footer>
-          {k.state === "active" && k.automatic && <button className="btn btn-ghost btn-sm" disabled={writing} onClick={() => act("undo", editable(k))}>{k.replaces ? tr("撤销并恢复上一版") : tr("撤销记忆")}</button>}
-          {k.state === "archive" && k.automatic ?
-            <button className="btn btn-ghost btn-sm" disabled={writing} onClick={() => act("restore", editable(k))}>{tr("恢复记忆")}</button> :
-            <button className="btn btn-quiet btn-sm" disabled={writing} onClick={() => open(editable(k))}>{k.state === "pending" ? tr("查看并采纳") : k.state === "archive" ? tr("编辑并恢复") : tr("编辑")}</button>}
-          {k.state === "active" && (!k.automatic || k.replaces) && <button disabled={writing} className="btn btn-quiet btn-sm" onClick={() => act("save", { ...editable(k), state: "archive" })}>{tr("归档")}</button>}
-          {k.state === "pending" ? <button className="btn btn-quiet btn-sm" disabled={writing} onClick={() => act("save", { ...editable(k), state: "archive" })}>{tr("忽略")}</button> :
-          <button className="btn btn-quiet btn-sm" disabled={writing} onClick={() => confirm(tr("删除「{0}」？此操作无法撤销。", k.title)) && act("delete", editable(k))}>{tr("删除")}</button>}</footer>
-        </article>)}
+        </MemoryNote>)}
         {data?.catalog && data.catalog.total > 25 && <div className="studio-row">
           <button className="btn btn-ghost" disabled={!offset} onClick={()=>change({...criteria,offset:offset-25})}>{tr("上一页")}</button>
           <small>{offset+1}–{offset+data.items.length} / {data.catalog.total}</small>

@@ -260,11 +260,13 @@ func TestTeamPlanFixAndAutoStart(t *testing.T) {
 		n := leadTurns
 		mu.Unlock()
 		switch n {
-		case 1: // unknown agent → hub sends it back
+		case 1:
+			return "```team-plan\n{"
+		case 2: // unknown agent → hub sends it back
 			return "```team-plan\n{\"subtasks\":[{\"agent\":\"nobody\",\"instruction\":\"x\"}]}\n```"
-		case 2:
+		case 3:
 			return "```team-plan\n{\"subtasks\":[{\"agent\":\"dev\",\"instruction\":\"第一轮\"}]}\n```"
-		case 3: // after round 1: plan round 2
+		case 4: // after round 1: plan round 2
 			return "```team-plan\n{\"subtasks\":[{\"agent\":\"dev\",\"instruction\":\"第二轮\"}]}\n```"
 		default:
 			return "全部完成"
@@ -289,7 +291,7 @@ func TestTeamPlanFixAndAutoStart(t *testing.T) {
 		t.Fatalf("final %+v %+v", final, final.Team)
 	}
 	lp := rt.prompts(lead.ID)
-	if len(lp) != 4 || !strings.Contains(lp[1], `agent "nobody" 不存在`) || !strings.Contains(lp[3], "轮数已用完") {
+	if len(lp) != 5 || !strings.Contains(lp[1], "未闭合") || !strings.Contains(lp[2], `agent "nobody" 不存在`) || !strings.Contains(lp[4], "轮数已用完") {
 		t.Fatalf("lead prompts %q", lp)
 	}
 	kids, _ := st.ChildTasks(ctx, lead.ID)

@@ -92,6 +92,9 @@ func (m *Manager) results(ctx context.Context, current *goal.Goal, reviewsOnly b
 		if err != nil || task.Team == nil {
 			continue
 		}
+		if task.Team.ReviewOf != "" && !reviewPassed(task.Result) {
+			continue
+		}
 		result := goal.Result{ID: id, Accepted: true, RoleID: task.Team.RoleID, ReviewOf: task.Team.ReviewOf, ReviewVersion: task.Team.ReviewResult}
 		result.Lesson = confirmedLesson(task)
 		if result.ReviewOf == "" {
