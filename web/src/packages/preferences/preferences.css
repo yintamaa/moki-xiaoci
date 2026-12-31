@@ -8,6 +8,8 @@
   background:var(--canvas, Canvas); border:1px solid var(--border-strong,#8888);
   border-radius:9px; min-height:44px; padding:0 10px; min-width:112px; max-width:100%; cursor:pointer;
 }
+.pref-fields input[type=checkbox] { width:20px; height:20px; accent-color:var(--accent,Highlight); }
+.pref-fields small + small { padding-top:0; }
 .pref-fields select:hover { border-color:var(--muted,currentColor); }
 .pref-fields select:focus-visible { outline:2px solid var(--accent,Highlight); outline-offset:2px; }
 .pref-fields small { display:block; padding:14px 0; color:var(--text-2,CanvasText); font-size:13px; }

@@ -1,13 +1,13 @@
 import { tr } from "@life-agent/language/locale";
 import { request, nativeEvents, pairedPhone } from "./packages/phone";
 import { desk } from "./lib/desktop";
-import type { Origin } from "./packages/origin";
+import { listReader, snapshotReader } from "./packages/session-sync/feeds";
 import type { ItemRef } from "./packages/priority";
 import type { DialoguePage, DialogueRequest } from "./packages/session-search";
 import type { PackOption, PackPreview, PackRequest } from "./packages/workflow-packs";
 import type { Quota, QuotaSource, QuotaTarget, UsageReport } from "./packages/usage";
 import type {
-  AgentPreset, Approval, AssistantState, ModelChoice, Conversation, Counts, CreateTaskReq, Message, NodeStatus, NativeView, OutsideSession, SearchHit, Source, Task,
+  AgentPreset, Approval, AssistantState, ModelChoice, Conversation, Counts, CreateTaskReq, Message, NodeStatus, NativeView, OutsideSession, SearchHit, Source, Task, TaskBody,
   TaskEvent, View, Template, TemplateSpec, WorkflowRun, MessageRuleSpec, MessageRule,
 } from "./types";
 
@@ -170,6 +170,32 @@ const searchDialogue = async ({ query, before, node }: DialogueRequest, signal: 
     throw error;
   }
 };
+const syncQuery = (cursor: string) => "?sync=1" + (cursor ? "&cursor=" + enc(cursor) : "");
+const statusReader = <T extends object>(path: string) =>
+  snapshotReader<T>((cursor, signal) => req(path + syncQuery(cursor), { signal }));
+
+// A new page can still point to an older paired Hub. Only a missing
+// endpoint selects the old API. Never retry an authorization or read error
+// by asking for a wider view.
+const feed = listReader<Task>((cursor, signal) => req("/api/task-feed" + syncQuery(cursor), { signal }));
+let legacyUntil = 0;
+async function taskFeed(signal?: AbortSignal): Promise<Task[]> {
+  if (Date.now() >= legacyUntil) {
+    try { return await feed(signal); }
+    catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 404) throw error;
+      legacyUntil = Date.now() + 60000;
+    }
+  }
+  const read = (origin: string) => req<Task[]>(`/api/tasks?status=active&limit=100&origin=${origin}&children=1`, { signal });
+  const [manual, automatic] = await Promise.all([read("manual"), read("automatic")]);
+  const tasks = new Map([...manual, ...automatic].map(t => [t.id, t]));
+  if (!signal?.aborted && (manual.length >= 100 || automatic.length >= 100)) {
+    for (const t of await read("approvals")) tasks.set(t.id, t);
+  }
+  return [...tasks.values()];
+}
+
 export const api = {
   searchDialogue,
   usage: (signal: AbortSignal) => req<UsageReport>("/api/usage", { signal }),
@@ -253,15 +279,15 @@ export const api = {
     postJSON<WorkflowRun>(`/api/workflow-runs/${enc(r.id)}/${action}`, { revision: r.revision }, r.pack ? admin : {}),
 
   // ---- agent orchestration ----
-  nodes: (signal?: AbortSignal) => req<NodeStatus[]>("/api/nodes", { signal }),
+  nodes: statusReader<NodeStatus[]>("/api/nodes"),
   changeTool: async (change: import("./packages/runtime-picker/choices").ToolChange | {node: string; action: "refresh"}) => {
     const info = await postJSON<import("./types").NodeInfo>("/api/nodes/tools", change, admin);
     window.dispatchEvent(new CustomEvent("lifeagent:tools", { detail: info }));
     return info;
   },
   agents: () => req<AgentPreset[]>("/api/agents"),
-  tasks: (status: string, origin: Origin | "approvals", signal?: AbortSignal) =>
-    req<Task[]>(`/api/tasks?status=${enc(status)}&limit=100&origin=${origin}&children=1`, { signal }),
+  taskFeed,
+  taskReader: (id: string) => statusReader<TaskBody>(`/api/tasks/${enc(id)}`),
   task: (id: string, signal?: AbortSignal) => req<Task>(`/api/tasks/${enc(id)}`, { signal }),
   /** Incremental: only events with seq > after. */
   taskEvents: (id: string, after: number, limit?: number, signal?: AbortSignal) =>
@@ -286,7 +312,7 @@ export const api = {
     catch (reason) { throw stopFailure(reason); }
   },
   taskClose: (id: string) => post(`/api/tasks/${enc(id)}/close`),
-  children: (id: string, signal?: AbortSignal) => req<Task[]>(`/api/tasks/${enc(id)}/children`, { signal }),
+  childrenReader: (id: string) => statusReader<Task[]>(`/api/tasks/${enc(id)}/children`),
   /** Dispatch the lead's pending plan. 409 when there is none (e.g. another device started it). */
   teamStart: (id: string, plan = "") => post(`/api/tasks/${enc(id)}/team/start?plan=${enc(plan)}`),
   teamSummarize: (id: string) => post(`/api/tasks/${enc(id)}/team/summarize`),
@@ -297,12 +323,12 @@ export const api = {
   outsideControl: (node: string, id: string, cmd: object, opKey: string, signal?: AbortSignal) =>
     post(`/api/outside/${enc(node)}/${enc(id)}/control`, cmd, { "Idempotency-Key": opKey, ...admin }, signal).then(() => notify("outside")),
   /** Sessions the user runs themselves on each node. */
-  outside: (signal?: AbortSignal) => req<OutsideSession[]>("/api/outside", { signal }),
+  outside: listReader<OutsideSession>((cursor, signal) => req("/api/outside" + syncQuery(cursor), { signal })),
   /** Incremental like taskEvents; read live from the node. 404 once the session ended. */
   outsideEvents: (node: string, id: string, after: number, signal?: AbortSignal) =>
     req<TaskEvent[]>(`/api/outside/${enc(node)}/${enc(id)}/events?after=${after}`, { signal }),
   // ---- 小刺 (main session) ----
-  assistant: (signal?: AbortSignal) => req<AssistantState>("/api/assistant", { signal }),
+  assistant: statusReader<AssistantState>("/api/assistant"),
   /** Talk to 小刺; queued while it is busy. */
   ask: (text: string, choice?: ModelChoice, runtime?: string, switch_from?: string, options?: {main_id?: string; mode?: string; ticket?: string; question?: string; goal_mode?: string; goal_limit?: number; priority?: ItemRef}, key = newOpKey()) =>
     postJSON<Task>("/api/assistant/messages", { text, choice, runtime, switch_from, ...options }, { "Idempotency-Key": key }),
@@ -405,7 +431,7 @@ function syncVisibility() {
     closeEvents();
     return;
   }
-  if (!es && listeners.size) connectEvents();
+  if (!es && listeners.size && typeof EventSource !== "undefined") connectEvents();
   notify();
 }
 
@@ -455,7 +481,9 @@ export function subscribe(onChange: ChangeListener, background?: () => boolean):
       document.removeEventListener("visibilitychange", listener);
     };
   }
-  if (typeof EventSource === "undefined") return () => {};
+  // Even without a stream, a page which skipped polls while hidden must
+  // revalidate its lists as soon as it is restored or comes back online.
+  if (typeof document === "undefined" || typeof window === "undefined") return () => {};
   listeners.set(onChange, background);
   if (listeners.size === 1) {
     document.addEventListener("visibilitychange", syncVisibility);
@@ -463,7 +491,7 @@ export function subscribe(onChange: ChangeListener, background?: () => boolean):
     window.addEventListener("pagehide", closeEvents);
     window.addEventListener("pageshow", restorePage);
   }
-  if (!es && (!document.hidden || background?.())) connectEvents();
+  if (!es && typeof EventSource !== "undefined" && (!document.hidden || background?.())) connectEvents();
   return () => {
     listeners.delete(onChange);
     if (listeners.size === 0) {

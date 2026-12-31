@@ -35,7 +35,7 @@ import { StatusMark } from "./StatusMark";
 import { inTurn } from "./AgentRow";
 import { canContinue, countdown, extractReply, isLead, isLive, RUNTIME_LABEL, splitFences, STATUS, taskStopKind } from "../lib/task";
 import { PLATFORM } from "../platform";
-import type { Approval, Conversation, Task, TaskEvent } from "../types";
+import type { Approval, Conversation, Task, TaskBody, TaskEvent } from "../types";
 import { useStatusRead, useTranscript, refreshTranscript, useFollowTail, taskDetailDenied, taskDetailConfirmed } from "../lib/sessionSync";
 import { confirmedControls, confirmedResult, needsTurnNotice, unconfirmedTurn } from "../packages/session-sync";
 
@@ -377,7 +377,8 @@ export function TaskDetail({ summary, pageActive, displayTitle, taskId, version,
   displayTitle?: string;
   taskId: string; version: number; onChanged: () => void; onOpen: (id: string) => void; onParent?: (id: string) => void; agentTitles?: Record<string, string>;
 }) {
-  const [detail, setTask] = useState<Task>();
+  const [detail, setTask] = useState<TaskBody>();
+  const readTask = useMemo(() => api.taskReader(taskId), [taskId]);
   const [err, setErr] = useState("");
   // A list row can paint cached history immediately, but it has no controls.
   const cached = detail ?? summary;
@@ -420,7 +421,7 @@ export function TaskDetail({ summary, pageActive, displayTitle, taskId, version,
   const load = useStatusRead(async signal => {
     const accept = reads.begin();
     const decisions = await confirmedControls(
-      api.task(taskId, signal).then(t => {
+      readTask(signal).then(t => {
         if (signal.aborted) return;
         if (t.id !== taskId) throw new ApiError(404, "");
         setTask(t);
@@ -467,7 +468,7 @@ export function TaskDetail({ summary, pageActive, displayTitle, taskId, version,
   const handled = useMemo(() => memoryReplies(events), [events]);
   const latest = useMemo(() => latestCheckIn(events), [events]);
   const byId = useMemo(() => Object.fromEntries(approvals.map((a) => [a.id, a])), [approvals]);
-  const reply = task?.conversation_id && !err && !syncError && loaded && confirmedResult(task, events) ? extractReply(task.result) : null;
+  const reply = task?.conversation_id && !err && !syncError && loaded && detail && confirmedResult(detail, events) ? extractReply(detail.result) : null;
 
   const act = (fn: () => Promise<unknown>, send = false) => {
     setActionErr("");

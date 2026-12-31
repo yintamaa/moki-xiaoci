@@ -314,10 +314,35 @@ final class HubBookTests: XCTestCase {
             XCTFail("Did not receive \(expected) on the original task")
         }
         try await waitForReply("ok")
+        // The native bridge exposes status and body, without ETag headers.
+        func feed(_ cursor: String = "", status: Int = 200) async throws -> Object {
+            let path = "/api/task-feed?sync=1" + (cursor.isEmpty ? "" : "&cursor=" + cursor)
+            let envelope: Object = ["id": 2, "path": path, "method": "GET", "headers": [String:String]()]
+            let message = try JSONSerialization.data(withJSONObject: envelope)
+            let request = try BridgeRequest.parse(String(decoding: message, as: UTF8.self))
+            let result = try await request.send(using: client)
+            let reply = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(result.utf8)) as? Object)
+            XCTAssertEqual(reply["status"] as? Int, status)
+            let text = try XCTUnwrap(reply["body"] as? String)
+            if status == 204 { XCTAssertTrue(text.isEmpty); return [:] }
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? Object)
+        }
+        let first = try await feed()
+        let rows = try XCTUnwrap(first["items"] as? [Object])
+        let summary = try XCTUnwrap(rows.first { $0["id"] as? String == id })
+        XCTAssertEqual(summary["result_preview"] as? String, "ok")
+        XCTAssertNil(summary["result"])
+        XCTAssertNil(summary["instruction"])
+        let cursor = try XCTUnwrap(first["cursor"] as? String)
+        _ = try await feed(cursor, status: 204)
         let requestID = UUID().uuidString
         let uncertain = try await post("tasks/" + id + "/input", ["text":"again182"], status:502, requestID:requestID)
         XCTAssertEqual(uncertain["unconfirmed"] as? Bool, true)
         try await waitForReply("desktop-replied")
+        let changes = try await feed(cursor)
+        XCTAssertEqual(changes["base"] as? String, cursor)
+        let changed = try XCTUnwrap(changes["items"] as? [Any]).compactMap { $0 as? Object }
+        XCTAssertEqual(changed.first { $0["id"] as? String == id }?["result_preview"] as? String, "desktop-replied")
         func liveControls() async throws -> Object {
             let detail = try await client.send("/api/tasks/live")
             XCTAssertEqual(detail.status, 200)

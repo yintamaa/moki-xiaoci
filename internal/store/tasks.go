@@ -446,7 +446,10 @@ func (s *Store) updateTaskLocked(ctx context.Context, ex execer, id string, p Ta
 }
 
 const taskCols = `t.automatic,` + taskFields
-const taskFields = `t.id, t.title, t.agent, t.instruction, t.status, t.node, t.workspace, t.workspace_target, t.runtime, t.model, t.effort, t.workspace_effort, t.conversation_id, t.session_id, t.workdir, t.result, t.error, t.cost_usd, t.created_at, t.updated_at, t.parent_id, t.team, t.activity, t.activity_at, t.turn_at,
+const taskIdentity = `t.id, t.title, t.agent, `
+const taskLocation = `t.status, t.node, t.workspace, t.workspace_target, t.runtime, t.model, t.effort, t.workspace_effort, t.conversation_id, t.session_id, t.workdir, `
+const taskFields = taskIdentity + `t.instruction, ` + taskLocation + `t.result, t.error, ` + taskActivity
+const taskActivity = `t.cost_usd, t.created_at, t.updated_at, t.parent_id, t.team, t.activity, t.activity_at, t.turn_at,
   (SELECT COUNT(*) FROM approvals a WHERE a.task_id = t.id AND a.status = 'pending' AND a.expires_at > ?)`
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
@@ -492,10 +495,14 @@ func (s *Store) ListTasks(ctx context.Context, status string, limit int) ([]Task
 
 // TasksByOrigin applies the source before the limit so frequent timers cannot evict manual work.
 func (s *Store) TasksByOrigin(ctx context.Context, status string, limit int, origin string) ([]Task, error) {
+	return tasksByOrigin(ctx, s.db, status, limit, origin, taskFields, time.Now().UnixMilli())
+}
+
+func tasksByOrigin(ctx context.Context, db recordReader, status string, limit int, origin, fields string, now int64) ([]Task, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	where, args, order := "1=1", []any{time.Now().UnixMilli()}, "t.updated_at DESC"
+	where, args, order := "1=1", []any{now}, "t.updated_at DESC"
 	switch status {
 	case "":
 	case "active":
@@ -506,19 +513,19 @@ func (s *Store) TasksByOrigin(ctx context.Context, status string, limit int, ori
 		where = "t.status = ?"
 		args = append(args, status)
 	}
-	columns := taskCols
+	columns := "t.automatic," + fields
 	switch origin {
 	case "manual", "automatic":
-		columns = automaticSessionSQL + "," + taskFields
+		columns = automaticSessionSQL + "," + fields
 		where += " AND " + automaticSessionSQL + "=?"
 		args = append(args, origin == "automatic")
 	case "approvals":
-		columns = automaticSessionSQL + "," + taskFields
+		columns = automaticSessionSQL + "," + fields
 		where += " AND EXISTS (SELECT 1 FROM approvals a WHERE a.task_id=t.id AND a.status='pending' AND a.expires_at>?)"
 		args = append(args, args[0])
 	}
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, `SELECT `+columns+` FROM tasks t WHERE `+where+` ORDER BY `+order+` LIMIT ?`, args...)
+	rows, err := db.QueryContext(ctx, `SELECT `+columns+` FROM tasks t WHERE `+where+` ORDER BY `+order+`, t.id LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}

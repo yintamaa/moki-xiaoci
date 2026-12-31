@@ -309,6 +309,20 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(more.waitForExistence(timeout: 20), web.debugDescription)
         more.tap()
         XCTAssertTrue(control("切换工作台，当前为测试工作台").waitForExistence(timeout: 10), web.debugDescription)
+        exact("设置").tap()
+        let preferences = control("手机偏好")
+        XCTAssertTrue(preferences.waitForExistence(timeout: 10))
+        for _ in 0..<2 {
+            preferences.tap()
+            let saver = control("省流模式")
+            XCTAssertTrue(saver.waitForExistence(timeout: 10))
+            if !saver.isHittable { web.swipeUp() }
+            saver.tap()
+            XCTAssertTrue(control("已保存在本机").waitForExistence(timeout: 10))
+            exact("返回设置").tap()
+            XCTAssertTrue(preferences.waitForExistence(timeout: 10))
+        }
+        more.tap()
         let agentEntry = web.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Agent")).firstMatch
         XCTAssertTrue(agentEntry.waitForExistence(timeout: 10))
         agentEntry.tap()

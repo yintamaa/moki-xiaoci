@@ -192,7 +192,7 @@ func (s *Server) assistantState(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Notes = append(out.Notes, v)
 	}
-	writeJSON(w, out)
+	writeSnapshot(w, r, out)
 }
 
 func (s *Server) assistantAsk(w http.ResponseWriter, r *http.Request) {

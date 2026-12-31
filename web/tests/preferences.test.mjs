@@ -9,7 +9,7 @@ test("workspace preferences accept only listed pages, page sizes and refresh int
   try {
     const { readPreferences } = await server.ssrLoadModule("/src/packages/preferences/index.tsx");
     const pages = [{ key: "today" }, { key: "todo" }];
-    const defaults = { start: "today", groupSize: 8, compactSessions: false, refreshSeconds: 30 };
+    const defaults = { start: "today", groupSize: 8, compactSessions: false, refreshSeconds: 30, saveData: false };
     let raw;
     Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
       getItem() { if (raw === undefined) throw Error("blocked"); return raw; },
@@ -17,11 +17,11 @@ test("workspace preferences accept only listed pages, page sizes and refresh int
     for (raw of [undefined, null, "null", "{", '{"start":"session","groupSize":0,"refreshSeconds":-5}']) {
       assert.deepEqual(readPreferences(pages), defaults);
     }
-    raw = '{"start":"todo","groupSize":4,"refreshSeconds":60}';
+    raw = '{"start":"todo","groupSize":4,"refreshSeconds":60,"saveData":true}';
     assert.deepEqual(readPreferences(pages), { ...defaults, ...JSON.parse(raw) });
     raw = '{"groupSize":20,"compactSessions":true}';
     assert.deepEqual(readPreferences(pages), { ...defaults, groupSize: 20, compactSessions: true });
-    raw = '{"start":"retired","groupSize":12,"refreshSeconds":"30","compactSessions":"true"}';
+    raw = '{"start":"retired","groupSize":12,"refreshSeconds":"30","compactSessions":"true","saveData":"false"}';
     assert.deepEqual(readPreferences(pages), { ...defaults, groupSize: 12 });
   } finally {
     if (original) Object.defineProperty(globalThis, "localStorage", original);

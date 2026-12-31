@@ -126,7 +126,7 @@ func writeFailure(w http.ResponseWriter, status int, text string, unconfirmed bo
 // credential supplied by the browser. Only API headers cross this boundary.
 func Proxy(tr http.RoundTripper, onError func(http.ResponseWriter, *http.Request, error)) http.Handler {
 	proxy := &httputil.ReverseProxy{
-		Transport: tr,
+		Transport: &listTransport{RoundTripper: tr},
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.Out.URL.Scheme, p.Out.URL.Host, p.Out.Host = "http", "desktop", "desktop"
 			p.Out.Header = selectHeaders(p.Out.Header,
@@ -157,7 +157,7 @@ func Proxy(tr http.RoundTripper, onError func(http.ResponseWriter, *http.Request
 		if _, endpoint, scoped := Parse(r.URL); scoped {
 			p = endpoint
 		}
-		if p == "/api/nodes" || p == "/api/tasks" || p == "/api/device/info" || p == "/api/assistant/messages" ||
+		if p == "/api/nodes" || p == "/api/tasks" || p == "/api/task-feed" || p == "/api/device/info" || p == "/api/assistant/messages" ||
 			strings.HasPrefix(p, "/api/approvals/") || (strings.HasPrefix(p, "/api/tasks/") &&
 			(strings.HasSuffix(p, "/input") || strings.HasSuffix(p, "/action") || strings.HasSuffix(p, "/cancel"))) {
 			ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)

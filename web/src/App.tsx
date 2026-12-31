@@ -42,6 +42,7 @@ import { Hedgehog } from "./hedgehog/Hedgehog";
 import { readMood } from "./hedgehog/mood";
 import { useSessions } from "./components/useSessions";
 import type { Conversation, Counts, NodeStatus, OutsideSession, Source, Task, Template } from "./types";
+import { watchFeeds } from "./packages/session-sync/feeds";
 import { reportHubRead, useSessionSync, useStatusRead } from "./lib/sessionSync";
 
 function navigationTabs(counts: Counts | null, homeBadge = 0, notesNeeds = 0) {
@@ -264,45 +265,34 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
   hasActiveTasks.current = taskFeed.tasks.some(t => isLive(t.status));
   // Sessions you run yourself on each machine (null until the first answer).
   const [outside, setOutside] = useState<OutsideSession[] | null>(null);
-  // An older periodic request must not overwrite a newly confirmed connection.
-  const outsideSeq = useRef(0);
   const [outsideFailed, setOutsideFailed] = useState(false);
-  const refreshOutside = useCallback(async (signal?: AbortSignal) => {
-    const seq = ++outsideSeq.current;
-    // A hung listing must time out before the next 10s poll supersedes it.
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    const deadline = setTimeout(abort, 8000);
-    signal?.addEventListener("abort", abort, { once:true });
+  const refreshOutside = useStatusRead(async signal => {
     try {
-      const list = await api.outside(controller.signal);
-      if (seq === outsideSeq.current) { setOutside(list); setOutsideFailed(false); }
-    } catch { if (seq === outsideSeq.current && !signal?.aborted) setOutsideFailed(true); }
-    finally {
-      clearTimeout(deadline);
-      signal?.removeEventListener("abort", abort);
-    }
-  }, []);
-  const loadWork = useStatusRead(async signal => {
-    const outside = refreshOutside(signal);
-    try {
-      const [manual, automatic] = await Promise.all([api.tasks("active", "manual", signal), api.tasks("active", "automatic", signal)]);
-      if (signal.aborted) return;
-      // The two recent feeds are capped. An older approval must remain actionable.
-      const tasks = new Map([...manual, ...automatic].map(t => [t.id, t]));
-      if (manual.length >= 100 || automatic.length >= 100) {
-        for (const item of await api.tasks("active", "approvals", signal)) tasks.set(item.id, item);
+      const list = await api.outside(signal);
+      if (!signal.aborted) { setOutside(list); setOutsideFailed(false); }
+    } catch (error) {
+      if (!signal.aborted || signal.reason?.name === "TimeoutError") {
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) setOutside([]);
+        setOutsideFailed(true);
       }
-      if (!signal.aborted) setTaskFeed({ tasks: [...tasks.values()], state: "ok" });
+    }
+  });
+  const loadTasks = useStatusRead(async signal => {
+    try {
+      const tasks = await api.taskFeed(signal);
+      if (!signal.aborted) setTaskFeed(f => f.tasks === tasks && f.state === "ok" ? f : { tasks, state: "ok" });
     } catch (e) {
       // A timed-out task feed must release the initial loading gate for
       // outside sessions. Discard unmount cancellations as before.
       if (!signal.aborted || signal.reason?.name === "TimeoutError") {
-        setTaskFeed(f => ({ tasks: f.tasks, state: agentsDisabled(e) ? "off" : "error" }));
+        const denied = e instanceof ApiError && (e.status === 401 || e.status === 403);
+        setTaskFeed(f => ({ tasks: denied ? [] : f.tasks, state: agentsDisabled(e) ? "off" : "error" }));
       }
     }
-    await outside;
   });
+  const loadWork = useCallback(async () => {
+    await Promise.all([loadTasks(), refreshOutside()]);
+  }, [loadTasks, refreshOutside]);
 
   // A detach can arrive in the middle of the previous read. Finish with
   // one fresh snapshot and never let a late response undo a reconnect.
@@ -378,23 +368,21 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
     load(); loadNodes(); loadSources(); loadWork();
     window.addEventListener("lifeagent:tools", loadNodes);
     api.agents().then((as) => setAgentTitles(Object.fromEntries(as.map((a) => [a.name, a.title || a.name])))).catch(() => {});
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const stopNodes = watchNodes(loadNodes, () => hasActiveTasks.current, () => retryNodes.current);
-    const unsub = subscribe(() => {
-      if (!timer) timer = setTimeout(() => { timer = undefined; load(); loadWork(); }, 600);
+    const stopFeeds = watchFeeds({
+      subscribe, visible: () => !document.hidden, counts: load, tasks: loadTasks, outside: refreshOutside,
+      periodic: () => { load(); loadNodes(); loadSources(); loadWork(); },
+      seconds: preferences.refreshSeconds, saveData: preferences.saveData,
     });
-    const t = setInterval(() => { load(); loadNodes(); loadSources(); loadWork(); }, preferences.refreshSeconds * 1000);
-    // Outside sessions change state without a page being told (a lost event or reconnect).
-    const o = setInterval(() => { if (document.visibilityState === "visible") void refreshOutside(); }, 10_000);
     return () => {
       window.removeEventListener("lifeagent:tools", loadNodes);
       window.removeEventListener("online", recheck);
       window.removeEventListener("offline", recheck);
       refreshCounts.current = undefined;
       active?.abort(); active = undefined;
-      clearTimeout(retry); clearTimeout(timer); stopNodes(); unsub(); clearInterval(t); clearInterval(o);
+      clearTimeout(retry); stopNodes(); stopFeeds();
     };
-  }, [loadNodes, loadWork, refreshOutside, preferences.refreshSeconds]);
+  }, [loadNodes, loadWork, loadTasks, refreshOutside, preferences.refreshSeconds, preferences.saveData]);
 
   // The other computer may have submitted a decision since the last
   // badge refresh. Don't make the phone wait for the next full refresh.
@@ -514,7 +502,7 @@ export default function App({ desktop }: { desktop?: DesktopWorkspace } = {}) {
   // A successful window scan alone cannot establish who owns that turn.
   const retryListing = taskFeed.state === "error" || taskFeed.state === "off"
     ? loadWork : outsideFailed ? refreshOutside : undefined;
-  useSessionSync(ts, outside);
+  useSessionSync(ts, outside, preferences.saveData);
   const windows = useMemo(() => classifyWindows(ts, outside ?? []), [ts, outside]);
   const sessions = useSessions(ts, windows, agentTitles, nodes, { value: preferences, onChange: setPreferences });
   const mood = readMood({

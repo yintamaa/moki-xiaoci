@@ -176,7 +176,7 @@ export function SettingsPage({ pages, value, onChange, params, settings, checkin
   const categories: Category[] = [
     { title:tr("常用设置"), links:[
       { title:localTitle, icon:<Settings2/>, href:preferenceLink, hint:tr("默认打开「{0}」 · 外观与通知", start),
-        keywords:"主题 明暗 浅色 深色 浏览器 默认打开页 刷新间隔 配色 theme light dark browser refresh interval colors" },
+        keywords:"主题 明暗 浅色 深色 浏览器 默认打开页 刷新间隔 省流模式 热点 流量 data saver hotspot 配色 theme light dark browser refresh interval colors" },
       ...connection,
     ]},
   ];

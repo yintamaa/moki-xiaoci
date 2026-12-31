@@ -38,11 +38,13 @@ export function AgentPanel({ summary, full, hidden, pageActive, displayTitle, re
   useEffect(() => {
     if (ext || focusSeq) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsub = subscribe(() => {
-      if (!timer) timer = setTimeout(() => { timer = undefined; setVersion(v => v + 1); }, 250);
+    const check = () => { if (!document.hidden) setVersion(v => v + 1); };
+    const unsub = subscribe(source => {
+      if (source && source !== "tasks" && source !== "nodes") return;
+      if (!timer) timer = setTimeout(() => { timer = undefined; check(); }, 250);
     });
     // Keep controls and approvals current if a change notification is lost.
-    const poll = setInterval(() => setVersion(v => v + 1), 3000);
+    const poll = setInterval(check, 3000);
     return () => { clearTimeout(timer); unsub(); clearInterval(poll); };
   }, [!!ext, focusSeq]);
   useEffect(() => {

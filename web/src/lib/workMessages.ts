@@ -15,15 +15,16 @@ export function workMessages(tasks: Task[], outside: (OutsideSession & SessionOr
   computerName = computerNames([]), progress?: ProgressLookup): Activity[] {
   const items: Activity[] = [];
   for (const t of tasks) {
+    const reply = t.result_preview ?? t.result;
     const kind = t.pending_approvals || t.status === "waiting_approval" ? "approval" :
       unconfirmedTurn(t.status, t.error) ? "unconfirmed" : t.status === "failed" ? "failed" :
       t.team?.phase === "plan_ready" ? "plan" :
       t.status === "queued" || t.status === "running" ? "running" :
-      t.status === "idle" && t.result?.trim() ? "reply" : null;
+      t.status === "idle" && reply?.trim() ? "reply" : null;
     if (!kind || t.team?.retired) continue;
     const wait = kind === "running" || kind === "approval" || kind === "plan" ? progress?.(taskExecutor(t)) : undefined;
     const summary = kind === "unconfirmed" ? tr("执行电脑已重连，无法确认这轮任务是否完成。请先核对结果，再决定是否重试。") :
-      kind === "failed" ? t.error : kind === "reply" ? t.result : wait?.line ?? t.activity;
+      kind === "failed" ? t.error : kind === "reply" ? reply : wait?.line ?? t.activity;
     items.push({ id: t.id, source: [t.node && computerName(t.node), t.team?.role === "main" ? tr("小刺") : t.agent,
       RUNTIME_LABEL[t.runtime], t.workspace].filter(Boolean).join(" · "), progressLabel: wait?.label,
       title: t.title || tr("未命名会话"), time: t.updated_at, kind, automatic: isAutomaticSession(t), summary: summary?.slice(0, 160),

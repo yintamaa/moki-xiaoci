@@ -3,7 +3,7 @@ import { useComputerProgress } from "../packages/workspace-picker/progress";
 import { taskExecutor } from "../lib/agents";
 import { tr } from "@life-agent/language/locale";
 import { ChevronRight, CircleAlert, Play, ShieldAlert, Sigma, Users } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { useStatusRead } from "../lib/sessionSync";
 import { STATUS, TEAM_PHASE } from "../lib/task";
@@ -26,9 +26,10 @@ export function TeamPanel({ task, version, onOpen, onChanged, agentTitles }: {
   const [kids, setKids] = useState<Task[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const readChildren = useMemo(() => api.childrenReader(task.id), [task.id]);
   const load = useStatusRead(async signal => {
     try {
-      const children = await api.children(task.id, signal);
+      const children = await readChildren(signal);
       if (!signal.aborted) setKids(children);
     } catch { /* Keep the last successful list until the next update. */ }
   });

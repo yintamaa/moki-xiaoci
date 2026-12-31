@@ -424,6 +424,18 @@ test("a hidden session keeps the shared SSE stream, with reconnect and page-cach
   window.dispatchEvent(new Event("lifeagent:changed"));
   assert.equal(native,3);
   assert.equal(streams.length,2);
+
+  delete window.LifeAgentPair;
+  delete globalThis.EventSource;
+  let fallback = 0;
+  const detach = subscribe(() => fallback++);
+  hide(true);
+  assert.equal(fallback, 0);
+  hide(false);
+  window.dispatchEvent(new Event("online"));
+  detach();
+  window.dispatchEvent(new Event("online"));
+  assert.equal(fallback, 2);
 });
 
 test("cached text stays visible but expiring labels are masked until verified", async () => {

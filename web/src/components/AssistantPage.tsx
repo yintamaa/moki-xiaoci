@@ -501,10 +501,11 @@ export function AssistantPage({ onCountsChanged, onPeek, peek, resume, initialQu
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsub = subscribe(() => {
-      if (!timer) timer = setTimeout(() => { timer = undefined; load(); }, 150);
+    const check = () => { if (!document.hidden) void load(); };
+    const unsub = subscribe(source => {
+      if (source !== "outside" && !timer) timer = setTimeout(() => { timer = undefined; check(); }, 150);
     });
-    const poll = setInterval(() => load(), 15_000);
+    const poll = setInterval(check, 15_000);
     return () => { clearTimeout(timer); unsub(); clearInterval(poll); };
   }, [load]);
 

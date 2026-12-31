@@ -231,6 +231,12 @@ import { VoiceDraft } from "./packages/voice-draft";
 
 排查时先对齐手机的统计日期、热点时段和执行电脑。区分网络实收、安装包大小、解压大小和本地回环传输，避免重复相加。模拟器验收即使要用干净设备，也可在版本、架构、镜像类型和校验值一致时复用安装包，单独创建测试数据。复核方法见 [TASK-163](../../tasks/context/TASK-163.md)。
 
+[工作台列表同步](session-finding.md#列表与详情分别更新) 使用以下接口。核对流量时分别记录首次、未变化、单条变化、隐藏和恢复的响应体量。桌面代理会在配对连接上协商 gzip，交给本地浏览器时已经解压。不能用浏览器解压后的大小代替热点实际计量。大于等于 1 KiB 的指定 JSON 读响应仅在协商允许且压缩变小时使用 gzip。事件流、附件和写操作沿用原传输。
+
+- 服务器只需标准库和 [pkg/listsync](../../pkg/listsync)。为每种列表保留一份 `var history listsync.History`，在本次鉴权和字段过滤后调用 `listsync.Diff(&history, cursor, rows)`。列表元素是 JSON 对象。返回空指针表示当前视图没有变化，HTTP 返回 204。否则 `items` 按新顺序给出完整的新行或对 `base` 中连续旧行的引用 `[起点, 数量]`。只保留最近 16 个版本的行摘要，每版最多 8192 行。旧版本不可用时直接回完整摘要列表。该机制减少网络传输，每次核对仍要在服务端读取当前视图。
+- `GET /api/task-feed?sync=1` 与 `GET /api/outside?sync=1` 使用上述协议。节点、小刺、单个任务与其子任务用 `{cursor, value}`。重读附加 `&cursor=...`。前端从 [session-sync/feeds.ts](../../web/src/packages/session-sync/feeds.ts) 创建 `const read = listReader(fetchPage)` 或 `snapshotReader(fetchPage)`，调用 `await read(signal)`。只依赖标准 JS。宿主按工作台和资源区分读取器，传入请求函数，204 转为 `undefined`。页面内存保存基准，读失败后重新获取。旧 Hub 缺少任务摘要接口时才回到按来源读取。遇到拒绝、超时或断开不扩大读取范围。
+- [pkg/workbench](../../pkg/workbench) 在同一桌面代理内只合并相同工作台、请求与基准的并发列表读取。不复用已经结束的响应，不共享详情、审批或写请求。单独验证可运行 `go test -race ./pkg/listsync ./pkg/workbench`，再在 web 目录运行 `node --experimental-strip-types --test tests/sessionFeeds.test.mjs`。双桌面恢复验证见 `scripts/test-shared-workbench.py`。
+
 ### 手机应用更新
 
 仓库更名时，宿主指定不变的公开仓库编号。Android 用 `AppUpdates(repository, certificate, repositoryId, previousName)` 走 GitHub 的编号接口，只认同一所有者的新旧两个仓库名，两个附件必须同时匹配同一名称和版本。旧调用不提供编号仍只认指定名称。iOS 宿主向 `SourceVersion.latest(project:)` 传入按编号构造的 GitHub Contents 地址，包向 GitHub 请求原始工程文件。两端的版本查询都不跟随重定向。下载站使用 Actions 实际仓库名，解析清单时只信任该地址。[迁移验证](../../tasks/context/TASK-165.md)。

@@ -116,7 +116,8 @@ export interface Task {
   title: string;
   /** preset name, "" = custom */
   agent?: string;
-  instruction: string;
+  /** Full bodies are available on detail reads, never inferred from a list preview. */
+  instruction?: string;
   status: TaskStatus;
   node: string;
   workspace: string;
@@ -127,7 +128,8 @@ export interface Task {
   conversation_id: string;
   session_id: string;
   workdir: string;
-  result: string;
+  result?: string;
+  result_preview?: string;
   error: string;
   cost_usd: number;
   created_at: string;
@@ -142,6 +144,8 @@ export interface Task {
   /** when the current / last turn started */
   turn_at?: string;
 }
+
+export type TaskBody = Task & { instruction: string; result: string };
 
 export type TeamPhase = "planning" | "plan_ready" | "running" | "summarizing" | "summary_pending" | "done" | "stopped";
 

@@ -670,9 +670,22 @@ def check(binary):
             assert response.code == 200
         print("PASS: second desktop reopens the shared workbench, local history and settings stay separate")
 
+        feed = "task-feed?sync=1"
+        first = other.api(feed)
+        assert [row["id"] for row in first["items"]] == [original]
+        assert not ({"result", "instruction", "controls"} & first["items"][0].keys())
+        since = feed + "&cursor=" + first["cursor"]
+        with other.open("/api/" + since) as unchanged:
+            assert unchanged.code == 204 and not unchanged.read()
         ab = across(a, other, b, "probe-ab", "probe-abnext")
+        delta = other.api(since)
+        assert delta["base"] == first["cursor"] and [0, 1] in delta["items"]
+        [changed] = [item for item in delta["items"] if isinstance(item, dict)]
+        assert changed["id"] == ab and changed["result_preview"].endswith("probe-abnext")
         ba = across(other, a, a, "probe-ba", "probe-banext")
         assert a.tasks() == other.tasks() == {original, ab, ba}
+        assert {row["id"] for row in other.api(feed)["items"]} == {original, ab, ba}
+        print("PASS: task summaries, empty response and one-row delta through both desktop proxies")
         print("PASS: same-name projects, both directions, live events, replies and same-thread follow-up (T3 fixture)")
 
         # Keep the URL from the first tab, not a freshly looked up destination.
@@ -681,6 +694,7 @@ def check(binary):
             a.stop()
         assert b.shared("offline").prefix == other.prefix
         other.deny(503, "tasks")
+        other.deny(503, since)
         other.deny(502, "tasks", request(b, "probe-offline"), unconfirmed=True)
         other.deny(502, "tasks/" + ab + "/input", dict(text="probe-offline"), unconfirmed=True)
         assert b.tasks() == {private}
@@ -689,6 +703,8 @@ def check(binary):
         wait("reconnect", lambda: a.projects() == PROJECTS)
         assert b.shared().prefix == other.prefix
         assert other.tasks() == {original, ab, ba}
+        recovered = other.api(since)
+        assert "base" not in recovered and {row["id"] for row in recovered["items"]} == {original, ab, ba}
         assert other.api("tasks", request(a, "probe-ba"), key="probe-ba")["id"] == ba
         result(other, ba, a, "probe-ba", "probe-banext")
         other.api("tasks/" + ab + "/input", dict(text="probe-return"))
@@ -705,6 +721,7 @@ def check(binary):
             a.api("pairing", dict(Op="workbench", ID=peer, Workbench=False))
         assert b.shared("needs_access").prefix == other.prefix
         other.deny(403, "tasks")
+        other.deny(403, since)
         other.deny(403, "tasks", request(b, "probe-disabled"))
         other.deny(403, decision, dict(allow=True))
         assert pending(a, one) == decision

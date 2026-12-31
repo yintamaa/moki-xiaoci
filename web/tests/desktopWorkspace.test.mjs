@@ -360,7 +360,7 @@ test("rejected assistant steering refreshes the turn once without resending or e
   let body;
   t.mock.method(globalThis, "fetch", async (url, init) => {
     calls.push([url, init?.method ?? "GET"]);
-    return url === "/api/assistant" ? Response.json({busy:true}) : Response.json(body,{status:409});
+    return url === "/api/assistant?sync=1" ? Response.json({busy:true}) : Response.json(body,{status:409});
   });
   for (const key of ["today-ask", "assistant-main"]) {
     const operation = {mode:"steer",main_id:"main",ticket:"expired"};
@@ -370,7 +370,7 @@ test("rejected assistant steering refreshes the turn once without resending or e
     calls.length = 0;
     body = {error:"本轮已变化或无法插话，请核对后再发送"};
     await assert.rejects(send(),/本轮已变化/);
-    assert.deepEqual(calls,[["/api/assistant/messages","POST"],["/api/assistant","GET"]]);
+    assert.deepEqual(calls,[["/api/assistant/messages","POST"],["/api/assistant?sync=1","GET"]]);
     assert.equal(drafts.read(key).text,"original");
     assert.equal(drafts.read(key).retryKey,undefined);
     calls.length = 0;

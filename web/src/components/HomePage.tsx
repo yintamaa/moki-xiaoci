@@ -150,10 +150,11 @@ export function HomePage({ params, emptyNodes, nodes, peek, onPreview, counts, o
   useEffect(() => {
     load();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsub = subscribe(() => {
-      if (!timer) timer = setTimeout(() => { timer = undefined; refresh.current(); }, 500);
+    const check = () => { if (!document.hidden) void refresh.current(); };
+    const unsub = subscribe(source => {
+      if (source !== "outside" && !timer) timer = setTimeout(() => { timer = undefined; check(); }, 500);
     });
-    const poll = setInterval(() => refresh.current(), 30_000);
+    const poll = setInterval(check, 30_000);
     return () => { clearTimeout(timer); unsub(); clearInterval(poll); };
   }, [load]);
 

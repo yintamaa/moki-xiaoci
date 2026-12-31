@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import "./preferences.css";
 
 type Page = { key: string; label: string };
-export type Preferences = { start: string; groupSize: number; compactSessions: boolean; refreshSeconds: number };
+export type Preferences = { start: string; groupSize: number; compactSessions: boolean; refreshSeconds: number; saveData: boolean };
 const sizes = [4, 8, 12, 20];
 const intervals = [15, 30, 60, 120];
 const storageKey = "life-agent.preferences.v1";
@@ -17,6 +17,7 @@ export function readPreferences(pages: readonly Page[]): Preferences {
     start: pages.find(p => p.key === value.start)?.key ?? pages[0].key,
     groupSize: sizes.find(n => n === value.groupSize) ?? 8,
     compactSessions: value.compactSessions === true,
+    saveData: value.saveData === true,
     refreshSeconds: intervals.find(n => n === value.refreshSeconds) ?? 30,
   };
 }
@@ -91,6 +92,7 @@ export function PreferenceFields({ pages, value, onChange, mobile = false }: Pre
   mobile?: boolean;
 }) {
   const { update, feedback } = usePreferenceEditor(onChange);
+  const hint = useId();
   return <div className="pref-fields">
     <label>{tr("默认打开")}
       <select value={value.start} onChange={e => update({ ...value, start: e.target.value })}>
@@ -102,6 +104,11 @@ export function PreferenceFields({ pages, value, onChange, mobile = false }: Pre
         {intervals.map(n => <option key={n} value={n}>{n} {tr("秒")}</option>)}
       </select>
     </label>
+    <label>{tr("省流模式")}
+      <input type="checkbox" checked={value.saveData} aria-describedby={hint}
+        onChange={e => update({ ...value, saveData: e.target.checked })}/>
+    </label>
+    <small id={hint}>{tr("适合手机热点。列表定时刷新至少间隔 60 秒，后台减少检查，打开的会话仍接收新进度。")}</small>
     <small role="status">{feedback === "failed" ? tr("无法保存，已保留原值。请允许浏览器存储后重新选择。") :
       feedback === "saved" ? tr("已保存在本机") : mobile ? tr("更改会自动保存在这台手机上") : tr("更改会自动保存在当前浏览器")}</small>
   </div>;

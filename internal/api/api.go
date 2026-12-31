@@ -40,6 +40,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/work"
 	connector "github.com/yintamaa/life-agent/pkg/channel"
 	"github.com/yintamaa/life-agent/pkg/configedit"
+	"github.com/yintamaa/life-agent/pkg/listsync"
 	"github.com/yintamaa/life-agent/pkg/pairing"
 )
 
@@ -72,6 +73,8 @@ type Server struct {
 	Push         *push.Service    // nil when push is disabled
 	Feed         *push.Feed       // notification stream for the Android app; nil when push is disabled
 	Device       *device.Receiver // SMS / notifications reported by phones; nil when disabled
+
+	tasksHistory, outsideHistory listsync.History
 
 	mu         sync.Mutex
 	subs       map[*subscriber]struct{}

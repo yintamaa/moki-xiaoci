@@ -25,7 +25,7 @@ const cache = createSessionCache<TaskEvent>({
   },
 });
 
-export function useSessionSync(tasks: Task[], outside: OutsideSession[] | null) {
+export function useSessionSync(tasks: Task[], outside: OutsideSession[] | null, saveData: boolean) {
   useEffect(() => {
     // Only sessions opened by the user have entries. A list refresh never
     // creates subscriptions to unseen histories.
@@ -43,10 +43,13 @@ export function useSessionSync(tasks: Task[], outside: OutsideSession[] | null) 
       else if (source === "outside") cache.refreshAll(key => !!parseOutsideKey(key));
     }, cache.hasWork);
     // A node can append to its local transcript without notifying the Hub.
-    const tasks = setInterval(() => cache.refreshAll(key => !parseOutsideKey(key)), 5000);
-    const windows = setInterval(() => cache.refreshAll(key => !!parseOutsideKey(key)), 2000);
-    return () => { stop(); clearInterval(tasks); clearInterval(windows); };
-  }, []);
+    // Keep event-driven catch-up active even on a metered background tab.
+    const background = () => saveData && document.hidden;
+    const tasks = setInterval(() => { if (!background()) cache.refreshAll(key => !parseOutsideKey(key)); }, 5000);
+    const windows = setInterval(() => { if (!background()) cache.refreshAll(key => !!parseOutsideKey(key)); }, 2000);
+    const fallback = saveData ? setInterval(() => { if (document.hidden) cache.refreshAll(); }, 30000) : undefined;
+    return () => { stop(); clearInterval(tasks); clearInterval(windows); clearInterval(fallback); };
+  }, [saveData]);
 }
 
 export const refreshTranscript = cache.refresh;

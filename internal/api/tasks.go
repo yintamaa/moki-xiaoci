@@ -41,6 +41,7 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 			writeJSON(w, s.Work.Agents(r.Context()))
 		}
 	})
+	mux.HandleFunc("GET /api/task-feed", s.taskFeed)
 	mux.HandleFunc("GET /api/tasks", s.listTasks)
 	mux.HandleFunc("POST /api/tasks", s.createTask)
 	mux.HandleFunc("POST /api/tasks/search", s.searchSessions)
@@ -76,7 +77,11 @@ func (s *Server) registerWork(mux *http.ServeMux) {
 			if list == nil {
 				list = []work.OutsideSession{}
 			}
-			writeJSON(w, list)
+			if r.URL.Query().Get("sync") == "1" {
+				writeList(w, r, &s.outsideHistory, list)
+				return
+			}
+			writeReadJSON(w, r, list)
 		}
 	})
 	mux.HandleFunc("GET /api/outside/{node}/{id}/events", s.outsideEvents)
@@ -151,7 +156,7 @@ func (s *Server) nodes(w http.ResponseWriter, r *http.Request) {
 	if out == nil {
 		out = []work.NodeStatus{}
 	}
-	writeJSON(w, out)
+	writeSnapshot(w, r, out)
 }
 
 // Merge registrations for display only. A sleeping computer has no live
@@ -228,10 +233,10 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, "读取子代理失败，请刷新会话")
 			return
 		}
-		writeJSON(w, sessions)
+		writeReadJSON(w, r, sessions)
 		return
 	}
-	writeJSON(w, ts)
+	writeReadJSON(w, r, ts)
 }
 
 func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
@@ -274,7 +279,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		notFoundOr500(w, err)
 		return
 	}
-	writeJSON(w, struct {
+	writeSnapshot(w, r, struct {
 		store.Task
 		Controls work.TaskControls `json:"controls"`
 	}{t, s.Work.TaskControls(r.Context(), t)})
@@ -349,7 +354,7 @@ func (s *Server) taskEvents(w http.ResponseWriter, r *http.Request) {
 			evs[index].Payload, _ = json.Marshal(fields)
 		}
 	}
-	writeJSON(w, evs)
+	writeReadJSON(w, r, evs)
 }
 
 func (s *Server) taskInput(w http.ResponseWriter, r *http.Request) {
@@ -413,7 +418,7 @@ func (s *Server) taskChildren(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, ts)
+	writeSnapshot(w, r, ts)
 }
 
 // teamAction wraps a lead-level action (start a plan, retry a summary).
@@ -461,7 +466,7 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, s.approvalViews(r, as))
+	writeReadJSON(w, r, s.approvalViews(r, as))
 }
 
 // decideApproval: first decision wins across devices. A late one gets 409
@@ -526,7 +531,7 @@ func (s *Server) outsideEvents(w http.ResponseWriter, r *http.Request) {
 		b, _ := json.Marshal(payload{Text: e.Text, Tool: e.Tool, Input: e.Input, IsError: e.IsError, CallID: e.CallID})
 		out = append(out, store.TaskEvent{Seq: e.Seq, Type: e.Type, Payload: b, At: e.At})
 	}
-	writeJSON(w, out)
+	writeReadJSON(w, r, out)
 }
 
 func (s *Server) outsideControl(w http.ResponseWriter, r *http.Request) {

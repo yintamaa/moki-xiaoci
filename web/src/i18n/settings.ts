@@ -412,6 +412,8 @@ export const settings = {
   "未保存，请允许本机存储后重试": "Couldn’t save. Allow local storage and retry.",
   "默认打开": "Start page",
   "状态刷新间隔": "Status refresh interval",
+  "省流模式": "Data saver",
+  "适合手机热点。列表定时刷新至少间隔 60 秒，后台减少检查，打开的会话仍接收新进度。": "For metered connections. Lists poll at most once a minute, with fewer background checks. Open sessions still receive updates.",
   "无法保存，已保留原值。请允许浏览器存储后重新选择。": "Couldn’t save. Previous value kept. Allow browser storage and try again.",
   "已保存在本机": "Saved locally",
   "更改会自动保存在这台手机上": "Changes are saved on this phone",

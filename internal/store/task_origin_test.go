@@ -104,3 +104,51 @@ func TestTaskOriginSeparatesDelegatedWorkBeforeLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskFeedBoundariesAndApprovalRemoval(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	for _, task := range []Task{{ID: "old", Status: TaskIdle}, {ID: "manual", Status: TaskIdle}, {ID: "closed", Status: TaskDone}} {
+		if err := s.CreateTask(ctx, task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 102 {
+		if err := s.CreateTask(ctx, Task{ID: fmt.Sprintf("auto%03d", i), Status: TaskRunning, Automatic: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := s.db.Exec(`UPDATE tasks SET updated_at=100 WHERE automatic=1;
+	INSERT INTO approvals(id,task_id,tool,input,status,created_at,expires_at) VALUES
+	('extra','auto101','tool','','pending',0,9999999999999),('current','auto099','tool','','pending',0,9999999999999)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(size int, want, absent string) {
+		t.Helper()
+		rows, err := s.TaskFeed(ctx)
+		if err != nil || len(rows) != size {
+			t.Fatal(len(rows), err)
+		}
+		got := make(map[string]bool)
+		for _, row := range rows {
+			if got[row.ID] {
+				t.Fatal("duplicate", row.ID)
+			}
+			got[row.ID] = true
+		}
+		if !got["manual"] || !got["old"] || got["closed"] || !got[want] || got[absent] {
+			t.Fatal(got)
+		}
+	}
+	check(103, "auto101", "auto100")
+	if _, err = s.DecideApproval(ctx, "extra", false, "test"); err != nil {
+		t.Fatal(err)
+	}
+	check(102, "auto099", "auto101")
+	closed := TaskDone
+	if err = s.UpdateTask(ctx, "auto099", TaskPatch{Status: &closed}); err != nil {
+		t.Fatal(err)
+	}
+	check(102, "auto100", "auto099")
+}
