@@ -19,6 +19,7 @@ var testSettings = []string{
 	"PYTHONPATH", "VIRTUAL_ENV", "PYTEST_ADDOPTS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD", "DJANGO_SETTINGS_MODULE",
 	"GOWORK", "GOFLAGS", "GOOS", "GOARCH", "CGO_ENABLED",
 	"NODE_ENV", "NODE_PATH", "RUSTFLAGS", "TZ", "LANG", "LC_ALL",
+	"DENO_DIR", "DENO_NO_UPDATE_CHECK", "NO_COLOR", "PYTHONHASHSEED", "GOMODCACHE",
 }
 
 // Name only settings whose presence differs. A matching key set and a
@@ -64,6 +65,8 @@ func (o *Observation) Runtime(program, dir string, lookup func(string) (string, 
 		}
 		o.Environment = append(o.Environment, key)
 		switch key {
+		case "DENO_DIR", "GOMODCACHE":
+			value = relative(value)
 		case "PYTHONPATH", "NODE_PATH", "VIRTUAL_ENV", "GOWORK":
 			// Both isolated checkouts are the same logical project root.
 			list := filepath.SplitList(value)
@@ -94,6 +97,11 @@ func ReadObservation(data []byte) (Observation, error) {
 	}
 	if len(o.Args) == 0 || o.Args[0] == "" || o.Total < 0 || o.Failed < 0 || o.Skipped < 0 {
 		return Observation{}, invalid
+	}
+	if fields["case_set"] != nil {
+		if id, err := hex.DecodeString(o.CaseSet); err != nil || len(id) != sha256.Size {
+			return Observation{}, invalid
+		}
 	}
 	if fields["runtime_id"] != nil || fields["environment"] != nil {
 		if id, err := hex.DecodeString(o.RuntimeID); err != nil || len(id) != sha256.Size {

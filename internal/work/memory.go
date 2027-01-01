@@ -14,15 +14,10 @@ import (
 	"github.com/yintamaa/life-agent/pkg/memory"
 )
 
-// Only the latest independent review of the exact accepted Git candidate
-// can teach the project. No executor summaries or rejected drafts.
+// Only an independent review of the accepted delivery can teach the project.
 func (m *Manager) learnManaged(ctx context.Context, r *managed.Run) {
-	if r.State != managed.Accepted || r.Project.Mode != managed.Git || r.Evidence() != nil ||
-		!memory.AllowsProjectLesson(r.Title, r.Goal, r.Criteria) {
-		return
-	}
-	s := r.Previous(managed.Review)
-	if s == nil || s.Lesson == "" || s.Task == "" || s.Version != r.Head || s.State != "passed" {
+	s := r.AcceptedLesson()
+	if s == nil || s.Task == "" || !memory.AllowsProjectLesson(r.Title, r.Goal, r.Criteria) {
 		return
 	}
 	t, err := m.store.GetTask(ctx, s.Task)

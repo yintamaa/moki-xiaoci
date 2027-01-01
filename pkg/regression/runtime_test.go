@@ -7,6 +7,33 @@ import (
 	"testing"
 )
 
+func TestRecordedDependencyRootsAndTestSettings(t *testing.T) {
+	for _, key := range []string{"DENO_DIR", "DENO_NO_UPDATE_CHECK", "NO_COLOR", "PYTHONHASHSEED", "GOMODCACHE"} {
+		build := func(dir, value string) Observation {
+			o := Observation{Args: []string{"tester"}, Suite: "tap", Total: 1}
+			o.Runtime("tester", dir, func(name string) (string, bool) { return value, name == key })
+			return o
+		}
+		root := t.TempDir()
+		a, b := build(root, "first"), build(root, "second")
+		b.Failed, b.Exit = 1, 1
+		if Compare(a, b) == nil {
+			t.Errorf("ignored %s mismatch", key)
+		}
+		body, _ := json.Marshal(a)
+		if _, err := ReadObservation(body); err != nil || strings.Contains(string(body), "first") {
+			t.Error(key, err)
+		}
+		if key == "DENO_DIR" || key == "GOMODCACHE" {
+			other := t.TempDir()
+			a, b = build(root, filepath.Join(root, "deps")), build(other, filepath.Join(other, "deps"))
+			if a.RuntimeID != b.RuntimeID {
+				t.Error("relative cache root", key)
+			}
+		}
+	}
+}
+
 func TestObservationWireCompatibility(t *testing.T) {
 	old := []byte(`{"args":["tester"],"exit":0,"suite":"pytest","total":2,"failed":0}`)
 	a, err := ReadObservation(old)
@@ -44,6 +71,7 @@ func TestObservationWireCompatibility(t *testing.T) {
 		strings.Replace(string(raw), `"TZ"`, `"not_a_test_setting"`, 1),
 		strings.Replace(string(raw), `"TZ"`, `"TZ","TZ"`, 1),
 		strings.Replace(string(raw), a.RuntimeID, "short", 1),
+		strings.Replace(string(old), `"exit":0`, `"exit":0,"case_set":"abc"`, 1),
 		strings.Replace(string(old), `"exit":0`, `"exit":1,"Exit":0`, 1),
 		strings.Replace(string(old), `,"failed":0`, "", 1),
 	} {

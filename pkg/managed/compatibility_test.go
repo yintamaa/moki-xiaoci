@@ -20,6 +20,41 @@ func reviewed(t *testing.T) Run {
 	return r
 }
 
+func TestAcceptedLessonUsesOnlyTheVerifiedReviewPair(t *testing.T) {
+	r := reviewed(t)
+	a := r.Previous(Review)
+	a.Lesson = "核对同名文件的内容与顺序"
+	task := a.Task
+	result(&r, compatibilityReview)
+	if r.AcceptedLesson() != nil {
+		t.Fatal("learned before acceptance")
+	}
+	r.State = Accepted
+	if s := r.AcceptedLesson(); s == nil || s.Task != task {
+		t.Fatal("discarded this version's primary lesson")
+	}
+	b := r.Previous(Review)
+	b.Lesson = "核对重复导入后保留的内容"
+	if s := r.AcceptedLesson(); s != b {
+		t.Fatal("did not prefer the last reviewed lesson")
+	}
+	b.Version = "other"
+	if r.AcceptedLesson() != nil {
+		t.Fatal("incomplete evidence authorized learning")
+	}
+	b.Version = r.Head
+	for i := range r.Steps {
+		r.Steps[i].Lesson = ""
+	}
+	stale := *b
+	stale.Lesson = "已被后续交付取代"
+	r.Steps = append([]Step{stale}, r.Steps...)
+	r.Current++
+	if r.Evidence() != nil || r.AcceptedLesson() != nil {
+		t.Fatal("borrowed an older lesson for the same commit")
+	}
+}
+
 func TestFirstCandidateNeedsBlindCompatibilityCheck(t *testing.T) {
 	r := reviewed(t)
 	if r.Step().Kind != Review || r.Evidence() == nil {

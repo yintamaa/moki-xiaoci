@@ -103,6 +103,30 @@ func TestAmbiguousReceipt(t *testing.T) {
 	}
 }
 
+func TestLongOutputCannotLoseTheNamedCases(t *testing.T) {
+	if os.PathSeparator != '/' {
+		t.Skip("POSIX fixture")
+	}
+	t.Chdir(t.TempDir())
+	const script = "#!/bin/sh\nprintf 'test_dates.py::test_only PASSED [100%%]\\n%550000s\\n2 passed in 1.23s\\n' ''\n"
+	if err := os.WriteFile("tests", []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Prepare(".", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	var log bytes.Buffer
+	if exit, err := Run(t.Context(), []string{filepath.Base(r.Dir), "--", "./tests"}, &log); err != nil || exit != 0 {
+		t.Fatal(exit, err)
+	}
+	o, err := r.Read()
+	if err != nil || o.Green() || !strings.Contains(log.String(), "2 passed") || !strings.Contains(o.Summary(), "输出") {
+		t.Fatal("lost the first test and accepted a summary", o, err)
+	}
+}
+
 func TestRecorderIsolationAndOnceOnly(t *testing.T) {
 	if os.PathSeparator != '/' {
 		t.Skip("POSIX fixture")

@@ -337,16 +337,35 @@ func (r *Run) ReportVersion() string {
 }
 
 func (r *Run) Evidence() error {
+	_, err := r.checkEvidence()
+	return err
+}
+
+// AcceptedLesson selects at most one source, newest first, from the
+// reviews that actually authorized the accepted Git delivery. The host
+// must recheck the source task, workspace, permissions and note.
+func (r *Run) AcceptedLesson() *Step {
+	if r.State != Accepted || r.Project.Mode != Git {
+		return nil
+	}
+	s, err := r.checkEvidence()
+	if err != nil {
+		return nil
+	}
+	return s
+}
+
+func (r *Run) checkEvidence() (*Step, error) {
 	if r.Head == "" {
-		return errors.New("缺少待验收的交付版本")
+		return nil, errors.New("缺少待验收的交付版本")
 	}
 	kinds := []string{Freeze, Test}
 	if len(r.TestOnlyFiles) > 0 && !r.recordedTests() {
-		return errors.New("本次仅修改测试，缺少对应版本的有效执行记录")
+		return nil, errors.New("本次仅修改测试，缺少对应版本的有效执行记录")
 	}
 	if len(r.ControlFiles) > 0 {
 		if err := r.CheckControl(); err != nil {
-			return err
+			return nil, err
 		}
 		kinds = append(kinds, ControlTest)
 	}
@@ -354,10 +373,10 @@ func (r *Run) Evidence() error {
 		kinds = append(kinds, Receipt)
 	}
 	kinds = append(kinds, Review)
-	var lastReview *Step
+	var lastReview, lesson *Step
 	if r.CompareBehavior {
 		if len(r.ControlFiles) == 0 {
-			return errors.New("兼容性复核缺少对应版本的回归对照")
+			return nil, errors.New("兼容性复核缺少对应版本的回归对照")
 		}
 		kinds = append(kinds, Review)
 	}
@@ -386,7 +405,7 @@ func (r *Run) Evidence() error {
 		if s.Kind == Review && r.CompareBehavior {
 			if s.Task == "" || s.Proof == nil || lastReview != nil && (lastReview.Task == s.Task || lastReview.Output == s.Output ||
 				lastReview.Proof.Preserved != nil && slices.Equal(lastReview.Proof.Checks, s.Proof.Checks)) {
-				return errors.New("需由两次独立的只读复核分别提供当前版本的核查依据")
+				return nil, errors.New("需由两次独立的只读复核分别提供当前版本的核查依据")
 			}
 			lastReview = &r.Steps[i]
 		}
@@ -394,25 +413,28 @@ func (r *Run) Evidence() error {
 			if s.Proof != nil {
 				text, err := r.renderReview(s.Proof)
 				if s.Kind != Review || err != nil || text != s.Output {
-					return errors.New("本次逐项复核记录不完整或与展示依据不符")
+					return nil, errors.New("本次逐项复核记录不完整或与展示依据不符")
 				}
 			}
 			if err := r.coverage(s.Kind, s.Output); err != nil {
-				return err
+				return nil, err
 			}
+		}
+		if s.Kind == Review && s.Lesson != "" && lesson == nil {
+			lesson = &r.Steps[i]
 		}
 		need--
 	}
 	if need >= 0 {
-		return errors.New("本版尚未取得完整的测试和独立复核依据")
+		return nil, errors.New("本版尚未取得完整的测试和独立复核依据")
 	}
 	if r.Project.Check != "" && r.Previous(Test).Operation != r.Previous(Receipt).Operation {
-		return errors.New("测试步骤和平台回执的操作编号不同")
+		return nil, errors.New("测试步骤和平台回执的操作编号不同")
 	}
 	if r.Project.Mode == Report && r.ReportVersion() != r.Head {
-		return errors.New("报告内容已变化，需重新核对")
+		return nil, errors.New("报告内容已变化，需重新核对")
 	}
-	return nil
+	return lesson, nil
 }
 
 // Commands apply to the revision the user actually saw.

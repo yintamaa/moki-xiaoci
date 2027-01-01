@@ -95,7 +95,7 @@ func validate(args []string) error {
 // Run is a foreground CLI, invoked explicitly by the worker with the full
 // argv visible for native approval. It never reads a command from a file,
 // starts a shell, modifies permissions, or retries a test. The control must
-// supply the exact same argv. Only a bounded tail is retained in memory.
+// supply the exact same argv. The log is bounded and never persisted here.
 func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 	if len(args) < 3 || !name.MatchString(args[0]) || args[1] != "--" {
 		return 2, errors.New("请在托管测试步骤使用本轮的记录命令")
@@ -126,7 +126,7 @@ func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 		return 2, errors.New("本次测试已经启动或无法保存回执，请勿重复执行")
 	}
 	defer f.Close()
-	var log tail
+	var log capture
 	cmd := toolcmd.CommandContext(ctx, argv[0], argv[1:]...)
 	wd, err := os.Getwd()
 	if err != nil {
@@ -140,7 +140,10 @@ func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 		return 2, fmt.Errorf("测试进程没有正常退出：%w", err)
 	}
 	code := cmd.ProcessState.ExitCode()
-	o := regression.Inspect(string(log), code)
+	o := regression.Observation{Exit: code, Interrupted: log.overflow}
+	if !log.overflow {
+		o = regression.Inspect(string(log.data), code)
+	}
 	o.Args = argv
 	o.Runtime(cmd.Path, wd, os.LookupEnv)
 	if err = json.NewEncoder(f).Encode(o); err != nil {
@@ -150,17 +153,20 @@ func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 	return code, nil
 }
 
-type tail []byte
+type capture struct {
+	data     []byte
+	overflow bool
+}
 
-func (t *tail) Write(p []byte) (int, error) {
+func (c *capture) Write(p []byte) (int, error) {
 	const limit = 512 << 10
-	n := len(p)
-	if len(p) > limit {
-		p = p[len(p)-limit:]
+	if c.overflow || len(c.data)+len(p) > limit {
+		// Keep streaming to the user. A tail alone could hide earlier
+		// failures and named cases behind a plausible-looking summary.
+		c.overflow = true
+		c.data = nil
+	} else {
+		c.data = append(c.data, p...)
 	}
-	*t = append(*t, p...)
-	if len(*t) > limit {
-		*t = (*t)[len(*t)-limit:]
-	}
-	return n, nil
+	return len(p), nil
 }

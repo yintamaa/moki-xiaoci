@@ -324,7 +324,9 @@ func (m *Manager) runManagedAgent(ctx context.Context, r *managed.Run) error {
 	r.Result(t.Result, time.Now())
 	if s.Kind == managed.Review && s.State == "passed" && r.Project.Mode == managed.Git {
 		ws := m.memoryWorkspace(ctx, t)
-		if s.Lesson == "" && len(r.ControlFiles) > 0 && r.CheckControl() == nil {
+		// A generic test-file hint from a second review must not
+		// displace an actual lesson from the primary reviewer.
+		if s.Lesson == "" && (s.Proof == nil || s.Proof.Preserved == nil) && len(r.ControlFiles) > 0 && r.CheckControl() == nil {
 			s.Lesson = memory.RegressionNote(ws, r.Title, r.Goal, r.Criteria, r.ControlFiles)
 		}
 		if _, ok := memory.ReviewedLesson(s.Lesson, ws); !ok || !memory.AllowsProjectLesson(r.Title, r.Goal, r.Criteria) {

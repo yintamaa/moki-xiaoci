@@ -95,7 +95,13 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 				if !strings.Contains(s.Prompt, `"preserved"`) || strings.Contains(s.Prompt, "断言严格等于") {
 					t.Error("missing independent preservation check")
 				}
-				return fmt.Sprintf(`{"version":%q,"status":"pass","checks":[{"item":1,"probe":"重复调用时检查返回类型","observed":"两版的返回语句均产生整数，且无累积状态"}],"preserved":{"input":"连续调用两次 value 的类型名","before":["int","int"],"after":["int","int"]},"lesson":%q}`, version, lesson)
+				// A valid primary lesson must survive a compatibility
+				// reviewer who contributes only a preservation check.
+				note := ""
+				if drift {
+					note = lesson
+				}
+				return fmt.Sprintf(`{"version":%q,"status":"pass","checks":[{"item":1,"probe":"重复调用时检查返回类型","observed":"两版的返回语句均产生整数，且无累积状态"}],"preserved":{"input":"连续调用两次 value 的类型名","before":["int","int"],"after":["int","int"]},"lesson":%q}`, version, note)
 			}
 			return fmt.Sprintf(`{"version":%q,"status":"pass","checks":[{"item":1,"probe":"返回值为 1 时能否检出错误","observed":"本版 value 返回 2，断言严格等于 2，会拦住 1"}],"lesson":%q}`, version, lesson)
 		}
@@ -191,7 +197,7 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 		wantCommands += 2
 	}
 	r := managedUntil(t, m, rows[0].ID, managed.Ready)
-	if r.Repairs != 1 || edits.Load() != 2 || commands.Load() != wantCommands || r.CheckControl() != nil || r.Previous(managed.Review).Lesson != lesson {
+	if r.Repairs != 1 || edits.Load() != 2 || commands.Load() != wantCommands || r.CheckControl() != nil || drift && r.Previous(managed.Review).Lesson != lesson {
 		t.Fatalf("proof repairs=%d edits=%d commands=%d control=%v lesson=%q", r.Repairs, edits.Load(), commands.Load(), r.CheckControl(), r.Previous(managed.Review).Lesson)
 	}
 	if leftovers, _ := filepath.Glob(r.Directory + "-managed-*"); len(leftovers) > 0 {

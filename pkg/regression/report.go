@@ -30,16 +30,12 @@ type Observation struct {
 
 var (
 	ansi         = regexp.MustCompile("\x1b\\[[0-9;]*m")
-	pytest       = regexp.MustCompile(`(?m)^=*[ \t]*((?:[0-9]+ (?:failed|passed|skipped|deselected|warnings?|errors?|xfailed|xpassed)(?:, )?)+) in [0-9.]+s(?: \([0-9:]+\))?[ \t]*=*[ \t]*$`)
 	pytestCount  = regexp.MustCompile(`([0-9]+) (passed|failed|skipped|errors?|xpassed|xfailed|pending|todo)`)
 	pytestPasses = regexp.MustCompile(`(?m)^={3,} PASSES ={3,}[ \t]*$`)
-	unittest     = regexp.MustCompile(`(?m)^Ran ([0-9]+) tests? in [0-9.]+s\s+(OK|FAILED)(?: \(([^)\n]+)\))?\s*$`)
-	pythonCount  = regexp.MustCompile(`([a-zA-Z ]+)=([0-9]+)`)
 	goTests      = regexp.MustCompile(`(?m)^[ \t]*--- (PASS|FAIL|SKIP): (.+) \([0-9.]+s\)[ \t]*$`)
 	goFail       = regexp.MustCompile(`(?im)^(?:# |\?|FAIL\s+.+\[(?:setup|build) failed\]|.*\[no tests to run\]|ok\s+.*\(cached\))`)
 	goComplete   = regexp.MustCompile(`(?m)^(?:ok[ \t]+.+|FAIL(?:[ \t]+.+)?|PASS)\s*\z`)
 	goPanic      = regexp.MustCompile(`(?m)^panic: `)
-	pytestCases  = regexp.MustCompile(`(?m)^([^ \t\n]+\.py::[^\n]+?) (PASSED|FAILED|XFAIL|SKIPPED)(?: \([^\n]*\))?[ \t]*(?:\[[ \t]*[0-9]+%\])?[ \t]*$`)
 	tapPass      = regexp.MustCompile(`(?m)^# pass ([0-9]+)\s*$`)
 	tapFail      = regexp.MustCompile(`(?m)^# fail ([0-9]+)\s*$`)
 	tapResult    = regexp.MustCompile(`(?i)^(not ok|ok) ([0-9]+) - (.+?)(?: # (SKIP|TODO)(?: .*)?)?$`)
@@ -85,42 +81,8 @@ func Inspect(log string, exit int) Observation {
 	if setupFailure.MatchString(text) {
 		return out
 	}
-	// Framework self-tests often print a second, nested runner's output.
-	// Only the outer, final summary describes the command we started.
-	if ms := unittest.FindAllStringSubmatch(text, -1); len(ms) > 0 {
-		m := ms[len(ms)-1]
-		out.Suite = "unittest"
-		out.Total = number(m[1])
-		for _, p := range pythonCount.FindAllStringSubmatch(m[3], -1) {
-			switch strings.TrimSpace(p[1]) {
-			case "failures":
-				out.Failed += number(p[2])
-			case "skipped", "expected failures":
-				out.Skipped += number(p[2])
-				out.Total -= number(p[2])
-			default:
-				return Observation{Exit: exit}
-			}
-		}
-		if (m[2] == "OK") != (out.Failed == 0) {
-			return Observation{Exit: exit}
-		}
-		return out
-	}
-	if ms := pytest.FindAllStringSubmatch(text, -1); len(ms) > 0 {
-		out.Suite = "pytest"
-		out = pythonOrJS(out, ms[len(ms)-1][1])
-		// Quiet mode has no stable node IDs. Do not treat an incomplete
-		// list from nested sessions or a bounded tail as a complete list.
-		ids := pytestCases.FindAllStringSubmatch(text, -1)
-		if len(ids) > 0 && len(ids) == out.Total+out.Skipped {
-			names := make([]string, 0, len(ids))
-			for _, id := range ids {
-				names = append(names, caseID(id[1], id[2] == "SKIPPED" || id[2] == "XFAIL"))
-			}
-			out.CaseSet = caseSet(names)
-		}
-		return out
+	if result, ok := inspectPython(text, exit); ok {
+		return result
 	}
 	if ms := jsTests.FindAllStringSubmatch(text, -1); len(ms) > 0 {
 		out.Suite = "js"
@@ -243,6 +205,9 @@ func (o Observation) Green() bool {
 }
 
 func (o Observation) Summary() string {
+	if o.Suite == "" && o.Interrupted {
+		return fmt.Sprintf("exit %d · 测试输出过长，记录不完整。请缩短日志和异常栈，保留用例名、最终汇总及测试范围后重试", o.Exit)
+	}
 	if o.Suite == "" {
 		return fmt.Sprintf("exit %d · 未识别完整测试摘要，请核对执行环境和输出格式", o.Exit)
 	}
