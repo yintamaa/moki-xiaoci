@@ -198,21 +198,30 @@ func Capture(text string, ws Workspace, assistant bool) (Change, bool) {
 	return c, c.Item.Normalize() == nil
 }
 
-// In reviewed technical statements, an embedded check ("应核对结果是否…")
-// describes what to verify. Keep the stricter question rule for user turns.
-var lessonCheck = regexp.MustCompile(`(?:应|须|需要|根据|结合|依据|通过|按照)[\p{Han}\w. ,，]{0,24}(?:决定|判断|判定|检查|核对|验证|断言)[\p{Han}\w. ]{0,16}$`)
+// Only in reviewed lessons, recognize checks within a rule ("应判断 X 是否 Y")
+// or its condition ("判断 X 是否 Y 时，应…"). Other question cues still veto it.
+var (
+	lessonCheck     = regexp.MustCompile(`(?:决定|判断|判定|检查|核对|验证|断言)[\p{Han}\w. ]{0,16}$`)
+	lessonDirective = regexp.MustCompile(`(?:应|须|需要|根据|结合|依据|通过|按照)[\p{Han}\w. ,，]{0,24}$`)
+	lessonWhen      = regexp.MustCompile(`^[\p{Han}\w. ]{1,24}时[，, ]*(?:应|需|须|必须|要|不能|避免)[\p{Han}\w]`)
+)
 
 func lessonQuestion(text string) bool {
 	text = strings.TrimRight(text, "。！.!")
 	for _, at := range question.FindAllStringIndex(text, -1) {
 		cue := text[at[0]:at[1]]
-		if (cue == "是否" || cue == "能否") && lessonCheck.MatchString(text[:at[0]]) {
-			next, _ := utf8.DecodeRuneInString(strings.TrimLeft(text[at[1]:], " \t"))
-			if unicode.IsLetter(next) || unicode.IsDigit(next) {
-				continue
-			}
+		if cue != "是否" && cue != "能否" {
+			return true
 		}
-		return true
+		check := lessonCheck.FindStringIndex(text[:at[0]])
+		rest := strings.TrimLeft(text[at[1]:], " \t")
+		next, _ := utf8.DecodeRuneInString(rest)
+		if check == nil || (!unicode.IsLetter(next) && !unicode.IsDigit(next)) {
+			return true
+		}
+		if !lessonDirective.MatchString(text[:check[0]]) && !lessonWhen.MatchString(rest) {
+			return true
+		}
 	}
 	return strings.Contains(text, "请问")
 }

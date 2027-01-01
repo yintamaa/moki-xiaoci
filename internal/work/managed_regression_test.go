@@ -72,7 +72,7 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 		t.Fatal(err)
 	}
 	var edits, commands atomic.Int32
-	const lesson = "calc 返回值发生变化时，应核对边界值是否符合预期，不能只检查大于零。"
+	const lesson = "calc 判断结果是否正确时，应核对边界值是否符合预期，不能只检查大于零。"
 	rt.reply = func(s agent.Spec) string {
 		if s.SessionID != "" {
 			t.Error("unexpected session reuse")
