@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -247,8 +246,8 @@ func (r *Run) Result(text string, now time.Time) {
 				}
 				proof, lesson, err = reply.proof()
 				if err == nil && proof.Preserved != nil {
-					if prior := r.lastAssessment(); prior != nil && prior.Proof != nil && slices.Equal(prior.Proof.Checks, proof.Checks) {
-						err = errors.New("两次复核逐项依据完全重复，请独立核对另一组输入")
+					if prior := r.lastAssessment(); prior != nil && prior.Proof != nil && !proof.independentOf(prior.Proof) {
+						err = errors.New("请独立核对另一组输入并写出相应观察，至少一项须提供新的输入与依据")
 					}
 				}
 				if err == nil {
@@ -404,7 +403,7 @@ func (r *Run) checkEvidence() (*Step, error) {
 		}
 		if s.Kind == Review && r.CompareBehavior {
 			if s.Task == "" || s.Proof == nil || lastReview != nil && (lastReview.Task == s.Task || lastReview.Output == s.Output ||
-				lastReview.Proof.Preserved != nil && slices.Equal(lastReview.Proof.Checks, s.Proof.Checks)) {
+				lastReview.Proof.Preserved != nil && !lastReview.Proof.independentOf(s.Proof)) {
 				return nil, errors.New("需由两次独立的只读复核分别提供当前版本的核查依据")
 			}
 			lastReview = &r.Steps[i]

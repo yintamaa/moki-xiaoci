@@ -2,6 +2,7 @@ package work
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -441,6 +442,73 @@ func TestAssistantUnansweredTurns(t *testing.T) {
 	}
 	if rt.n != 1+maxTurnRetries {
 		t.Fatalf("turns tried %d, want %d", rt.n, 1+maxTurnRetries)
+	}
+}
+
+// A user who sees the terminal message may immediately resend. A failed
+// save must leave the original turn pending without inviting that resend.
+func TestAssistantRetryNoticeRequiresSavedTurn(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "hub.db")
+	tri, _ := triage.New(triage.Config{})
+	st, err := store.Open(path, tri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	m := New(st)
+	defer m.Wait()
+	for _, tc := range []struct{ id, runtime, notice string }{
+		{"exhausted", "claude-code", "连续几轮没能回答"},
+		{"uncertain", "agy", "未自动重发"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			task := store.Task{ID: tc.id, Runtime: tc.runtime, Status: store.TaskFailed, Team: &store.Team{
+				Role: store.TeamMain, Awaiting: true, TurnRetries: maxTurnRetries, InFlightInbox: []string{"在吗"},
+			}}
+			if err := st.CreateTask(ctx, task); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(`CREATE TRIGGER fail_save BEFORE UPDATE OF team ON tasks
+BEGIN SELECT RAISE(ABORT, 'simulated save failure'); END`); err != nil {
+				t.Fatal(err)
+			}
+			check := func(pending bool, want int) {
+				t.Helper()
+				current, err := st.GetTask(ctx, task.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if current.Team.Awaiting != pending || (len(current.Team.InFlightInbox) > 0) != pending {
+					t.Fatalf("unexpected retry state %+v", current.Team)
+				}
+				events, err := st.TaskEvents(ctx, task.ID, 0, 20)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var n int
+				for _, e := range events {
+					if e.Type == "error" && strings.Contains(string(e.Payload), tc.notice) {
+						n++
+					}
+				}
+				if n != want {
+					t.Errorf("pending=%v, notices=%d, want %d", pending, n, want)
+				}
+			}
+			m.afterMainTurn(ctx, task)
+			check(true, 0)
+			if _, err := db.Exec("DROP TRIGGER fail_save"); err != nil {
+				t.Fatal(err)
+			}
+			m.afterMainTurn(ctx, task)
+			check(false, 1)
+		})
 	}
 }
 

@@ -549,6 +549,7 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 	toolSeq, toolErr := m.store.LastEventSeq(ctx, t.ID, "tool")
 	draft := tm.Priorities.Active
 	retrySize := 0
+	var notice string
 	switch {
 	case answered:
 		tm.Briefing = ""
@@ -557,7 +558,7 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 	case toolErr != nil || toolSeq > tm.AppliedResult || t.Status == store.TaskCanceled || t.Runtime == "agy" || nativeCLI(t.Runtime) || resSeq > tm.AppliedResult:
 		tm.TurnRetries = 0
 		reason := orName(t.Error, "本轮中断")
-		_, _ = m.store.AppendTaskEvent(ctx, t.ID, "error", map[string]string{"text": clip(reason, 400) + "。未自动重发，请核对执行进度。"}, time.Now())
+		notice = clip(reason, 400) + "。未自动重发，请核对执行进度。"
 	case tm.TurnRetries < maxTurnRetries:
 		// No answer: the turn failed or never reached the node. Its messages
 		// weren't answered, so they go back to the front of the queue.
@@ -570,7 +571,7 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 	default:
 		tm.TurnRetries = 0
 		if len(tm.InFlightInbox)+len(tm.InFlightSignals) > 0 {
-			_, _ = m.store.AppendTaskEvent(ctx, t.ID, "error", map[string]string{"text": "小刺连续几轮没能回答，这批消息先放下了；检查一下它所在的机器，再重新说一遍"}, time.Now())
+			notice = "小刺连续几轮没能回答，这批消息先放下了；检查一下它所在的机器，再重新说一遍"
 		}
 	}
 	tm.Priorities = tm.Priorities.Finish(retrySize)
@@ -582,8 +583,8 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 			reply = resSeq
 		}
 		err = m.store.FinishPriority(ctx, t.ID, tm, *draft, reply)
-		if err == nil && answered && reply == 0 {
-			_, _ = m.store.AppendTaskEvent(ctx, t.ID, "error", map[string]string{"text": "这次没有收到可读的草稿。请核对原会话后再追问。"}, time.Now())
+		if answered && reply == 0 {
+			notice = "这次没有收到可读的草稿。请核对原会话后再追问。"
 		}
 	} else {
 		err = m.setTeam(ctx, t.ID, tm)
@@ -591,6 +592,11 @@ func (m *Manager) afterMainTurn(ctx context.Context, t store.Task) {
 	if err != nil {
 		slog.Warn("assistant: save main", "err", err)
 		return
+	}
+	// A reader may act on the error immediately. Only report the outcome
+	// once the in-flight messages and retry state have been persisted.
+	if notice != "" {
+		_, _ = m.store.AppendTaskEvent(ctx, t.ID, "error", map[string]string{"text": notice}, time.Now())
 	}
 	if tm.Goal.Open() && (tm.Goal.State == "paused" || !answered) {
 		if !answered {

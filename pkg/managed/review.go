@@ -19,6 +19,27 @@ type ReviewProof struct {
 	Preserved *BehaviorCheck `json:"preserved,omitempty"`
 }
 
+// The host checks overlap after both blind reviews. A new label for
+// the same observation, or a new conclusion for the same input, cannot
+// supply a second independent check. Do not rewrite quotes or case:
+// the probe may describe a case-sensitive value or literal input.
+func (p *ReviewProof) independentOf(first *ReviewProof) bool {
+	for _, next := range p.Checks {
+		unique := true
+		for _, previous := range first.Checks {
+			if strings.TrimSpace(next.Probe) == strings.TrimSpace(previous.Probe) ||
+				strings.TrimSpace(next.Observed) == strings.TrimSpace(previous.Observed) {
+				unique = false
+				break
+			}
+		}
+		if unique {
+			return true
+		}
+	}
+	return false
+}
+
 // BehaviorCheck compares one observable on an input outside the intended
 // behavior change. These are independent static predictions, not test logs.
 type BehaviorCheck struct {

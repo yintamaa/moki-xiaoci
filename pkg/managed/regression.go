@@ -4,6 +4,7 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -66,6 +67,26 @@ var (
 	currentFinding = regexp.MustCompile(`(?i)候选|交付|新版|新实现|当前|更新后|修复后|仍|还是|依然|但|而|复核|\b(?:new|current|candidate|still|but)\b`)
 )
 
+var (
+	unittestSummary = regexp.MustCompile(`\bRan ([1-9][0-9]*) tests? in [0-9]+(?:\.[0-9]+)?s[ \t,，。;；]+OK \(skipped=([1-9][0-9]*)\)`)
+	allMustRun      = regexp.MustCompile(`(?i)(?:不得|禁止|不能|不可|不允许|不要)跳过(?:任何|任一|任意)(?:一项|一个)?(?:用例|测试)|\bno (?:skipped tests|skips)\b`)
+	requiredSkipped = regexp.MustCompile(`(?:新增|关键|必测|指定|目标|本项)(?:的)?(?:回归|测试|用例|场景|断言){1,3}(?:因[^，。；;\n]{1,24}?而|被|已|仍|实际)?跳过|(?:回归测试|回归用例)被跳过`)
+)
+
+// A named, green unittest suite can contain tests for other platforms.
+// Ignore only its matching runner footer for contradiction detection.
+// The original report, skip set and red control remain mandatory.
+func verifiedFooter(text string, o *regression.Observation) string {
+	if o.Suite != "unittest" || o.CaseSet == "" || o.Skipped == 0 {
+		return text
+	}
+	m := unittestSummary.FindStringSubmatch(text)
+	if m == nil || m[1] != strconv.Itoa(o.Total+o.Skipped) || m[2] != strconv.Itoa(o.Skipped) {
+		return text
+	}
+	return strings.Replace(text, m[0], "", 1)
+}
+
 // A read-only review is not itself a test run. Ignore an explicit statement
 // of that scope only after checking both machine observations. Preserve all
 // actual findings (including any other negative statements) for validation.
@@ -78,6 +99,12 @@ func (r *Run) coverage(kind, text string) error {
 		test = s
 	}
 	if len(r.RecordFiles()) > 0 && test != nil && test.Observation != nil && test.Observation.Green() {
+		if kind == Test {
+			if requiredSkipped.MatchString(text) || test.Observation.Skipped > 0 && allMustRun.MatchString(r.Goal+"\n"+r.Criteria+"\n"+r.Project.Rules.Test) {
+				return errors.New("有要求执行的用例可能被跳过，请核对逐项记录和测试条件")
+			}
+			text = verifiedFooter(text, test.Observation)
+		}
 		lines := strings.Split(text, "\n")
 		criteria := requirements(r.Criteria)
 		for i, line := range lines {
