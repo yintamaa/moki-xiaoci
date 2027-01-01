@@ -19,7 +19,7 @@ type Delta struct {
 }
 
 func (c Candidate) Delta(ctx context.Context, base, head string) (Delta, error) {
-	return c.delta(ctx, base, head, nil)
+	return c.delta(ctx, base, head, nil, nil)
 }
 
 // TestEdits reads only regular test blobs identified by the two commits.
@@ -32,7 +32,7 @@ func (c Candidate) TestEdits(ctx context.Context, base, head string, files []str
 	for _, f := range files {
 		pending[f] = true
 	}
-	_, err := c.delta(ctx, base, head, func(file, prev, next string) error {
+	_, err := c.delta(ctx, base, head, nil, func(file, prev, next string) error {
 		if !pending[file] {
 			return nil
 		}
@@ -57,7 +57,7 @@ func (c Candidate) TestEdits(ctx context.Context, base, head string, files []str
 	return err
 }
 
-func (c Candidate) delta(ctx context.Context, base, head string, visit func(file, prev, next string) error) (Delta, error) {
+func (c Candidate) delta(ctx context.Context, base, head string, modified func(string), visit func(file, prev, next string) error) (Delta, error) {
 	var d Delta
 	if !Version(base) || !Version(head) {
 		return d, errors.New("缺少回归对照版本")
@@ -74,18 +74,23 @@ func (c Candidate) delta(ctx context.Context, base, head string, visit func(file
 			return d, errors.New("无法完整核对改动文件")
 		}
 		raw = remaining
+		oldFile := fields[0] == ":100644" || fields[0] == ":100755"
+		newFile := fields[1] == "100644" || fields[1] == "100755"
 		switch projectfiles.Class(file) {
 		case "source":
 			d.Source = true
+			if modified != nil && oldFile && newFile && fields[4] == "M" && fields[2] != fields[3] {
+				modified(file)
+			}
 		case "test":
-			if fields[1] == "100644" || fields[1] == "100755" {
+			if newFile {
 				if len(d.Tests) >= 100 {
 					return d, errors.New("涉及超过 100 个测试文件，请按功能拆分后逐批验证")
 				}
 				d.Tests = append(d.Tests, file)
 				if visit != nil {
 					previous := fields[2]
-					if fields[0] != ":100644" && fields[0] != ":100755" {
+					if !oldFile {
 						previous = ""
 					}
 					if !Version(fields[3]) || previous != "" && !Version(previous) {
@@ -107,8 +112,9 @@ func (c Candidate) delta(ctx context.Context, base, head string, visit func(file
 // must close the control even if starting the test fails.
 type Control struct {
 	Candidate
-	Head string
-	root string
+	Head     string
+	Modified []string `json:"-"` // Regular implementation files with changed contents on both revisions.
+	root     string
 }
 
 func (c *Control) Close() error {
@@ -127,7 +133,8 @@ func (c Candidate) Control(ctx context.Context, dir, base, head string) (*Contro
 	if err := c.Verify(ctx, head); err != nil {
 		return nil, err
 	}
-	d, err := c.Delta(ctx, base, head)
+	var modified []string
+	d, err := c.delta(ctx, base, head, func(file string) { modified = append(modified, file) }, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +149,7 @@ func (c Candidate) Control(ctx context.Context, dir, base, head string) (*Contro
 	if err = os.Mkdir(root, 0700); err != nil {
 		return nil, errors.New("无法创建独立对照目录，请检查磁盘和已有副本")
 	}
-	q := &Control{Candidate: Candidate{Dir: dir, Branch: "moki/control"}, root: root}
+	q := &Control{Candidate: Candidate{Dir: dir, Branch: "moki/control"}, Modified: modified, root: root}
 	complete := false
 	defer func() {
 		if !complete {

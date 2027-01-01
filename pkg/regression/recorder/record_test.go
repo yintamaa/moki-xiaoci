@@ -164,6 +164,28 @@ func TestRequestWithChangedTestFiles(t *testing.T) {
 	}
 }
 
+func TestLargeControlKeepsRequiredCaseNames(t *testing.T) {
+	const test = "test_sample.py"
+	r, err := Prepare(t.TempDir(), []string{"python", "-m", "unittest", "-v"}, test)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	c := regression.TestChanges{PythonTests: regression.PythonTests{test: {"Suite.test_name"}}}
+	c.TrackControlSources([]string{strings.Repeat("a", requestLimit) + ".py"})
+	if err := r.RequireTests(c); err != nil {
+		t.Fatal(err)
+	}
+	b, err := read(r.root, "request.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := decodeRequest(b)
+	if err != nil || len(q.PythonSources) != 0 || !slices.Equal(q.PythonTests[test], c.PythonTests[test]) || !slices.Equal(q.Tests, []string{test}) {
+		t.Fatal("source hints must not displace test requirements", err)
+	}
+}
+
 func TestRecorderIsolationAndOnceOnly(t *testing.T) {
 	if os.PathSeparator != '/' {
 		t.Skip("POSIX fixture")

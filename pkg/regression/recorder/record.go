@@ -82,7 +82,7 @@ func (r *Recorder) RequireGoTests(tests regression.GoTests) error {
 	return r.RequireTests(regression.TestChanges{GoTests: tests})
 }
 
-// RequireTests adds test names only to the private request. The list is
+// RequireTests keeps test names and any source paths in the private request. The list is
 // derived from the two commits, never from the editing agent's answer.
 func (r *Recorder) RequireTests(tests regression.TestChanges) error {
 	if tests.Empty() {
@@ -98,6 +98,11 @@ func (r *Recorder) RequireTests(tests regression.TestChanges) error {
 	}
 	q.TestChanges = tests
 	b, err := json.Marshal(q)
+	if len(b) > requestLimit && len(q.PythonSources) > 0 {
+		// Retain the original assertion checks even for an unusually large diff.
+		q.PythonSources = nil
+		b, err = json.Marshal(q)
+	}
 	if err != nil || len(b) > requestLimit {
 		return errors.New("本次改动的测试清单过长，请拆分后验证")
 	}
@@ -224,7 +229,11 @@ func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 	o := regression.Observation{Exit: code, Interrupted: log.overflow}
 	if !log.overflow {
 		text := string(log.data)
-		o = q.TestChanges.Inspect(text, code, q.Tests)
+		if len(q.Expected) > 0 {
+			o = q.TestChanges.InspectControl(text, code, q.Tests, wd)
+		} else {
+			o = q.TestChanges.Inspect(text, code, q.Tests)
+		}
 	}
 	o.Args = argv
 	if marks := o.RuntimeMarks(cmd.Path, wd, lookup, key); len(marks) > 0 {

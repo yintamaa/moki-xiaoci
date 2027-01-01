@@ -77,6 +77,9 @@ func (n *Node) runTrial(ctx context.Context, req TurnReq, rt agent.Runtime, spec
 	if err != nil {
 		return err
 	}
+	if control != nil {
+		tests.TrackControlSources(control.Modified)
+	}
 	if err = r.RequireTests(tests); err != nil {
 		return err
 	}

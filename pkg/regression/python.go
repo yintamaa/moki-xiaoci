@@ -8,13 +8,12 @@ import (
 var (
 	pytest      = regexp.MustCompile(`(?m)^=*[ \t]*((?:[0-9]+ (?:failed|passed|skipped|deselected|warnings?|errors?|xfailed|xpassed)(?:, )?)+) in [0-9.]+s(?: \([0-9:]+\))?[ \t]*=*[ \t]*$`)
 	unittest    = regexp.MustCompile(`(?m)^Ran ([0-9]+) tests? in [0-9.]+s\s+(OK|FAILED)(?: \(([^)\n]+)\))?\s*$`)
-	pythonCount = regexp.MustCompile(`([a-zA-Z ]+)=([0-9]+)`)
 	pytestCases = regexp.MustCompile(`(?m)^([^ \t\n]+\.py::[^\n]+?) (PASSED|FAILED|XFAIL|SKIPPED)(?: \([^\n]*\))?[ \t]*(?:\[[ \t]*[0-9]+%\])?[ \t]*$`)
 	// Django can print the last migration before the first method, and
 	// unittest can put the method's short description on a separate line.
 	method      = `(?:test[\pL\pN_]*|runTest) \([^()\n]+\)`
-	unitCases   = regexp.MustCompile(`(?m)(?:^|\.\.\.)(` + method + `)(?:\n[^\n]*)? \.\.\.[ \t]*(ok|FAIL|expected failure|skipped[^\n]*)?[ \t]*$`)
-	subFailures = regexp.MustCompile(`(?m)^  ` + method + `(?:\n[^\n]*)? [^\n]+ \.\.\. FAIL[ \t]*$`)
+	unitCases   = regexp.MustCompile(`(?m)(?:^|\.\.\.)(` + method + `)(?:\n[^\n]*)? \.\.\.[ \t]*(ok|FAIL|ERROR|expected failure|skipped[^\n]*)?[ \t]*$`)
+	subFailures = regexp.MustCompile(`(?m)^  ` + method + `(?:\n[^\n]*)? [^\n]+ \.\.\. (?:FAIL|ERROR)[ \t]*$`)
 	pyFailures  = regexp.MustCompile(`(?m)^={3,} FAILURES ={3,}[ \t]*$`)
 	pyCapture   = regexp.MustCompile(`(?m)^-{3,} Captured stdout call -{3,}\n={3,} test session starts ={3,}[ \t]*$`)
 	pyAssertion = regexp.MustCompile(`(?m)^E +AssertionError\b`)
@@ -51,7 +50,7 @@ func nestedSetupOnly(text string) bool {
 
 // A framework's own tests can print the output of another runner.
 // Only the final summary describes the command we started.
-func inspectPython(text string, exit int, files []string, edits PythonTests) (Observation, bool) {
+func inspectPython(text string, exit int, files []string, edits PythonTests, verifiedErrors int) (Observation, bool) {
 	py := pytest.FindAllStringIndex(text, -1)
 	unit := unittest.FindAllStringIndex(text, -1)
 	if len(py) == 0 && len(unit) == 0 {
@@ -66,25 +65,17 @@ func inspectPython(text string, exit int, files []string, edits PythonTests) (Ob
 		pos := unit[len(unit)-1]
 		m := unittest.FindStringSubmatch(text[pos[0]:pos[1]])
 		out.Suite, out.Total = "unittest", number(m[1])
-		for _, p := range pythonCount.FindAllStringSubmatch(m[3], -1) {
-			switch strings.TrimSpace(p[1]) {
-			case "failures":
-				out.Failed += number(p[2])
-			case "skipped", "expected failures":
-				out.Skipped += number(p[2])
-				out.Total -= number(p[2])
-			default:
-				return invalid, true
-			}
-		}
-		if (m[2] == "OK") != (out.Failed == 0) {
+		if !unitCounts(&out, m[3], verifiedErrors) || (m[2] == "OK") != (out.Failed == 0) {
 			return invalid, true
 		}
-		body, _, _ := strings.Cut(text[:pos[0]], "\n======================================================================")
+		body, _, _ := strings.Cut(text[:pos[0]], unitSection)
 		cases = unitCases.FindAllStringSubmatch(body, -1)
 		// subTest failures count separately but their parent runs once.
 		scope = namedScope(files, out.Suite, edits)
 		for _, sub := range subFailures.FindAllString(body, -1) {
+			if strings.HasSuffix(strings.TrimSpace(sub), " ERROR") && verifiedErrors == 0 {
+				return invalid, true
+			}
 			failed++
 			scope.unit(strings.TrimSpace(sub), false, true)
 		}
@@ -113,7 +104,10 @@ func inspectPython(text string, exit int, files []string, edits PythonTests) (Ob
 		if skip {
 			skipped++
 		}
-		isFailure := status == "FAIL" || status == "FAILED"
+		if status == "ERROR" && verifiedErrors == 0 {
+			return invalid, true
+		}
+		isFailure := status == "FAIL" || status == "FAILED" || status == "ERROR"
 		if out.Suite == "unittest" {
 			scope.unit(c[1], skip, isFailure)
 		} else {
@@ -132,4 +126,35 @@ func inspectPython(text string, exit int, files []string, edits PythonTests) (Ob
 	out.CaseSet = caseSet(names)
 	out.TestScope = scope.verdict(out)
 	return out, true
+}
+
+// Do not accept a partial match of a summary with contradictory totals or
+// an unrecognized result category. Subtest failures can outnumber methods.
+func unitCounts(o *Observation, summary string, verifiedErrors int) bool {
+	seen := map[string]bool{}
+	if summary != "" {
+		for field := range strings.SplitSeq(summary, ",") {
+			key, value, ok := strings.Cut(strings.TrimSpace(field), "=")
+			n := number(value)
+			if !ok || n == 0 || seen[key] {
+				return false
+			}
+			seen[key] = true
+			switch key {
+			case "errors":
+				if n != verifiedErrors {
+					return false
+				}
+				o.Failed += n
+			case "failures":
+				o.Failed += n
+			case "skipped", "expected failures":
+				o.Skipped += n
+				o.Total -= n
+			default:
+				return false
+			}
+		}
+	}
+	return o.Total >= 0 && seen["errors"] == (verifiedErrors > 0)
 }

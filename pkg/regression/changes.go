@@ -10,9 +10,10 @@ import (
 // TestChanges is local to one recording. The recorder sends only a
 // test_scope verdict, not test names, module names or source text.
 type TestChanges struct {
-	GoTests     GoTests             `json:"go_tests,omitempty"`
-	PythonTests PythonTests         `json:"python_tests,omitempty"`
-	DenoTests   map[string][]string `json:"deno_tests,omitempty"`
+	GoTests       GoTests             `json:"go_tests,omitempty"`
+	PythonTests   PythonTests         `json:"python_tests,omitempty"`
+	DenoTests     map[string][]string `json:"deno_tests,omitempty"`
+	PythonSources []string            `json:"python_sources,omitempty"` // Control only, never on the Hub receipt.
 }
 
 // Empty reports whether this request needs no case-level checks.

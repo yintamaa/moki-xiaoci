@@ -7,7 +7,7 @@
 | ID | 标题 | 状态 | 优先级 | Owner | 最近更新 | 上下文 | 验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | TASK-206 | 手机检查更新的入口、反馈与跨端复验 | in_progress | P1 | agent | 2027-01-02 | [context](context/TASK-206.md) | Android 0.6.13 正式发布，签名覆盖保留配对和草稿，iOS 缺设备与运行时 |
-| TASK-205 | 补齐复核依据、执行环境、结构化回执和项目定位 | in_progress | P0 | agent | 2027-01-01 | [context](context/TASK-205.md) | 扩到四仓十二题，复查规划隔离、复核重叠、回归强度与运行环境，跨场景漏判、执行器和实机仍有缺口 |
+| TASK-205 | 补齐复核依据、执行环境、结构化回执和项目定位 | in_progress | P0 | agent | 2027-01-02 | [context](context/TASK-205.md) | 四仓十二题外另封存四题，复查旧版抛错、测试遗漏和连续迭代中的经验取用，执行器和实机仍有缺口 |
 | TASK-204 | 技术文档目录与小刺的消息托管、语气学习 | completed | P1 | agent | 2027-01-01 | [context](context/TASK-204.md) | [目录](../docs/tech/README.md)和[首篇](../docs/tech/autoreply.md)以小刺为准，实测删承诺和删客套话会学到相同偏好，验证自动回复的适用范围 |
 | TASK-203 | 飞书快捷指令、引用与原话题代答 | in_progress | P0 | agent | 2027-01-01 | [context](context/TASK-203.md) | 本机已上线本人前缀、结构化提及、引用续问与授权回复。双版隔离插件和 Android 通过，正式飞书账号和 iOS 界面待验 |
 | TASK-202 | 飞书消息托管与本人语气学习 | in_progress | P0 | agent | 2026-12-31 | [context](context/TASK-202.md) | 已上线单会话观察、确认和有限自动回复。Android、真实模型与离线插件验证。缺正式飞书接入、真实回执和 iOS 界面 |

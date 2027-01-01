@@ -57,6 +57,9 @@ func TestCounterexampleUsesExactTestsAndUnchangedBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer q.Close()
+	if !slices.Equal(q.Modified, []string{"impl.py"}) {
+		t.Fatalf("modified source files: %q", q.Modified)
+	}
 	if _, err = c.Control(ctx, path, base, head); err == nil {
 		t.Fatal("reused previous checkout")
 	}

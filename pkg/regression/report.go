@@ -69,7 +69,17 @@ func InspectTests(log string, exit int, files []string) Observation {
 
 // Inspect checks the same frozen declarations on both revisions.
 func (c TestChanges) Inspect(log string, exit int, files []string) Observation {
-	o := c.inspectTests(log, exit, files)
+	return c.inspect(log, exit, files, "")
+}
+
+// InspectControl additionally ties exception tracebacks to the isolated
+// checkout. Neither paths nor exception messages leave the recorder.
+func (c TestChanges) InspectControl(log string, exit int, files []string, root string) Observation {
+	return c.inspect(log, exit, files, root)
+}
+
+func (c TestChanges) inspect(log string, exit int, files []string, root string) Observation {
+	o := c.inspectTests(log, exit, files, root)
 	if c.Empty() {
 		return o
 	}
@@ -91,7 +101,7 @@ func (c TestChanges) Inspect(log string, exit int, files []string) Observation {
 	return o
 }
 
-func (c TestChanges) inspectTests(log string, exit int, files []string) Observation {
+func (c TestChanges) inspectTests(log string, exit int, files []string, root string) Observation {
 	out := Observation{Exit: exit}
 	text := strings.ReplaceAll(ansi.ReplaceAllString(log, ""), "\r", "")
 	if exit != 0 && exit != 1 {
@@ -115,9 +125,12 @@ func (c TestChanges) inspectTests(log string, exit int, files []string) Observat
 		}
 	}
 	if setupFailure.MatchString(text) && (exit != 1 || !nestedSetupOnly(text)) {
+		if exit == 1 && root != "" && len(c.PythonSources) > 0 {
+			return c.unitExceptions(text, files, root)
+		}
 		return out
 	}
-	if result, ok := inspectPython(text, exit, files, c.PythonTests); ok {
+	if result, ok := inspectPython(text, exit, files, c.PythonTests, 0); ok {
 		return result
 	}
 	if ms := jsTests.FindAllStringSubmatch(text, -1); len(ms) > 0 {
