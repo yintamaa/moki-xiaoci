@@ -102,7 +102,7 @@ class SettingsActivity : Activity() {
                 .putExtra(WelcomeActivity.EXTRA_REVOKED, Status.rejected == prefs.hub)
                 .putExtra(WelcomeActivity.EXTRA_PAIR, true))
         }
-        button(updateLabel, actions) { checkUpdates(dark) }
+        root.addView(updateEntry(dark), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
         section("连接状态")
         if (hub.pin.isNotEmpty()) {

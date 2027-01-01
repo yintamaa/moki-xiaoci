@@ -175,6 +175,7 @@ private struct WorkbenchScreen: View {
         .sheet(isPresented: $session.openApprovals) {
             ApprovalsView(session: session)
         }
+        .sheet(isPresented: $session.openUpdate) { SourceUpdateView() }
         .sheet(isPresented: $session.openSettings, onDismiss: {
             if chooseAfterDismiss { chooseAfterDismiss = false; choose() }
             else if replaceAfterDismiss {
@@ -189,9 +190,8 @@ private struct WorkbenchScreen: View {
                         Text(session.manage ? "已获工作台管理权限" : "普通设备权限")
                         Button("切换工作台") { chooseAfterDismiss = true; session.openSettings = false }
                         Button("重新配对") { replaceAfterDismiss = true; session.openSettings = false }
-                        UpdateButton()
-                        Button("断开并移除本机配对", role: .destructive) { confirming = true }
                     }
+                    Section { UpdateButton(inForm: true) }
                     Section {
                         ForEach(session.paths.checks, id: \.path) { check in
                             LabeledContent(check.path.rawValue) {
@@ -231,6 +231,9 @@ private struct WorkbenchScreen: View {
                         } else {
                             Text("暂时无法确认电脑接收状态。")
                         }
+                    }
+                    Section {
+                        Button("断开并移除本机配对", role: .destructive) { confirming = true }
                     }
                 }
                 .navigationTitle("手机设置").navigationBarTitleDisplayMode(.inline)

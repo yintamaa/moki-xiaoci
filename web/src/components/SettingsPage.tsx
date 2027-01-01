@@ -5,7 +5,7 @@ import { DeskActions, PairingURL, HubConnections, type ConnectionCheck } from ".
 import { effortName } from "../packages/model-picker";
 import { RUNTIME_LABEL } from "../lib/task";
 import { isAndroidApp, isIOSApp } from "../lib/push";
-import { pairedPhone, phoneMenu, phoneSettings } from "../packages/phone";
+import { pairedPhone, phoneMenu, phoneSettings, phoneUpdate } from "../packages/phone";
 import { desk } from "../lib/desktop";
 import { localComputer } from "../packages/workspaces/desktop";
 import { Workspace, workspaceRecovery } from "../packages/workspaces";
@@ -14,7 +14,7 @@ import { useContext, useState, useEffect, useLayoutEffect, useRef } from "react"
 import { Setup, useConnectionStatus } from "../packages/onboarding";
 import { ProjectTools } from "./RuntimeTools";
 import { api, agentsDisabled, postJSON, req, watchNodes } from "../api";
-import { ArrowLeft, Bot, Wifi, Clock3, Gauge, Inbox, MessageSquare, QrCode, Settings2, Smartphone, Sparkles, Users, BookOpen, History } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowDownCircle, Bot, Wifi, Clock3, Gauge, Inbox, MessageSquare, QrCode, Settings2, Smartphone, Sparkles, Users, BookOpen, History } from "lucide-react";
 import { AppearancePicker } from "../packages/appearance";
 import { PushControl } from "./PushControl";
 import { ConfigForm, PreferenceFields, SettingsDirectory, durationLabel, useConfigEditor,
@@ -134,16 +134,21 @@ export function SettingsPage({ pages, value, onChange, params, settings, checkin
   const { agent, channels, agentError, channelError } = useConnectionStatus(setupProbes, !detail);
   const start = pages.find(p => p.key === value.start)?.label;
   const localTitle = mobile ? tr("手机偏好") : tr("本机偏好");
+  const update = mobile ? phoneUpdate() : undefined;
+  const updateKeywords = "检查更新 升级 版本 update upgrade version";
   const connection: SettingLink[] = [];
   if (mobile) connection.push({ title:tr("手机连接"), icon:<Smartphone/>, href:sectionLink("device"),
     hint:!paired ? tr("旧版连接") : failed ? tr("暂时无法检查权限") : manager === undefined ? tr("正在检查…") :
-      manager ? tr("已连接 · 可管理工作台") : tr("已连接 · 查看管理权限"), keywords:"配对 二维码 电脑 设备 连接状态 局域网 Tailscale 中继 心跳 检查更新 升级 版本 update upgrade version pairing QR computer device network relay" });
+      manager ? tr("已连接 · 可管理工作台") : tr("已连接 · 查看管理权限"),
+    keywords:"配对 二维码 电脑 设备 连接状态 局域网 Tailscale 中继 心跳 pairing QR computer device network relay " + (update ? "" : updateKeywords) });
   else if (pairing) connection.push({ title:tr("设备配对"), icon:<QrCode/>, href:pairing,
     hint:tr("连接手机、加入工作台或管理设备权限"), keywords:"切换 Hub 接单来源 本机接任务 来源 task source 扫码 二维码 安卓 android ios node 连接 配对码 中继 权限 局域网 Tailscale 心跳 QR code permissions network relay" });
   else if (desk.scope) connection.push({ title:tr("本机连接设置"), icon:<Wifi/>, href:localComputer,
     hint:tr("正在使用「{0}」。检查或更换本机连接的工作台。", workspace?.name), keywords:"配对 设备 电脑 连接状态 切换 工作台 权限 connection pairing permissions" });
   else connection.push({ title:tr("连接状态"), icon:<Wifi/>, href:sectionLink("paths"),
     hint:tr("查看工作台的局域网、Tailscale 和公网中继"), keywords:"网络 线路 心跳" });
+  if (update) connection.push({ title:tr("检查更新"), icon:<ArrowDownCircle/>, href:update.href, native:true,
+    hint:update.version ? tr("当前版本 {0}", update.version) : tr("手机设置"), keywords:updateKeywords });
   connection.push(
     { title:tr("AI 工具与项目"), icon:<Bot/>, href:agentLink, keywords:tr("让 AI 帮我做事 模型 设置工具") + " " + (agent?.tools.map(setupLinks.toolName).join(" ") || ""),
       hint:agentError ? tr("未能检查，点此重试") : !agent ? tr("正在检查…") : agent.state === "ready"
@@ -269,7 +274,12 @@ export function SettingsPage({ pages, value, onChange, params, settings, checkin
           <PhoneActions/>
           {!phoneMenu() && phoneSettings() && <a className="setup-primary" href={phoneSettings()}>{tr("手机设置")}</a>}
           <p>{tr("在「手机设置」中查看连接状态、管理提醒或重新配对。")}{isIOSApp() ? tr("iOS 只显示已接入的消息，不能采集其他 App 的通知和短信。") : tr("可按需选择上传的通知和短信。")}</p>
-          <p>{tr("点「手机设置 → 检查更新」。")}{isIOSApp() ? tr("iOS 0.2.2 起可检查源码版本，通过 Xcode 更新。") : tr("Android 0.4.2 起可在小刺内下载安装包。")}</p>
+          {update && <a className="setup-row" href={update.href}>
+            <ArrowDownCircle size={20} aria-hidden/>
+            <span>{tr("检查更新")}{update.version && <small>{tr("当前版本 {0}", update.version)}</small>}</span>
+            <ArrowRight size={16} aria-hidden/>
+          </a>}
+          <p>{!update && tr("点「手机设置 → 检查更新」。")}{isIOSApp() ? tr("iOS 0.2.2 起可检查源码版本，通过 Xcode 更新。") : tr("Android 0.4.2 起可在小刺内下载安装包。")}</p>
           <p>{tr("旧版无法检查更新？")}{isIOSApp()
             ? <a href={setupLinks.ios + "#检查更新"} rel="noreferrer">{tr("查看 iOS 更新步骤")}</a>
             : <><a href={setupLinks.downloads} rel="noreferrer">{tr("下载新版覆盖安装")}</a>{tr("，不要先卸载。")}</>}</p>

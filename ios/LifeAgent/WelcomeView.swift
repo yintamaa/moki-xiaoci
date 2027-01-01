@@ -407,27 +407,42 @@ struct WelcomeView: View {
 }
 
 /// Keep the welcome screen independent of the workbench and its credentials.
+private let installedVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "未知"
+
 struct UpdateButton: View {
+    var inForm = false
     @State private var showing = false
-    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "未知"
-    private let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
 
     var body: some View {
+        let title = Text("检查更新").font(.body.weight(.medium))
+        let value = Text("当前版本 " + installedVersion).font(.subheadline).monospacedDigit()
+            .foregroundStyle(.secondary)
         Button { showing = true } label: {
-            Text("检查更新 · " + version)
-                .frame(minHeight: 44).contentShape(Rectangle())
-        }
-            .accessibilityLabel("检查更新")
-            .accessibilityValue(version)
-            .sheet(isPresented: $showing) {
-                SourceUpdateView(version: version, build: build)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    title.fixedSize()
+                    Spacer(minLength: 12)
+                    value.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) { title; value }
             }
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, inForm ? 0 : 16)
+            .padding(.vertical, inForm ? 0 : 10)
+            .frame(maxWidth: .infinity, minHeight: inForm ? 44 : 54, alignment: .leading)
+            .background {
+                if !inForm { RoundedRectangle(cornerRadius: 16).fill(.thinMaterial) }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("检查更新")
+        .accessibilityValue("当前版本 " + installedVersion)
+        .sheet(isPresented: $showing) { SourceUpdateView() }
     }
 }
 
-private struct SourceUpdateView: View {
-    let version: String
-    let build: String
+struct SourceUpdateView: View {
+    private let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
     @Environment(\.dismiss) private var dismiss
     @State private var message = ""
     @State private var failed = false
@@ -435,24 +450,28 @@ private struct SourceUpdateView: View {
 
     var body: some View {
         NavigationStack {
-            GeometryReader { bounds in
-                ScrollView {
-                    VStack(spacing: 18) {
-                        Text("小刺 Moki · " + version + " (" + build + ")").font(.title3.bold())
-                        if message.isEmpty {
-                            ProgressView("正在检查 iOS 源码版本…")
-                        } else {
-                            Text(message)
-                        }
-                        if failed {
-                            Button("重试") { check += 1 }.buttonStyle(.borderedProminent)
-                        }
-                        Text("请在 Mac 上获取新版源码，使用原签名和应用标识，从 Xcode 重新安装到这台设备。")
-                            .font(.callout).foregroundStyle(.secondary)
+            ScrollView {
+                VStack(spacing: 18) {
+                    VStack(spacing: 4) {
+                        Text("小刺 Moki").font(.title3.bold())
+                        Text("当前版本 " + installedVersion + " (" + build + ")")
+                            .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                            .accessibilityIdentifier("installed-version")
                     }
-                    .multilineTextAlignment(.center).padding(24)
-                    .frame(maxWidth: .infinity, minHeight: bounds.size.height)
+                    if message.isEmpty {
+                        ProgressView("正在检查 iOS 源码版本…")
+                    } else {
+                        Text(message)
+                        Button(failed ? "重试" : "再次检查") {
+                            message = ""
+                            check += 1
+                        }.buttonStyle(.bordered).controlSize(.large)
+                    }
+                    Text("请在 Mac 上获取新版源码，使用原签名和应用标识，从 Xcode 重新安装到这台设备。")
+                        .font(.callout).foregroundStyle(.secondary)
                 }
+                .multilineTextAlignment(.center).padding(24)
+                .frame(maxWidth: .infinity)
             }
             .navigationTitle("检查更新").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("关闭") { dismiss() } } }
@@ -460,7 +479,7 @@ private struct SourceUpdateView: View {
                 failed = false
                 message = ""
                 do {
-                    let current = try SourceVersion(version, build: build)
+                    let current = try SourceVersion(installedVersion, build: build)
                     let project = URL(string: "https://api.github.com/repositories/1462523931/contents/ios/LifeAgent.xcodeproj/project.pbxproj?ref=main")!
                     let latest = try await SourceVersion.latest(project: project)
                     try Task.checkCancellation()

@@ -251,7 +251,11 @@ import { VoiceDraft } from "./packages/voice-draft";
 
 仓库更名时，宿主指定不变的公开仓库编号。Android 用 `AppUpdates(repository, certificate, repositoryId, previousName)` 走 GitHub 的编号接口，只认同一所有者的新旧两个仓库名，两个附件必须同时匹配同一名称和版本。旧调用不提供编号仍只认指定名称。iOS 宿主向 `SourceVersion.latest(project:)` 传入按编号构造的 GitHub Contents 地址，包向 GitHub 请求原始工程文件。两端的版本查询都不跟随重定向。下载站使用 Actions 实际仓库名，解析清单时只信任该地址。[迁移验证](../../tasks/context/TASK-165.md)。
 
-[TASK-146](../../tasks/context/TASK-146.md) 的更新入口由本机绘制。配对、WebView 加载和 Hub 授权均不影响本机版本检查。只在点「检查更新」后访问公开源，使用不带 Hub 凭据和 Cookie 的独立客户端。Web 复用手机设置入口和安装指南，不传入 APK 地址或发起安装。
+[TASK-146](../../tasks/context/TASK-146.md) 的更新入口由本机绘制。配对、WebView 加载和 Hub 授权均不影响本机版本检查。点「检查更新」后访问公开源，使用不带 Hub 凭据和 Cookie 的独立客户端。可在原页重试或再次检查。
+
+Android 的 [MainActivity](../../android/app/src/main/java/io/github/yintamaa/lifeagent/MainActivity.kt) 在已有工作台时创建 WebView。未配对时直接进入原生欢迎页，第一次配对返回同一 Activity 后才创建。暂停、保存和销毁都要允许还没有网页的状态。iOS 也在选定工作台后才装载工作台页面。验收时从一台未配对手机打开更新，再返回并完成首次配对，检查没有提前加载网页或重复创建。
+
+[TASK-206](../../tasks/context/TASK-206.md) 新增设置搜索直达。浏览器包 [phone](../../web/src/packages/phone/index.ts) 的 `phoneUpdate()` 仅对已配对且显式声明 `LifeAgentMenu/1` 和 `LifeAgentUpdate/1` 的宿主返回链接和可选版本。版本仅用作提示。宿主传给设置目录的 `native: true` 保留原生链接点击，搜索框回车聚焦唯一匹配项。Android 0.6.13 和 iOS 0.4.12 起，在现有主框架、来源和用户手势检查内只认完整的 `life-agent://phone/update`。链接只打开本机检查页，不带版本、下载地址或安装参数。旧客户端沿用「手机连接 → 手机设置」，普通浏览器展示安装指南。独立验证用 `cd web && node --experimental-strip-types --test tests/phone.test.mjs`，整合验证见手机模拟器用例。
 
 - Android 的 [mobile 包](../../android/app/src/main/java/io/github/yintamaa/lifeagent/mobile/AppUpdates.kt) 依赖 Kotlin、`org.json` 和已有 OkHttp。用 `val policy = AppUpdates(repository, certificate)` 注入仓库名和证书 SHA-256，`val source = ReleaseDownloads(policy)` 后在工作线程调用 `source.latest()`。用 `policy.status(release, installed)` 判断，只有 `AVAILABLE` 才读 `source.update(release, installed)`。用户确认后 `source.download(update, output, progress)` 边写边核对长度和摘要。宿主提供本机与归档包信息、调用 `update.matches(archive)`、管理私有缓存和取消，在 `PackageInstaller` 写入前再次通过 `update.copyVerified(input, output)` 核验。宿主决定何时请求安装授权和展示系统确认。版本来自正式 Android Release 与 `android.json`，缺字段、签名不同或非递增版本均不能安装。
 - iOS 的 [LifeCore](../../ios/Sources/LifeCore/SourceVersion.swift) 仅依赖 Foundation。通过 `try await SourceVersion.latest(project: url)` 读取公开主线工程中唯一应用目标的 Release 配置，与 `try SourceVersion(version, build: build)` 比较。宿主提供固定 HTTPS 工程地址，读取 Bundle 并说明 Xcode 更新方式。版本字段不表示已经发布可安装包。

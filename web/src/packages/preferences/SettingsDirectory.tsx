@@ -5,7 +5,7 @@ import "./directory.css";
 
 export type SettingLink = {
   title: string; icon: ReactNode; href: string; hint: string; external?: boolean;
-  keywords?: string; fields?: string[]; badge?: string;
+  keywords?: string; fields?: string[]; badge?: string; native?: boolean;
 };
 export type Category = { title: string; links: SettingLink[]; compact?: boolean };
 
@@ -39,7 +39,9 @@ export function SettingsDirectory({ categories, query, setQuery, open }: {
           if (e.key === "Escape") clear();
           if (e.key === "Enter" && query.trim() && results.length === 1 && results[0].links.length === 1) {
             const link = results[0].links[0];
-            if (!link.external) open(link.href);
+            // The shell requires a direct user gesture on an actual link.
+            if (link.native) e.currentTarget.closest(".pref-index")?.querySelector<HTMLAnchorElement>(".pref-group a")?.focus();
+            else if (!link.external) open(link.href);
           }
         }}/>
       {query && <button type="button" aria-label={tr("清空搜索")} onClick={clear}><X size={17}/></button>}
@@ -51,7 +53,7 @@ export function SettingsDirectory({ categories, query, setQuery, open }: {
           <a key={link.href} href={link.href} target={link.external ? "_blank" : undefined}
             rel={link.external ? "noopener noreferrer" : undefined}
             onClick={e => {
-              if (link.external || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              if (link.native || link.external || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
               open(link.href);
             }}>

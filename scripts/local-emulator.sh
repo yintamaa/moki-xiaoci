@@ -64,12 +64,20 @@ trap cleanup EXIT
 emulator -avd "$name" -port "$console" -no-window -no-boot-anim -no-audio -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
 pid=$!
 bash scripts/android-ui/build.sh
-for ((i=0; i<120; i++)); do
+# An overloaded local AVD can still be starting system_server at four
+# minutes. Bound wall time, not the number of successful adb invocations.
+started=$SECONDS
+deadline=$((started + 1200))
+while ((SECONDS < deadline)); do
     kill -0 "$pid" || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
     if adb -s "$MOKI_EMULATOR_SERIAL" shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
-    sleep 2
+    if ((SECONDS - started < 60)); then sleep 3; else sleep 30; fi
 done
-adb -s "$MOKI_EMULATOR_SERIAL" shell getprop sys.boot_completed | grep -q 1
+adb -s "$MOKI_EMULATOR_SERIAL" shell getprop sys.boot_completed | grep -q 1 || {
+    echo "Android boot timed out before installation" >&2
+    tail -20 "$RUNNER_TEMP/emulator.log" >&2
+    exit 1
+}
 adb -s "$MOKI_EMULATOR_SERIAL" emu avd name | tr -d '\r' | tee "$RUNNER_TEMP/avd-name" | grep -Fx "$name"
 adb -s "$MOKI_EMULATOR_SERIAL" shell input keyevent KEYCODE_WAKEUP
 adb -s "$MOKI_EMULATOR_SERIAL" shell wm dismiss-keyguard

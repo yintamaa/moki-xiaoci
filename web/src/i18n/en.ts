@@ -149,6 +149,8 @@ export const english = {
   "安装、更新与扫码步骤": "Install, update and pair your phone",
   "在「手机设置」中查看连接状态、管理提醒或重新配对。": "In Phone settings, check your connection, manage alerts or pair again. ",
   "点「手机设置 → 检查更新」。": "Go to Phone settings → Check for updates. ",
+  "检查更新": "Check for updates",
+  "当前版本 {0}": "Current version {0}",
   "iOS 0.2.2 起可检查源码版本，通过 Xcode 更新。": "From iOS app version 0.2.2, you can check the source version. Use Xcode to update.",
   "旧版无法检查更新？": "Can’t check for updates on an older version? ",
   "下载新版覆盖安装": "Download the latest release and update in place",
