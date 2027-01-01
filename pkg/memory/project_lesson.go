@@ -11,6 +11,10 @@ import (
 )
 
 var (
+	// Documents, presentation, packaging and measurements can refer to an
+	// API without sharing the implementation problem behind a lesson.
+	lessonArtifact = regexp.MustCompile(`(?i)文档|教程|手册|词条|译文|翻译|排版|侧栏|导航|截图|图片|插图|示意图|图表|主题色|配色|高亮|性能|基准|元数据|包导出|版权|` +
+		`\b(?:docs?|documentation|manual|tutorial|translations?|layout|theme|benchmark|metadata|copyright)\b`)
 	lessonID     = regexp.MustCompile(`[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*`)
 	qualifiedID  = regexp.MustCompile(`\b[a-z_][a-z0-9_]*\.[a-z][a-z0-9_]{2,}\b`)
 	compoundID   = regexp.MustCompile(`\b[A-Za-z][a-z0-9]+(?:[_-]?[A-Z][a-z0-9]+|[_-][a-z][a-z0-9]+)+\b`)
@@ -112,7 +116,8 @@ func (q Query) matchesLesson(text, body string) bool {
 	if len(clues) == 0 && len(ids) > 0 && (q.HistoryTerm() != "" || qualifiedID.MatchString(text)) {
 		return false
 	}
-	return corroboratedLesson(text, body, clues)
+	otherArtifact := detailed && lessonArtifact.MatchString(text) && !lessonArtifact.MatchString(body)
+	return corroboratedLesson(text, body, clues, otherArtifact)
 }
 
 var typeName = map[string]string{
@@ -156,7 +161,7 @@ func shortLessonSubject(body, subject string) bool {
 	return a != b && strings.Contains(body, a) && strings.Contains(body, b)
 }
 
-func corroboratedLesson(text, body string, clues []string) bool {
+func corroboratedLesson(text, body string, clues []string, otherArtifact bool) bool {
 	// Count a shared phrase once even if FTS found several overlapping
 	// pairs or trigrams. A learned body contains at most 500 characters.
 	for _, chunk := range lessonPhrase.FindAllString(body, -1) {
@@ -171,7 +176,7 @@ func corroboratedLesson(text, body string, clues []string) bool {
 				continue
 			}
 			switch word {
-			case "行为", "检查", "通过", "验证", "测试", "回归", "保留", "返回", "保持", "避免", "处理", "成功", "失败",
+			case "增加", "新增", "用于", "具体", "行为", "检查", "通过", "验证", "测试", "回归", "保留", "返回", "保持", "避免", "处理", "成功", "失败",
 				"断言", "不能", "消息", "提示", "结果", "修改", "输入", "输出", "调用", "覆盖":
 				continue
 			}
@@ -188,6 +193,15 @@ func corroboratedLesson(text, body string, clues []string) bool {
 			// An identifier touching a Han phrase still supplies two
 			// distinct clues. Parts of a qualified name do not.
 			if (a[0] < utf8.RuneSelf) != (b[0] < utf8.RuneSelf) {
+				// A lone short term (such as 目录) next to the same API is weak
+				// evidence across topics. Two independent phrases still suffice.
+				word := a
+				if word[0] < utf8.RuneSelf {
+					word = b
+				}
+				if otherArtifact && utf8.RuneCountInString(word) < 4 {
+					continue
+				}
 				return true
 			}
 			if strings.Contains(text, a+"."+b) || strings.Contains(text, b+"."+a) {
