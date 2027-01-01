@@ -24,7 +24,12 @@ var ErrKnowledgeChanged = errors.New("需求、项目、知识或基线已变化
 
 // Release notes can contain suggested solutions even when a user has only
 // subscribed to the current checkout. Match document names, not prose.
-var releasePath = regexp.MustCompile(`(?i)(?:^|[ /\\])(?:(?:changes?|changelogs?|newsfragments|releases|release[-_ ]?notes?)[/\\]|(?:changes?|changelogs?|history|news|releases|release[-_ ]?notes?|更新日志|版本记录|发布说明)\.(?:mdx?|rst|txt|adoc)(?:$|[\s（#]))`)
+var releasePath = regexp.MustCompile(`(?i)(?:^|[ /\\])(?:` +
+	`(?:changes?|changelogs?|newsfragments|releases|release[-_ ]?notes?)[/\\]|` +
+	`(?:changes?|changelogs?|history|news|releases|release[-_ ]?notes?|更新日志|版本记录|发布说明|` +
+	// Some projects put versioned announcements next to current manuals.
+	`(?:release(?:[-_ ]?notes?)?|changelog)[-_ ]v?\d+(?:\.\d+)+(?:[-.]?(?:alpha|beta|rc)[.-]?\d*)?` +
+	`)\.(?:mdx?|rst|txt|adoc)(?:$|[\s（#]))`)
 
 func (r Reference) releaseNote() bool {
 	return r.Origin == "linked" && (releasePath.MatchString(r.Source) || releasePath.MatchString(r.Title))

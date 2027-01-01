@@ -85,7 +85,7 @@ func (r *Recorder) RequireGoTests(tests regression.GoTests) error {
 // RequireTests adds test names only to the private request. The list is
 // derived from the two commits, never from the editing agent's answer.
 func (r *Recorder) RequireTests(tests regression.TestChanges) error {
-	if len(tests.GoTests) == 0 && len(tests.PythonTests) == 0 {
+	if tests.Empty() {
 		return nil
 	}
 	data, err := read(r.root, "request.json")

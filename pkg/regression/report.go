@@ -69,8 +69,8 @@ func InspectTests(log string, exit int, files []string) Observation {
 
 // Inspect checks the same frozen declarations on both revisions.
 func (c TestChanges) Inspect(log string, exit int, files []string) Observation {
-	o := inspectTests(log, exit, files, c.PythonTests)
-	if len(c.GoTests)+len(c.PythonTests) == 0 {
+	o := c.inspectTests(log, exit, files)
+	if c.Empty() {
 		return o
 	}
 	// Unknown or unrelated runners cannot provide a matching receipt.
@@ -81,7 +81,8 @@ func (c TestChanges) Inspect(log string, exit int, files []string) Observation {
 		return Observation{Exit: exit, Interrupted: o.Interrupted}
 	}
 	c.GoTests.Check(&o, log)
-	if len(c.PythonTests) > 0 && o.Suite != "pytest" && o.Suite != "unittest" {
+	if len(c.PythonTests) > 0 && o.Suite != "pytest" && o.Suite != "unittest" ||
+		len(c.DenoTests) > 0 && o.Suite != "tap" {
 		o.TestScope = scopeMissing
 		if o.CaseSet == "" {
 			o.TestScope = scopeUnnamed
@@ -90,7 +91,7 @@ func (c TestChanges) Inspect(log string, exit int, files []string) Observation {
 	return o
 }
 
-func inspectTests(log string, exit int, files []string, edits PythonTests) Observation {
+func (c TestChanges) inspectTests(log string, exit int, files []string) Observation {
 	out := Observation{Exit: exit}
 	text := strings.ReplaceAll(ansi.ReplaceAllString(log, ""), "\r", "")
 	if exit != 0 && exit != 1 {
@@ -102,7 +103,7 @@ func inspectTests(log string, exit int, files []string, edits PythonTests) Obser
 		if setupFailure.MatchString(before+body) || strings.Contains(body, "NotCapable:") {
 			return out
 		}
-		return tap14(body, exit, files)
+		return tap14(body, exit, files, c.DenoTests)
 	}
 	// pytest -rA emits arbitrary captured stdout for passing tests. Pytester
 	// in particular includes intentionally broken inner sessions here. Keep
@@ -116,7 +117,7 @@ func inspectTests(log string, exit int, files []string, edits PythonTests) Obser
 	if setupFailure.MatchString(text) && (exit != 1 || !nestedSetupOnly(text)) {
 		return out
 	}
-	if result, ok := inspectPython(text, exit, files, edits); ok {
+	if result, ok := inspectPython(text, exit, files, c.PythonTests); ok {
 		return result
 	}
 	if ms := jsTests.FindAllStringSubmatch(text, -1); len(ms) > 0 {
@@ -159,8 +160,8 @@ func inspectTests(log string, exit int, files []string, edits PythonTests) Obser
 
 // Deno's flat TAP stream has a trailing plan and no pass/fail counters.
 // Reject interrupted, nested or mixed streams instead of guessing a count.
-func tap14(body string, exit int, files []string) Observation {
-	scope := changedTests(files, "tap")
+func tap14(body string, exit int, files []string, edits map[string][]string) Observation {
+	scope := namedScope(files, "tap", edits)
 	empty := Observation{Exit: exit}
 	o := Observation{Exit: exit, Suite: "tap"}
 	var ids []string
@@ -188,7 +189,7 @@ func tap14(body string, exit int, files []string) Observation {
 			return empty
 		}
 		skip := m[4] != ""
-		scope.record(file, "", skip, strings.EqualFold(m[1], "not ok"))
+		scope.record(file, m[3], skip, strings.EqualFold(m[1], "not ok"))
 		ids = append(ids, caseID(file+"\x00"+m[3], skip))
 		if skip {
 			o.Skipped++

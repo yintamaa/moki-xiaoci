@@ -83,7 +83,7 @@ func inspectPython(text string, exit int, files []string, edits PythonTests) (Ob
 		body, _, _ := strings.Cut(text[:pos[0]], "\n======================================================================")
 		cases = unitCases.FindAllStringSubmatch(body, -1)
 		// subTest failures count separately but their parent runs once.
-		scope = pythonScope(files, out.Suite, edits)
+		scope = namedScope(files, out.Suite, edits)
 		for _, sub := range subFailures.FindAllString(body, -1) {
 			failed++
 			scope.unit(strings.TrimSpace(sub), false, true)
@@ -91,7 +91,7 @@ func inspectPython(text string, exit int, files []string, edits PythonTests) (Ob
 	} else {
 		pos := py[len(py)-1]
 		out.Suite = "pytest"
-		scope = pythonScope(files, out.Suite, edits)
+		scope = namedScope(files, out.Suite, edits)
 		out = pythonOrJS(out, pytest.FindStringSubmatch(text[pos[0]:pos[1]])[1])
 		body := text[:pos[0]]
 		if section := pyFailures.FindStringIndex(body); section != nil {

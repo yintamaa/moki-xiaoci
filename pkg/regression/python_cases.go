@@ -2,7 +2,6 @@ package regression
 
 import (
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -16,13 +15,9 @@ func (p PythonTests) Add(file, old, current string) {
 	if p == nil || !strings.HasSuffix(file, ".py") {
 		return
 	}
-	before := pythonDefinitions(old)
-	for name, body := range pythonDefinitions(current) {
-		if body != "" && before[name] != body {
-			p[file] = append(p[file], name)
-		}
+	if names := appendChanges(p[file], pythonDefinitions(old), pythonDefinitions(current)); len(names) > 0 {
+		p[file] = names
 	}
-	slices.Sort(p[file])
 }
 
 var (

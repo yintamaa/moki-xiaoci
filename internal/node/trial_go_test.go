@@ -39,6 +39,8 @@ func TestRecorderBindsGoCasesToBothGitVersions(t *testing.T) {
 	write("main_test.go", first)
 	const original = "def test_same(): pass\n"
 	write("test_sample.py", original)
+	const denoOriginal = `Deno.test("same", fn);` + "\n"
+	write("sample_test.ts", denoOriginal)
 	git("add", ".")
 	git("-c", "user.name=Test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-m", "test base")
 	q := ManagedRequest{Base: git("rev-parse", "HEAD"), TrialFiles: []string{"main_test.go", "extra_test.go"}}
@@ -46,6 +48,7 @@ func TestRecorderBindsGoCasesToBothGitVersions(t *testing.T) {
 	write("main_test.go", first+"func TestNew(t *testing.T){if sample()!=42{t.Fatal()}}\n")
 	write("extra_test.go", "package example\nimport \"testing\"\nfunc TestMore(t *testing.T){if sample()==0{t.Fatal()}}\n")
 	write("test_sample.py", original+"def test_new(): pass\n")
+	write("sample_test.ts", denoOriginal+`Deno.test("current", fn);`)
 	head, _, err := c.Seal(ctx, q.Base)
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +57,13 @@ func TestRecorderBindsGoCasesToBothGitVersions(t *testing.T) {
 	// An edit after the seal cannot change the expected list.
 	write("extra_test.go", "package example\n")
 	write("test_sample.py", original+"def test_later(): pass\n")
+	write("sample_test.ts", denoOriginal+`Deno.test("later", fn);`)
+	js := q
+	js.TrialFiles = []string{"sample_test.ts"}
+	deno, err := trialTests(ctx, c, js)
+	if err != nil || strings.Join(deno.DenoTests["sample_test.ts"], ",") != "current" {
+		t.Fatal(deno, err)
+	}
 	py := q
 	py.TrialFiles = []string{"test_sample.py"}
 	python, err := trialTests(ctx, c, py)

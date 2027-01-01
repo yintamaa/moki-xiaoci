@@ -25,7 +25,7 @@ func (o Observation) ScopeError() error {
 	case scopeUnrelated:
 		return errors.New("失败只来自其他文件或未改动的用例，无法确认改动的测试能检出问题。请核对失败原因并补充有效断言")
 	case scopeUnnamed:
-		return errors.New("缺少可核对改动文件的用例明细。请保留文件和用例名后重测，Go 在模块内按包使用 go test -count=1 -v，pytest 用 -v，unittest 用 -v，Django 用 --verbosity=2")
+		return errors.New("缺少可核对改动文件的用例明细。请保留文件和用例名后重测，Go 在模块内按包使用 go test -count=1 -v，pytest 用 -v，unittest 用 -v，Django 用 --verbosity=2，Deno 用 --reporter=tap")
 	default:
 		return errors.New("无法识别本次测试文件的执行记录")
 	}
@@ -54,12 +54,10 @@ func changedTests(files []string, suite string) fileScope {
 			}
 			required = name == "test" || name == "tests" || strings.HasPrefix(name, "test_") || strings.HasSuffix(name, "_test")
 		case "tap":
-			switch ext {
-			case ".ts", ".js", ".mts", ".mjs", ".cts", ".cjs", ".tsx", ".jsx":
-				required = name == "test" || strings.HasSuffix(name, "_test") || strings.HasSuffix(name, ".test")
-			default:
+			if !denoPath(f) {
 				continue
 			}
+			required = name == "test" || strings.HasSuffix(name, "_test") || strings.HasSuffix(name, ".test")
 		}
 		s.targets[f] = required
 	}
@@ -67,7 +65,7 @@ func changedTests(files []string, suite string) fileScope {
 }
 
 // A named method, when known, is stronger than a matching filename.
-func pythonScope(files []string, suite string, edits PythonTests) fileScope {
+func namedScope(files []string, suite string, edits map[string][]string) fileScope {
 	s := changedTests(files, suite)
 	for file, names := range edits {
 		if len(names) == 0 {
