@@ -60,7 +60,7 @@ func (n *Node) runTrial(ctx context.Context, req TurnReq, rt agent.Runtime, spec
 	args, _ := json.Marshal(append(prefix, q.Expected...))
 	instruction := "数组给出命令前缀，末尾 -- 后紧跟实际的本地测试程序和参数（含目标测试名或文件），一次运行含新增回归的测试集。每个有改动的测试文件都要实际执行用例，旧版对照须在有改动的测试文件中出现真实失败。请在项目约定允许范围内显示每条用例的名字和最终汇总，便于逐个核对。Go 用 go test -count=1 -v，pytest 用 -v --tb=short（已含 -q 时追加 -vv），unittest 用 -v，Django 用 --verbosity=2，Deno 用 --reporter=tap。保留测试范围，精简无关日志，记录上限 512 KiB。"
 	if control != nil {
-		instruction = "数组已经包含完整测试命令。逐字使用相同参数，在当前对照目录直接执行。记录器会为本次测试进程沿用候选的常用 LANG 预设，其他设置和自定义值仍需按约定保持一致。旧版返回非零可能是预期行为，核对失败用例和实际异常。"
+		instruction = "数组已经包含完整测试命令。逐字使用相同参数，在当前对照目录直接执行。记录器会为本次测试进程沿用候选的常用 LANG 预设。候选指定 PYTHONDONTWRITEBYTECODE=1 且本轮缺失时也会补齐。其他设置和自定义值仍需按约定保持一致。旧版返回非零可能是预期行为，核对失败用例和实际异常。"
 	}
 	spec.Prompt += fmt.Sprintf("\n\n本轮必须通过执行节点的测试记录器运行一次回归用例，命令参数数组为 %s。%s 使用项目指定的本地环境。涉及安装包、源码目录或子进程时，请核对实际加载的实现来自当前副本。导入了其他版本或因运行器超时缺少结果时，说明原因并返回 blocked，不算作复现。环境赋值放在记录器前，不临时切换解释器或测试选项。记录器向你显示测试输出，并记录命令参数、退出码、执行数量和部分测试设置的变量名与合并摘要，不记录变量值。节点可在本机临时比对差异项，只向工作台报告名称。保留原生审批，不得传入凭据、脚本片段或触发外部操作。禁止直接读写记录目录。缺少权限、工具不支持或未取得测试摘要时请返回 blocked。", args, instruction)
 	if err = rt.Run(ctx, spec, emit); err != nil {

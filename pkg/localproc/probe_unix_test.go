@@ -5,13 +5,33 @@ package localproc
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
 )
+
+func TestFileOwnersHonorsEarlierDeadline(t *testing.T) {
+	if _, err := exec.LookPath(SystemTool("lsof")); err != nil {
+		t.Skip("requires lsof")
+	}
+	lock := filepath.Join(t.TempDir(), "sample.lock")
+	if err := os.WriteFile(lock, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	for _, pid := range []int{0, os.Getpid()} {
+		held, err := FileOwners(ctx, []string{lock}, pid)
+		if !errors.Is(err, context.DeadlineExceeded) || held != nil {
+			t.Fatalf("expected unknown owner on timeout, got %v, %v", held, err)
+		}
+	}
+}
 
 func TestProbeCancellationIncludesLauncherChildren(t *testing.T) {
 	// The macOS Tailscale CLI can be a shell that waits for a separate

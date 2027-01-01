@@ -35,7 +35,13 @@ func FileOwners(ctx context.Context, files []string, pid int) (map[string]int, e
 	if len(files) == 0 {
 		return out, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	// A global probe walks every process, unlike a single-PID lookup.
+	// Give it room on a busy host, still bounded by the caller's deadline.
+	limit := 5 * time.Second
+	if pid == 0 {
+		limit = 8 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	args := []string{"-nP", "-Fpn"}
 	if pid > 0 {
