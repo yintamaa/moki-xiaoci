@@ -211,18 +211,21 @@ type Run struct {
 	Changes       string   `json:"changes,omitempty"`
 	ControlFiles  []string `json:"control_files,omitempty"`
 	TestOnlyFiles []string `json:"test_only_files,omitempty"`
-	Problem       string   `json:"problem,omitempty"`
-	Waiting       string   `json:"waiting,omitempty"`
-	Repairs       int      `json:"repairs"`
-	Returns       int      `json:"returns"`
-	Retries       int      `json:"retries"`
-	Interventions int      `json:"interventions"`
-	Approvals     int      `json:"approvals"`
-	CancelTask    string   `json:"cancel_task,omitempty"`
-	Predecessor   string   `json:"predecessor,omitempty"`
-	NeedsApproval bool     `json:"needs_approval,omitempty"`
-	Feedback      string   `json:"feedback,omitempty"`
-	FormatRetries int      `json:"format_retries,omitempty"`
+	// Pinned when the candidate is frozen. Older jobs keep the single
+	// review they were submitted with.
+	CompareBehavior bool   `json:"compare_behavior,omitempty"`
+	Problem         string `json:"problem,omitempty"`
+	Waiting         string `json:"waiting,omitempty"`
+	Repairs         int    `json:"repairs"`
+	Returns         int    `json:"returns"`
+	Retries         int    `json:"retries"`
+	Interventions   int    `json:"interventions"`
+	Approvals       int    `json:"approvals"`
+	CancelTask      string `json:"cancel_task,omitempty"`
+	Predecessor     string `json:"predecessor,omitempty"`
+	NeedsApproval   bool   `json:"needs_approval,omitempty"`
+	Feedback        string `json:"feedback,omitempty"`
+	FormatRetries   int    `json:"format_retries,omitempty"`
 	// Only the newest scheduled instance can own another due date.
 	Series         string `json:"series,omitempty"`
 	NextAt         int64  `json:"next_at,omitempty"`

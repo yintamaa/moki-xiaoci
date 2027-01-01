@@ -108,6 +108,11 @@ test("regression and lesson use only the latest frozen generation", () => {
     step("review","retry","invalid"),{...step("review","review"),lesson:"boundary"}];
   assert.deepEqual(verification({head:"v",steps}).map(s=>s.output),["new","red","review"]);
   assert.equal(verification({head:"v",steps}).at(-1).lesson,"boundary");
+  steps.push({...step("review","unchanged"),title:"兼容性复核",lesson:"preserve"});
+  const repaired = verification({head:"v",steps});
+  assert.deepEqual(repaired.map(s=>s.output),["new","red","review","unchanged"]);
+  assert.equal(repaired.at(-1).title,"兼容性复核");
+  assert.equal(repaired.at(-1).lesson,"preserve");
   assert.deepEqual(verification({head:"changed",steps}),[]);
   steps.push(step("freeze","v","failed"));
   assert.deepEqual(verification({head:"v",steps}),[]);

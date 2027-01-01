@@ -296,6 +296,7 @@ func TestReadOnlyScopeIsNotAnOmittedTest(t *testing.T) {
 	for _, text := range []string{
 		"本节点按职责未运行测试，实际执行结果由专门步骤核验。",
 		"这里为静态核对，未实际执行。",
+		"以下为代码推演，未实际运行：边界值 3 会走拒绝路径。",
 		"按本节点只读分工未运行测试，以上为代码与断言的核对结果。",
 		"按只读节点要求未运行测试，实际结果由专门步骤核验。",
 		"未实际运行单测，执行结果由系统独立步骤核验，此处只作静态和实现推演。",
@@ -368,6 +369,8 @@ func TestReadOnlyDisclosureStillRequiresChecks(t *testing.T) {
 		concrete + "旧版测试失败，候选仍然失败。", concrete + "本次复核发现候选未运行测试。",
 		concrete + "静态核对表明外层单测未实际执行。", concrete + "这里只能静态核对，未实际执行，当前实现与预期不符。",
 		concrete + "本次测试记录没有执行结果，未执行测试。",
+		concrete + "以下为代码推演，未实际运行：候选仍能复现原问题。",
+		concrete + "以下为代码推演，未实际运行：外层测试未执行。",
 	} {
 		if r.coverage(Review, s) == nil {
 			t.Error("accepted: ", s)

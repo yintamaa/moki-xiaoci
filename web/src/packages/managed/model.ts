@@ -41,6 +41,8 @@ export type Run = Progress & Demand & {
   directory?: string; branch?: string; changes?: string; feedback?: string; cancel_task?: string;
   report_from?: number;
   control_files?: string[];
+  test_only_files?: string[];
+  compare_behavior?: boolean;
   predecessor?: string; retries: number;
 };
 export type Reference = {id: string; updated: number; origin: "workspace" | "saved" | "linked"; development_only?: boolean; title: string; source: string; text: string};

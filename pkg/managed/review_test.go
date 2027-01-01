@@ -103,3 +103,100 @@ func TestItemizedReviewReceipt(t *testing.T) {
 		}
 	}
 }
+
+func TestReworkGetsIndependentCompatibilityReview(t *testing.T) {
+	r := comparison(t)
+	runTests := func() {
+		r.Step().Observation = sample(false)
+		result(&r, decision(&r, "pass"))
+		r.Step().Observation = sample(true)
+		result(&r, strings.Replace(`{"status":"reproduced","version":"VERSION","evidence":"旧实现覆盖了原有文件"}`, "VERSION", r.Head, 1))
+	}
+	runTests()
+	result(&r, `{"status":"rework","version":"candidate","evidence":"前一轮的具体建议"}`)
+	if r.Step().Kind != Execute || !strings.Contains(r.Prompt(), "前一轮的具体建议") {
+		t.Fatal("lost objections")
+	}
+	result(&r, "根据建议重新交付")
+	r.Begin(start, "freeze")
+	r.Head = "repaired"
+	r.Step().Version = r.Head
+	if !r.SetControl(true, []string{"test_files.py"}, start) {
+		t.Fatal(r.Problem)
+	}
+	r.Complete("frozen", start)
+	runTests()
+	first := `{"status":"pass","version":"repaired","checks":[{"item":1,"probe":"相同文件名下写入两段数据","observed":"旧数据保留并成功读取新文件"}]}`
+	second := `{"status":"pass","version":"repaired","checks":[{"item":1,"probe":"同一输入发送两次，中间取消写入","observed":"核对基线与本版的回滚和读取分支，原始内容都保留"}]}`
+	result(&r, first)
+	if r.Step().Kind != Review || r.Evidence() == nil {
+		t.Fatal("missing second review gate")
+	}
+	keep, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyRun := func() Run {
+		var c Run
+		if err := json.Unmarshal(keep, &c); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	for _, bad := range []string{"前一轮的具体建议", "旧数据保留并成功读取新文件", "根据建议重新交付", "相同文件名下写入两段数据"} {
+		if strings.Contains(r.Prompt(), bad) {
+			t.Fatal("prior judgement in prompt", bad)
+		}
+	}
+	if worker, read := r.Role(); worker != r.Project.Reviewer || !read || !strings.Contains(r.Prompt(), "基线原本正确") {
+		t.Fatal("expected a separate read-only comparison")
+	}
+	for _, variant := range []string{"task", "duplicate", "invalid", "stale", "missing", "retry", "conflict", "rework", "blocked"} {
+		t.Run(variant, func(t *testing.T) {
+			v := copyRun()
+			original := v.Current - 1
+			if variant == "retry" {
+				result(&v, "invalid")
+				if v.Step().Kind != Review || !strings.Contains(v.Prompt(), "基线原本正确") {
+					t.Fatal("retry lost role")
+				}
+			}
+			if variant == "rework" || variant == "blocked" {
+				result(&v, strings.Replace(`{"status":"VERDICT","version":"repaired","evidence":"本版在取消写入时丢失旧文件"}`, "VERDICT", variant, 1))
+				if v.Evidence() == nil || variant == "blocked" && v.State != Blocked || variant == "rework" && (v.Repairs != 2 || v.Step().Kind != Execute) {
+					t.Fatal("lost counterexample", variant)
+				}
+				return
+			}
+			if variant == "duplicate" {
+				result(&v, first)
+			} else {
+				result(&v, second)
+			}
+			switch variant {
+			case "task":
+				v.Steps[original].Task = v.Previous(Review).Task
+			case "invalid":
+				v.Steps[original].State = "invalid"
+			case "stale":
+				v.Steps[original].Version = "original"
+			case "missing":
+				v.Steps[original].Proof = nil
+			case "conflict":
+				v.Steps[original].Proof.Checks[0].Observed = "本版未验证"
+			case "retry":
+				if err := v.Evidence(); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if v.Evidence() == nil {
+				t.Fatal("accepted invalid second opinion", variant)
+			}
+		})
+	}
+	result(&r, second)
+	if err := r.Evidence(); err != nil || r.Step().Kind != Verify {
+		t.Fatal("valid comparison", err)
+	}
+}

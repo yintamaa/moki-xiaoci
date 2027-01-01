@@ -56,10 +56,10 @@ var (
 	// "skipped". Leave the surrounding assertions and findings intact.
 	skipDiagnostic = regexp.MustCompile(`(?i)((?:要求|断言|预期)[^。；;\n]{0,30}跳过[^。；;\n]{0,30}(?:匹配|比对|原因)[ \t]*[a-z_][a-z_-]{0,48} )skipped\b`)
 	unreproduced   = regexp.MustCompile(`(?i)(?:未|没(?:有)?|无法|不能)(?:能|实际|成功)?(?:复现|重现|确认|证明|执行|运行)|证据不足|无关(?:失败|错误)|\b(?:unrelated failure|not (?:reproduced|confirmed|run)|inconclusive|could not reproduce)\b`)
-	reviewScope    = regexp.MustCompile(`本(?:节点|次|轮|人|复核)|只读(?:代码|审查|复核|节点分工)|按(?:分工|职责|复核节点限制)|静态(?:核对|复核|检查|分析|审查)|实现推演|由(?:系统独立|独立|专门)步骤核验|(?i)\b(?:I|read.only reviewer)\b`)
+	reviewScope    = regexp.MustCompile(`本(?:节点|次|轮|人|复核)|只读(?:代码|审查|复核|节点分工)|按(?:分工|职责|复核节点限制)|静态(?:核对|复核|检查|分析|审查|推演)|(?:代码|实现)推演|由(?:系统独立|独立|专门)步骤核验|(?i)\b(?:I|read.only reviewer)\b`)
 	// The reviewer may describe their own method, never excuse an actual
 	// runner omission. Require a first-person subject or a separate clause.
-	noRerun        = regexp.MustCompile(`(?:^|[，,（(；;：:]|本人|本次|本轮|本节点|按分工|职责|只读复核|(?:只读|节点|复核){1,3}(?:分工|要求|约束|限制))[ \t]*未(?:实际|再|另行|重复|自行)?(?:执行|运行|重跑)(?:测试|代码|单测)?(?:[，,）)；;]|$)|(?i)\b(?:I|read.only reviewer) did not (?:re)?run (?:the )?tests\b`)
+	noRerun        = regexp.MustCompile(`(?:^|[，,（(；;：:]|本人|本次|本轮|本节点|按分工|职责|只读复核|(?:只读|节点|复核){1,3}(?:分工|要求|约束|限制))[ \t]*未(?:实际|再|另行|重复|自行)?(?:执行|运行|重跑)(?:测试|代码|单测)?(?:[，,）)；;：:]|$)|(?i)\b(?:I|read.only reviewer) did not (?:re)?run (?:the )?tests\b`)
 	runnerOmission = regexp.MustCompile(`(?:候选|外层|执行节点|运行器|项目测试|测试记录|实际用例|本版|测试套件)[^。；;\n]{0,40}未(?:实际|再|另行|重复|自行)?(?:执行|运行|重跑)`)
 	oldFailure     = regexp.MustCompile(`(?i)(旧(?:版|代码|实现)|基线|原实现|\b(?:old|baseline)\b)([^。；，,;\n]{0,120}?)(测试失败|用例失败|\b(?:setup|teardown)\b[ \t]*尚未执行|\b(?:tests? failed|[1-9][0-9]* failed)\b)`)
 	currentFinding = regexp.MustCompile(`(?i)候选|交付|新版|新实现|当前|更新后|修复后|仍|还是|依然|但|而|复核|\b(?:new|current|candidate|still|but)\b`)
@@ -127,9 +127,12 @@ func (r *Run) coverage(kind, text string) error {
 					sentences[j] = ""
 					continue
 				}
-				if noRerun.MatchString(sentence) && reviewScope.MatchString(sentence) && !runnerOmission.MatchString(sentence) {
-					residue := noRerun.ReplaceAllString(sentence, "")
-					if !evidence.Conflict(residue) {
+				if span := noRerun.FindStringIndex(sentence); span != nil && reviewScope.MatchString(sentence) && !runnerOmission.MatchString(strings.ReplaceAll(sentence, "本版观察：", "")) {
+					// Keep the actual derivation following a short method
+					// disclosure so its contents are still checked.
+					if strings.HasSuffix(sentence[:span[1]], "：") && strings.Contains(sentence[:span[0]], "推演") && strings.TrimSpace(sentence[span[1]:]) != "" {
+						sentences[j] = sentence[:span[0]] + "：" + sentence[span[1]:]
+					} else if !evidence.Conflict(noRerun.ReplaceAllString(sentence, "")) {
 						sentences[j] = ""
 					}
 				}
@@ -205,6 +208,13 @@ func (r *Run) SetControl(source bool, files []string, now time.Time) bool {
 	}
 	r.ControlFiles = slices.Clone(files)
 	r.Steps = slices.Insert(r.Steps, r.Current+2, stage(ControlTest, "旧版回归对照"))
+	// Replacing a previously reviewed patch can fix the reported input
+	// while breaking a different one. Spend a second review only on such
+	// repairs, never on a formatting retry or an unreviewed first version.
+	if previous := r.Previous(Review); previous != nil && (previous.State == "rejected" || previous.State == "passed") {
+		r.CompareBehavior = true
+		r.Steps = slices.Insert(r.Steps, len(r.Steps)-1, stage(Review, "兼容性复核"))
+	}
 	return true
 }
 

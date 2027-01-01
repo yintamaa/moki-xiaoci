@@ -54,7 +54,7 @@ function Evidence({r, source, canManage}: {r: Run; source: Source; canManage: bo
       <summary>{s.title}</summary><div className="mg-prose">{s.output}</div>
     </details>)}
     {r.head && evidence.map((s,i) => <details key={s.kind+i} open={s.state!=="passed" || r.state==="ready"}>
-      <summary>{s.kind==="review" ? tr("独立只读复核") : s.kind==="receipt" ? tr("平台回执") : s.kind==="control" ? tr("旧版回归对照") : tr("Agent 测试记录")} · {stepLabel(s)}</summary>
+      <summary>{s.kind==="review" ? tr(s.title || "独立只读复核") : s.kind==="receipt" ? tr("平台回执") : s.kind==="control" ? tr("旧版回归对照") : tr("Agent 测试记录")} · {stepLabel(s)}</summary>
       {s.kind==="receipt" && <code>{r.project.check} · {s.operation}</code>}
       {s.observation && <p className="mg-hint">
         {s.observation.suite ? tr("{0} · 执行 {1} 例 · 失败 {2} · 退出码 {3}", s.observation.suite, s.observation.total, s.observation.failed, s.observation.exit) : tr("未识别完整测试摘要 · 退出码 {0}", s.observation.exit)}
@@ -69,7 +69,7 @@ function Evidence({r, source, canManage}: {r: Run; source: Source; canManage: bo
         {tr("测试环境")} · <code>{s.observation.environment.join(", ")}</code>
       </p>}
       <div className="mg-prose">{s.output}</div>
-      {s.kind==="review" && s.lesson && s.state==="passed" && <>
+      {s.kind==="review" && s.lesson && s.state==="passed" && s===evidence[evidence.length-1] && <>
         <h4>{tr("项目经验")}</h4>
         <p className="mg-prose">{s.lesson}</p>
         {r.state==="ready" && <p className="mg-hint">{tr("验收时若已开启自动记忆，将按项目保存这条经验。")}</p>}
@@ -88,7 +88,7 @@ function Timeline({r, names, peek}: {r: Run; names: Names; peek: (id: string) =>
         <Icon size={16} aria-hidden/>
         <div>
           <div className="mg-top">
-            <strong>{s.title}</strong>
+            <strong>{s.kind==="review" ? tr(s.title) : s.title}</strong>
             <span className="mg-hint">{stepLabel(s)}</span>
           </div>
           <div className="mg-inline mg-hint">

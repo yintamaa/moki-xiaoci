@@ -152,6 +152,8 @@ export const managed = {
   "报告摘要值": "Report digest",
   "候选提交": "Candidate commit",
   "独立只读复核": "Independent read-only review",
+  "兼容性复核": "Compatibility review",
+  "本地修复经复核退回后，重测通过还会单独检查旧版原本正常的行为。": "When a reviewer returns a local fix, a separate review checks for regressions after the new tests pass.",
   "平台回执": "Platform receipt",
   "Agent 测试记录": "Agent test record",
   "执行过程": "Run history",

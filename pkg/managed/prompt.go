@@ -69,6 +69,9 @@ func (r Run) Prompt() string {
 			if r.Project.Mode == Git {
 				instruction += "先覆盖每个验收项再下结论。对可组合的行为，查项目文档和既有测试中的约定，至少把一个既有边界和本次新场景放在同一输入下检查完整输出，分别通过不能证明组合也通过。发现问题时一次列全相互独立的可复现反例、与需求或本次改动的关联及预期和实际差异。原有问题若在本次验收范围内仍须处理。区分原有的题外限制和本次新引入的回归，未受影响的题外行为单独注明，不擅自扩大返工范围。"
 				instruction += "直接查看基线到交付版本的完整 git diff，核对实现调用链、新旧行为和断言能否检出原缺陷，不能以测试数量代替覆盖。你只负责只读审查和推演边界。测试运行由专门步骤核验，不启动需要写临时文件的命令，不声称自己已运行。验证用例是否充分时描述输入、断言和行为差异。"
+				if r.compatibilityStep() {
+					instruction += "本次重点检查基线原本正确而改动后可能变错的行为。先由实现差异找出改变了哪些判定或写入规则，构造与新增测试不同的输入，再核对测试。针对不同输入被归为同类、重复出现、次序互换或多次写入，选最贴合变更的情形，把所有原本应保留的信息逐项对比。用最小反例推演基线与本版的完整结果，考虑遍历顺序和重复调用。不得仅重述新测试。在各项 observed 中分别说明原有行为、本版行为和差异。即使原题示例通过，新增的兼容性退化也应返工。"
+				}
 				if r.recordedTests() && len(r.TestOnlyFiles) > 0 {
 					instruction += "只交付测试。测试实际执行由系统独立核验，不提供结果。请按原要求核对新增的输入、预期和断言，推演哪些不完整的实现能通过这些断言，不得假设已验证旧版失败。"
 				} else if len(r.ControlFiles) > 0 && r.CheckControl() == nil {
@@ -77,7 +80,7 @@ func (r Run) Prompt() string {
 			}
 		}
 		if s.Kind == Review && s.Proof != nil {
-			instruction += fmt.Sprintf(`只输出一个 JSON 对象。通过用 {"status":"pass","version":%q,"checks":[{"item":1,"probe":"反例输入","observed":"本版观察"}]}。示例仅示意结构。共 %d 项，checks 按原标准顺序逐项给出，item 从 1 开始，每项恰好一次。probe 写具体输入和预期，主动改变题中样例的数值、组合或边界以检验只修了一部分的情况。observed 写本版实现与断言对此输入的具体表现，区分推演和实测。不要在通过依据中混写旧版故障、执行节点分工或测试汇总。每个字段均单行，总计不超过 4000 字。若能返工修复，只返回 {"status":"rework","version":%q,"evidence":"反例、预期、实际结果与影响"}。若缺证据或条件则将 status 改为 blocked 并说明原因。不得混用 checks 和 evidence。`, r.Head, len(requirements(r.Criteria)), r.Head)
+			instruction += fmt.Sprintf(`只输出一个 JSON 对象。通过用 {"status":"pass","version":%q,"checks":[{"item":1,"probe":"反例输入","observed":"本版观察"}]}。示例仅示意结构。共 %d 项，checks 按原标准顺序逐项给出，item 从 1 开始，每项恰好一次。probe 写具体输入和预期，主动改变题中样例的数值、组合或边界以检验只修了一部分的情况。observed 写本版实现与断言对此输入的具体表现，此处是只读推演，直接给出依据。不要在通过依据中混写执行分工、自己没有重跑的说明或测试汇总。确实发现漏测或回归应改用 blocked 或 rework。每个字段均单行，总计不超过 4000 字。若能返工修复，只返回 {"status":"rework","version":%q,"evidence":"反例、预期、实际结果与影响"}。若缺证据或条件则将 status 改为 blocked 并说明原因。不得混用 checks 和 evidence。`, r.Head, len(requirements(r.Criteria)), r.Head)
 		} else {
 			instruction += fmt.Sprintf("只输出 JSON {\"status\":\"pass\",\"version\":%q,\"evidence\":\"具体操作、依据和结论\"}。status 仅限 pass（有完整依据）、rework（返工可修复，给出反例）或 blocked（缺少权限、条件或证据）。version 必须原样返回，evidence 不超过 4000 字，不能只写通过。", r.Head)
 			if count := len(requirements(r.Criteria)); count > 1 {

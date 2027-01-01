@@ -293,7 +293,7 @@ func (r *Run) rework(reason string) {
 	r.Steps = append(r.Steps, s)
 	r.testStages()
 	r.Feedback = reason
-	r.ControlFiles, r.TestOnlyFiles = nil, nil
+	r.ControlFiles, r.TestOnlyFiles, r.CompareBehavior = nil, nil, false
 	r.Head, r.Changes, r.Waiting, r.Problem = "", "", "", ""
 	r.State, r.ReadyAt, r.FormatRetries = Running, 0, 0
 }
@@ -339,6 +339,13 @@ func (r *Run) Evidence() error {
 		kinds = append(kinds, Receipt)
 	}
 	kinds = append(kinds, Review)
+	var lastReview *Step
+	if r.CompareBehavior {
+		if len(r.ControlFiles) == 0 {
+			return errors.New("兼容性复核缺少对应版本的回归对照")
+		}
+		kinds = append(kinds, Review)
+	}
 	// Only the latest generation counts. Even if a repair resulted in the
 	// identical commit, never borrow an old test or review from before it.
 	need := len(kinds) - 1
@@ -360,6 +367,12 @@ func (r *Run) Evidence() error {
 		if s.Kind != kinds[need] || s.State != "passed" || s.Version != r.Head || s.Output == "" ||
 			s.Kind == Receipt && s.Operation == "" {
 			break
+		}
+		if s.Kind == Review && r.CompareBehavior {
+			if s.Task == "" || s.Proof == nil || lastReview != nil && (lastReview.Task == s.Task || lastReview.Output == s.Output) {
+				return errors.New("需由两次独立的只读复核分别提供当前版本的核查依据")
+			}
+			lastReview = &r.Steps[i]
 		}
 		if s.Kind == Test || s.Kind == Review {
 			if s.Proof != nil {

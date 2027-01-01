@@ -45,7 +45,9 @@ else:
     log = Path("turns.jsonl")
     turns = [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
     if args[:2] == ["thread", "list"]:
-        print(json.dumps([dict(threadId=t[0], status="idle") for t in turns]))
+        # The ledger contains every turn. The CLI lists each thread once.
+        threads = dict.fromkeys(t[0] for t in turns)
+        print(json.dumps([dict(threadId=tid, status="idle") for tid in threads]))
     else:
         label = Path("machine").read_text()
         prompt = re.findall(r"probe-[a-z]+", sys.stdin.read())[-1]

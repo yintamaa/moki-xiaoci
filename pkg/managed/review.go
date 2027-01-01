@@ -101,3 +101,21 @@ func (r *Run) renderReview(proof *ReviewProof) (string, error) {
 	}
 	return strings.Join(lines, "\n"), nil
 }
+
+// compatibilityStep uses only the progress cursor. It does not forward the
+// earlier decision, probe, test receipt or repair instructions to the model.
+func (r *Run) compatibilityStep() bool {
+	if !r.CompareBehavior {
+		return false
+	}
+	for i := r.Current - 1; i >= 0; i-- {
+		s := &r.Steps[i]
+		if s.Kind != Review {
+			break
+		}
+		if s.State == "passed" {
+			return true
+		}
+	}
+	return false
+}
