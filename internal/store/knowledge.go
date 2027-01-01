@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	kb "github.com/yintamaa/life-agent/internal/knowledge"
 	"github.com/yintamaa/life-agent/pkg/memory"
 )
 
@@ -217,12 +218,19 @@ func knowledgeHits(ctx context.Context, db recordReader, text string, plan memor
 		if !plan.Worker || len(plan.Projects) != 1 || plan.Projects[0] == "" {
 			return nil, nil
 		}
-		const enabled = `s.disabled=0 AND s.kind NOT IN ('codebase','codebase_repo')`
+		enabled := `s.disabled=0 AND s.kind NOT IN ('codebase','codebase_repo')`
+		if plan.HistoryOnly() {
+			enabled = `s.disabled=0 AND s.kind='` + kb.GitHistory + `'`
+		}
 		filter = `k.project=? AND ((k.state='active' AND r.binding=?) OR
 			(r.item IS NULL AND ((k.state='active' AND k.kind<>'偏好') OR
 			(k.state='linked' AND EXISTS(SELECT 1 FROM library_refs l JOIN library_sources s ON s.id=l.origin
 				WHERE l.item=k.id AND ` + enabled + ` AND s.project=k.project)))))`
 		include = "exact OR matched OR (binding<>'' AND kind='偏好')"
+		if plan.HistoryOnly() {
+			filter += " AND k.state='linked' AND k.kind='研发经验'"
+			include = "matched"
+		}
 		order = "(exact OR matched) DESC,binding<>'' DESC,"
 		if key := plan.HistoryTerm(); key != "" || plan.HistorySymbol != "" {
 			// A common word can fill the entire FTS window with manual pages.

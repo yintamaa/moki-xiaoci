@@ -277,3 +277,61 @@ func TestManagedKnowledgeWorkspaceDefaultsStillRequireBinding(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoryFromChinesePathHints(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	p := managed.Project{Target: managed.Target{Node: "desk", Workspace: "repo", Path: "/docs/repo"}, Mode: managed.Git}
+	src := LibrarySource{Project: p.Workspace, Kind: kb.GitHistory, Link: "https://github.com/example/repo"}
+	var err error
+	if src.ID, err = s.AddLink(ctx, src); err != nil {
+		t.Fatal(err)
+	}
+	var docs []kb.Document
+	for i := range 110 {
+		docs = append(docs, kb.Document{Path: fmt.Sprintf("docs/%d", i), Title: "assertion sequence", Text: "assertion sequence compare diff"})
+	}
+	change := func(id, title, files string) {
+		docs = append(docs, kb.Document{Path: "(history)/" + id, Title: "历史修复 · " + title, Text: "历史修复 · " + title + "\n涉及实现：" + files + "\n同次修改的测试：tests/test_assertion.py"})
+	}
+	change("chinese", "修正分页加载的缓存", "src/other.py")
+	change("wrong", "assertion sequence compare", "src/assertion/other.py、src/sequence/other.py")
+	change("partial", "assertion sequence", "src/assertion/sequenceable.py")
+	change("repeat", "assertion", "src/assertion/assertion.py")
+	change("onlytest", "assertion", "tests/assertion/test_sequence.py")
+	change("relevant", "Compare ranges", "src/assertion/compare_sequence.py")
+	if err := s.PublishLink(ctx, src, kb.Snapshot{Documents: docs}, nil); err != nil {
+		t.Fatal(err)
+	}
+	issue := managed.Demand{Title: "序列断言误判尾项", Goal: "修复示例 #100。相等断言把列表中间的插入报成尾部变化。", Criteria: "首个差异仍正确。"}
+	check := func(in managed.Demand, want bool) {
+		t.Helper()
+		refs, e := s.ManagedKnowledge(ctx, p, in)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if !want {
+			if len(refs) > 0 {
+				t.Fatalf("unrelated or disabled history appeared: %v", refs)
+			}
+			return
+		}
+		if len(refs) != 1 || refs[0].Origin != "linked" || !refs[0].DevelopmentOnly || !strings.HasSuffix(refs[0].Source, "(history)/relevant") {
+			t.Fatalf("lost a relevant implementation or widened the source set: %#v", refs)
+		}
+	}
+	check(issue, true)
+	check(managed.Demand{Goal: "修复历史排序的错误"}, false)
+	check(managed.Demand{Goal: "修复目录中涉及实现的路径显示"}, false)
+	check(managed.Demand{Goal: "修复相等断言的错误"}, false)
+	check(managed.Demand{Goal: "修复序列化时错误的断言"}, false)
+	check(managed.Demand{Goal: issue.Goal + "不要使用知识库。", Title: issue.Title}, false)
+	check(managed.Demand{Goal: "修复传输超时和重试"}, false)
+	matched, err := s.ManagedKnowledge(ctx, p, managed.Demand{Goal: "修复分页加载"})
+	if err != nil || len(matched) != 1 || !strings.HasSuffix(matched[0].Source, "(history)/chinese") {
+		t.Fatalf("lost Chinese title: %v %v", matched, err)
+	}
+	if err := s.LinkAction(ctx, src.ID, "pause"); err != nil {
+		t.Fatal(err)
+	}
+	check(issue, false)
+}

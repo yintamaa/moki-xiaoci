@@ -40,7 +40,14 @@ func (s *Store) ManagedKnowledge(ctx context.Context, p managed.Project, d manag
 func managedKnowledge(ctx context.Context, db recordReader, p managed.Project, d managed.Demand) ([]managed.Reference, error) {
 	ws := memory.NewWorkspace(p.Node, p.Workspace, filepath.Clean(p.Path))
 	plan := memory.ProjectPlan(ws, d.Title, d.Goal, d.Criteria)
-	hits, err := knowledgeHits(ctx, db, strings.Join([]string{d.Title, d.Goal, d.Criteria}, "\n"), plan, true)
+	text := strings.Join([]string{d.Title, d.Goal, d.Criteria}, "\n")
+	hits, err := knowledgeHits(ctx, db, text, plan, true)
+	if err == nil && len(hits) == 0 && p.Mode == managed.Git {
+		if fallback, ok := plan.PathHistory(text); ok {
+			plan = fallback
+			hits, err = knowledgeHits(ctx, db, text, plan, true)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

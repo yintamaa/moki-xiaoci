@@ -7,6 +7,29 @@ import (
 	"testing"
 )
 
+func TestHistoryHintsNeedDistinctCuesOnOneSource(t *testing.T) {
+	for _, q := range []string{"讨论路由与缓存", "修复路由", "修复序列化问题", "修复中文字符"} {
+		if HistoryFor(q) != nil {
+			t.Errorf("not enough distinct path cues: %s", q)
+		}
+	}
+	h := HistoryFor("修复路由缓存异常")
+	if h == nil || !slices.Equal(h.Terms(), []string{"cache", "route", "router"}) {
+		t.Fatal(h)
+	}
+	for name, want := range map[string]bool{
+		"src/router/cache.go": true, "src/route-cache.ts": true,
+		"src/router/route.ts": false, "src/router/cache/unrelated.ts": false,
+		"route/cache/route/cache/route/cache/route/cache/other.ts": false,
+		"tests/router/test_cache.py":                               false, "src/cache/router_test.go": false,
+		"vendor/cache/router.go": false, "src/cache/reroute.py": false,
+	} {
+		if got := h.Match(name); got != want {
+			t.Errorf("%s match %t", name, got)
+		}
+	}
+}
+
 func TestIssueInChineseWithoutSourceIdentifiers(t *testing.T) {
 	files := []string{"cmd/index.go", "vendor/router.go", "modules/cache/lru.go",
 		"pkg/cache/cache_key.go", "pkg/cache/key_test.go", "cache/README.md",

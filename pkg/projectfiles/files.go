@@ -3,6 +3,7 @@
 package projectfiles
 
 import (
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -216,8 +217,8 @@ func Locate(text, project string, files []string, lookup func(terms, candidates 
 // A report written entirely in Chinese may not share any identifiers
 // with an English source tree. Match complete path components, falling
 // back to a directory only if the same term isn't in a file name.
-func addPathHints(text string, files []string, buckets map[string][]ranked) {
-	terms := make(map[string]bool)
+func pathHints(text string) map[string]string {
+	terms := make(map[string]string)
 	for label, words := range map[string]string{
 		"断言": "assert assertion", "差异": "diff", "比较": "compare", "序列": "sequence",
 		"文本": "text", "字符": "text", "中文": "text", "对齐": "align", "缓存": "cache", "路由": "route router",
@@ -227,42 +228,91 @@ func addPathHints(text string, files []string, buckets map[string][]ranked) {
 	} {
 		if strings.Contains(text, label) {
 			for word := range strings.FieldsSeq(words) {
-				terms[word] = true
+				terms[word] = words
 			}
 		}
 	}
-	if (terms["compare"] || terms["assertion"]) && strings.Contains(text, "[") && strings.Contains(text, "]") {
-		terms["sequence"] = true
+	if (terms["compare"] != "" || terms["assertion"] != "") && strings.Contains(text, "[") && strings.Contains(text, "]") {
+		terms["sequence"] = "sequence"
 	}
-	if terms["compare"] && terms["text"] && strings.Contains(text, "差异") {
-		terms["assertion"] = true
+	if terms["compare"] != "" && terms["text"] != "" && strings.Contains(text, "差异") {
+		terms["assertion"] = "assert assertion"
 	}
+	if terms["serialize"] != "" {
+		delete(terms, "sequence")
+	}
+	return terms
+}
+
+// HistoryHints limits a fallback Git history search to paths with two
+// independent cues. Do not use translations to search source contents.
+type HistoryHints struct{ terms map[string]string }
+
+func HistoryFor(text string) *HistoryHints {
+	if !Coding(text) {
+		return nil
+	}
+	terms := pathHints(text)
+	first := ""
+	for _, group := range terms {
+		if first != "" && group != first {
+			return &HistoryHints{terms: terms}
+		}
+		first = group
+	}
+	return nil
+}
+
+// Terms narrows the host's search. Match still has to check each path.
+func (h *HistoryHints) Terms() []string { return slices.Sorted(maps.Keys(h.terms)) }
+
+// Match requires two different cues on one implementation path,
+// including a token in the file name. Directory mentions alone are weak.
+func (h *HistoryHints) Match(file string) bool {
+	if Class(file) != "source" {
+		return false
+	}
+	_, match := pathScore(h.terms, file)
+	return match
+}
+
+func pathScore(terms map[string]string, file string) (int, bool) {
+	name := strings.ToLower(file)
+	score := 0
+	first := ""
+	distinct := false
+	add := func(part string, weight int) {
+		if group := terms[part]; group != "" {
+			score += weight
+			if first != "" && first != group {
+				distinct = true
+			}
+			first = group
+		}
+	}
+	for _, token := range strings.FieldsFunc(strings.TrimSuffix(path.Base(name), path.Ext(name)), func(c rune) bool {
+		return c == '_' || c == '-' || c == '.'
+	}) {
+		add(token, 8)
+	}
+	filenameMatch := score > 0
+	for part := range strings.SplitSeq(path.Dir(name), "/") {
+		add(part, 1)
+	}
+	return score, filenameMatch && distinct
+}
+
+func addPathHints(text string, files []string, buckets map[string][]ranked) {
+	terms := pathHints(text)
 	if len(terms) == 0 {
 		return
-	}
-	if terms["serialize"] {
-		delete(terms, "sequence")
 	}
 	for _, f := range files {
 		kind := Class(f)
 		if kind == "" {
 			continue
 		}
-		name := strings.ToLower(f)
-		score := 0
-		for _, token := range strings.FieldsFunc(strings.TrimSuffix(path.Base(name), path.Ext(name)), func(c rune) bool {
-			return c == '_' || c == '-' || c == '.'
-		}) {
-			if terms[token] {
-				score += 8
-			}
-		}
-		for part := range strings.SplitSeq(path.Dir(name), "/") {
-			if terms[part] {
-				score++
-			}
-		}
-		if score > 0 {
+		if score, _ := pathScore(terms, f); score > 0 {
 			buckets[kind] = append(buckets[kind], ranked{f, score})
 		}
 	}

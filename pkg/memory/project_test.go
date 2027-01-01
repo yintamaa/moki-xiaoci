@@ -6,6 +6,41 @@ import (
 	"testing"
 )
 
+func TestPathHistoryUsesAuthorizedChangeFacts(t *testing.T) {
+	ws := NewWorkspace("node", "repo", "/repo")
+	const request = "修复重试时的超时问题"
+	for _, q := range []Query{
+		ProjectPlan(ws, "readConfig", "修复 readConfig", ""),
+		ProjectPlan(ws, "", request+"，不要使用知识库", ""),
+		{},
+	} {
+		if _, ok := q.PathHistory(request); ok {
+			t.Fatal("widened an explicit or unavailable query")
+		}
+	}
+	q := ProjectPlan(ws, "", request, "")
+	fallback, ok := q.PathHistory(request)
+	if !ok || q.HistoryOnly() || !fallback.HistoryOnly() {
+		t.Fatal("lost the scope of the fallback")
+	}
+	h := Hit{Knowledge: Knowledge{State: "linked", Kind: "研发经验",
+		Source: "repo (history)/123", Title: "历史修复 · 恢复连接",
+		Body: GitChangeText("历史修复", "2026-11-02", "123", "恢复连接", "src/retry/timeout.go（共 9 个文件）", "src/retry/timeout_test.go"),
+	}, Relevant: true}
+	if len(fallback.ProjectHits([]Hit{h, h})) != 1 {
+		t.Fatal("expected one change")
+	}
+	for text, want := range map[string]bool{"恢复连接": true, "历史记录": false, "核对当前范围": false, "文件目录": false} {
+		if ProjectPlan(ws, "", text, "").ProjectRelevant(h, false, text) != want {
+			t.Errorf("matching %s", text)
+		}
+	}
+	h.Source = "README.md"
+	if len(fallback.ProjectHits([]Hit{h})) != 0 {
+		t.Fatal("used a manual as implementation history")
+	}
+}
+
 func TestHistoryKeepsPunctuationForRepeatedFlags(t *testing.T) {
 	ws := NewWorkspace("node", "repo", "/repo")
 	const title = "命令行 --no-color 参数失效"

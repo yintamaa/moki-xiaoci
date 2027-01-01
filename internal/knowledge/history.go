@@ -59,7 +59,7 @@ func recentChanges(ctx context.Context, dir, version string, tracked map[string]
 		if isFix {
 			label = "历史修复"
 		}
-		body := fmt.Sprintf("%s · %s · %s\n%s\n涉及实现：%s\n同次修改的测试：%s\n只说明这些文件一起改过，需核对当前实现和回归范围。", label, date, id, title, historyPaths(src), historyPaths(tests))
+		body := memory.GitChangeText(label, date, id, title, historyPaths(src), historyPaths(tests))
 		docs = append(docs, Document{Path: "(history)/" + id, Title: label + " · " + title, Text: body})
 	}
 	return docs, nil

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yintamaa/life-agent/pkg/projectfiles"
 )
 
 type Knowledge struct {
@@ -77,6 +79,7 @@ type Query struct {
 	Projects          []string
 	Trigrams          []string
 	HistorySymbol     string // Repeated literal in a managed issue, punctuation intact.
+	pathHints         *projectfiles.HistoryHints
 	components        []string
 	componentSubject  string
 	Pairs             []Pair

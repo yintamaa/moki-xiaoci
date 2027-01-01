@@ -100,6 +100,23 @@ func ProjectPlan(ws Workspace, title, goal, criteria string) Query {
 	return q
 }
 
+// PathHistory selects only the implementation paths of authorized
+// co-change records. The host uses this pass only on an empty Git preview.
+func (q Query) PathHistory(text string) (Query, bool) {
+	if !q.Worker || q.Binding == "" || len(q.Projects) != 1 || len(q.components) > 0 || q.HistorySymbol != "" {
+		return Query{}, false
+	}
+	q.pathHints = projectfiles.HistoryFor(text)
+	if q.pathHints == nil {
+		return Query{}, false
+	}
+	q.Pairs = nil
+	q.Trigrams = q.pathHints.Terms()
+	return q, true
+}
+
+func (q Query) HistoryOnly() bool { return q.pathHints != nil }
+
 // HistoryTerm is a leading component, not every keyword in an example.
 // A matching change in the same repository is a lead for investigation.
 func (q Query) HistoryTerm() string {
@@ -115,10 +132,57 @@ func historyKey(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "_", ""), "-", "")
 }
 
+const (
+	sourceList = "\n涉及实现："
+	testList   = "\n同次修改的测试："
+)
+
+// GitChangeText keeps the indexer's existing record format. The caller
+// supplies a vetted subject and bounded lists of tracked paths.
+func GitChangeText(label, date, id, subject, sources, tests string) string {
+	return label + " · " + date + " · " + id + "\n" + subject + sourceList + sources + testList + tests +
+		"\n只说明这些文件一起改过，需核对当前实现和回归范围。"
+}
+
+// Search commit subjects and filenames, never the labels or explanatory
+// text that the Git importer appends to every co-change record.
+func historyContent(h Hit) (files, facts string, ok bool) {
+	if h.Kind != "研发经验" || h.State != "linked" || !strings.Contains(h.Source, "(history)/") {
+		return "", "", false
+	}
+	_, subject, _ := strings.Cut(h.Title, " · ")
+	_, paths, ok := strings.Cut(h.Body, sourceList)
+	if !ok {
+		return "", "", false
+	}
+	files, tests, ok := strings.Cut(paths, testList)
+	if !ok {
+		return "", "", false
+	}
+	tests, _, _ = strings.Cut(tests, "\n")
+	files, _, _ = strings.Cut(files, "（共 ")
+	tests, _, _ = strings.Cut(tests, "（共 ")
+	return files, strings.ToLower(subject + "\n" + files + "\n" + tests), true
+}
+
 // Focused results take precedence over repeated matches of incidental
 // words such as "admin" or "index" in a large manual. Never displace the
 // user's own rules or silently extend the caller's authorized result set.
 func (q Query) ProjectHits(hits []Hit) []Hit {
+	if q.HistoryOnly() {
+		for _, h := range hits {
+			files, _, ok := historyContent(h)
+			if !ok {
+				continue
+			}
+			for file := range strings.SplitSeq(files, "、") {
+				if q.pathHints.Match(file) {
+					return []Hit{h}
+				}
+			}
+		}
+		return nil
+	}
 	if len(q.components) == 0 && q.HistorySymbol == "" {
 		return hits
 	}
@@ -184,6 +248,21 @@ var shortSubject = regexp.MustCompile(`^(?:修复|检查|排查|调整|修改|�
 func (q Query) ProjectRelevant(h Hit, exact bool, text string) bool {
 	if !h.Relevant {
 		return q.WorkspaceDefault(h)
+	}
+	if !exact && len(q.components) == 0 && q.HistorySymbol == "" && !q.HistoryOnly() {
+		if _, facts, ok := historyContent(h); ok {
+			for _, term := range q.Trigrams {
+				if strings.Contains(facts, term) {
+					return true
+				}
+			}
+			for _, pair := range q.Pairs {
+				if strings.Contains(facts, pair.Text) {
+					return true
+				}
+			}
+			return false
+		}
 	}
 	if exact || h.Kind != "经验" || h.Binding == "" || !strings.HasPrefix(h.Slot, "lesson/") {
 		return true
