@@ -82,6 +82,21 @@ func TestWorkerIssueNumbersAreNotProjectSwitches(t *testing.T) {
 	}
 }
 
+func TestGenericOutcomesKeepTheSubject(t *testing.T) {
+	ws := NewWorkspace("node", "repo", "/repo")
+	q := ProjectPlan(ws, "", "页面配色", "结果符合预期，回归测试全部通过。All tests passed. Works as expected.")
+	if !slices.Contains(q.Trigrams, "面配色") || slices.Contains(q.Trigrams, "符合预") ||
+		slices.Contains(q.Trigrams, "expected") || slices.Contains(q.Trigrams, "passed") {
+		t.Errorf("generic outcomes became search terms: %+v", q)
+	}
+	q = ProjectPlan(ws, "", "修改数值处理", "边界值符合预期，检查 expectedValue 和 passedCount")
+	for _, term := range []string{"边界值", "expectedvalue", "passedcount"} {
+		if !slices.Contains(q.Trigrams, term) {
+			t.Errorf("lost subject %q in %+v", term, q)
+		}
+	}
+}
+
 func TestIssueDatesArentSearchTerms(t *testing.T) {
 	q := ProjectPlan(NewWorkspace("node", "django", "/repo"), "timesince", "Django ticket #37578 2023-01-29 到 2024-03-13", "timeuntil depth=3")
 	if !slices.Contains(q.Trigrams, "timesince") || !slices.Contains(q.Trigrams, "timeuntil") {

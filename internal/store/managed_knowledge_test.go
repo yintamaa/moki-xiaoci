@@ -140,6 +140,34 @@ func TestManagedKnowledgeScopeAndSource(t *testing.T) {
 	}
 }
 
+func TestManagedKnowledgeGenericAcceptanceIsNotATopic(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	p := managed.Project{Mode: managed.Git, Target: managed.Target{Node: "mac", Workspace: "repo", Path: "/a/repo"}}
+	ws := memory.NewWorkspace(p.Node, p.Workspace, p.Path)
+	const lesson = "calc 应核对边界值是否符合预期，不能只看测试通过。"
+	c, ok := memory.ReviewedLesson(lesson, ws)
+	if !ok {
+		t.Fatal("reviewed lesson lost before acceptance")
+	}
+	if _, err := s.Learn(ctx, "review", c); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		goal, criteria string
+		want           int
+	}{
+		{"页面配色", "行为符合预期", 0},
+		{"页面配色", "测试通过，结果符合预期", 0},
+		{"改进 calc", "行为符合预期", 1},
+		{"修改数值处理", "边界值符合预期", 1},
+	} {
+		got, err := s.ManagedKnowledge(ctx, p, managed.Demand{Goal: tc.goal, Criteria: tc.criteria})
+		if err != nil || len(got) != tc.want || len(got) > 0 && (got[0].Text != lesson || !got[0].DevelopmentOnly) {
+			t.Errorf("%+v: got %d, err=%v", tc, len(got), err)
+		}
+	}
+}
+
 func TestManagedKnowledgeLongCriteriaAndTail(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	p := managed.Project{Target: managed.Target{Node: "node", Workspace: "repo", Path: "/path"}}

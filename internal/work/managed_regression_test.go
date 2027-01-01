@@ -72,7 +72,7 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 		t.Fatal(err)
 	}
 	var edits, commands atomic.Int32
-	const lesson = "calc 返回值发生变化时，应逐一核对边界值，不能只检查大于零。"
+	const lesson = "calc 返回值发生变化时，应核对边界值是否符合预期，不能只检查大于零。"
 	rt.reply = func(s agent.Spec) string {
 		if s.SessionID != "" {
 			t.Error("unexpected session reuse")
@@ -214,7 +214,7 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 	if _, err = m.ManagedAction(ctx, r.ID, managed.Command{Revision: r.Revision, Action: "accept", Version: r.Head}); err != nil {
 		t.Fatal(err)
 	}
-	if lookup("改进 calc") != 1 || lookup("页面配色") != 0 {
-		t.Fatal("lesson scope")
+	if related, unrelated := lookup("改进 calc"), lookup("页面配色"); related != 1 || unrelated != 0 {
+		t.Fatalf("lesson scope: related=%d unrelated=%d", related, unrelated)
 	}
 }

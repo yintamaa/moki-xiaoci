@@ -91,3 +91,29 @@ func TestBoundContextDefense(t *testing.T) {
 		t.Fatal("scope/budget")
 	}
 }
+
+func TestReviewedLessonDistinguishesChecksFromQuestions(t *testing.T) {
+	ws := NewWorkspace("test", "cli", "/repo")
+	for _, text := range []string{
+		"解析器应区分缺值和显式空串，结合选项类型决定是否消费后一个参数。",
+		"递归合并时应先判断反射值能否解包，再写入匹配的键。",
+		"测试应核对结果是否保留大小写，并验证旧版能否检出该问题。",
+	} {
+		c, ok := ReviewedLesson(text, ws)
+		if !ok || c.Item.Body != text || c.Binding != ws.Key {
+			t.Errorf("lost declarative review: %q", text)
+		}
+	}
+	for _, text := range []string{
+		"是否消费后一个参数", "解析器能否保留空串", "请问应该判断是否消费",
+		"如何根据类型决定是否消费", "应该检查是否有空值？", "应检查是否有空值。能否合并",
+		"解析器应根据类别决定是否。", "应检查是否保留，为什么会丢失",
+		"应检查是否保留空值吗。", "应先判断类型，是否保留空串",
+		"不要记住解析器应判断是否有空值", "应检查口令是否为空", "按类型决定是否自动批准",
+		"临时验证是否有空值", "应检查是否保存 <html> 标签",
+	} {
+		if _, ok := ReviewedLesson(text, ws); ok {
+			t.Errorf("admitted %q", text)
+		}
+	}
+}

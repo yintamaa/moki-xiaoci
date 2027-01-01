@@ -149,6 +149,10 @@ func (q Query) WorkspaceDefault(h Hit) bool {
 
 var latinWord = regexp.MustCompile(`[a-zA-Z0-9]+`)
 
+// Remove generic outcomes before generating overlapping pairs and trigrams.
+// Keep the subject in "边界值符合预期" and all original acceptance text.
+var genericOutcome = regexp.MustCompile(`(?:行为|结果|输出|功能)?(?:符合预期|与预期一致)|(?:测试|用例)(?:全部|均|都)?通过|\b(?:works? as expected|(?:all )?tests? pass(?:ed)?)\b`)
+
 // The FTS index accepts a longer phrase as a sequence of trigrams. Query
 // "printing" as a unit instead of matching every unrelated word ending in
 // "ing". Give each field a bounded share, including the end of a long brief.
@@ -160,6 +164,7 @@ func (q *Query) addProjectTerms(field string) {
 		}
 	}
 	text := strings.ToLower(strings.Join(words, " "))
+	text = genericOutcome.ReplaceAllString(text, " ")
 	terms, pairs := 0, 0
 	add := func(word string) {
 		if strings.Trim(word, "0123456789") == "" || strings.EqualFold(word, q.Projects[0]) {

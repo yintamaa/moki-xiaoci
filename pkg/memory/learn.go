@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -197,11 +198,30 @@ func Capture(text string, ws Workspace, assistant bool) (Change, bool) {
 	return c, c.Item.Normalize() == nil
 }
 
+// In reviewed technical statements, an embedded check ("应核对结果是否…")
+// describes what to verify. Keep the stricter question rule for user turns.
+var lessonCheck = regexp.MustCompile(`(?:应|须|需要|根据|结合|依据|通过|按照)[\p{Han}\w. ,，]{0,24}(?:决定|判断|判定|检查|核对|验证|断言)[\p{Han}\w. ]{0,16}$`)
+
+func lessonQuestion(text string) bool {
+	text = strings.TrimRight(text, "。！.!")
+	for _, at := range question.FindAllStringIndex(text, -1) {
+		cue := text[at[0]:at[1]]
+		if (cue == "是否" || cue == "能否") && lessonCheck.MatchString(text[:at[0]]) {
+			next, _ := utf8.DecodeRuneInString(strings.TrimLeft(text[at[1]:], " \t"))
+			if unicode.IsLetter(next) || unicode.IsDigit(next) {
+				continue
+			}
+		}
+		return true
+	}
+	return strings.Contains(text, "请问")
+}
+
 // ReviewedLesson requires the host to check acceptance, the winning revision
 // and independent review. The complete result or task transcript never enters.
 func ReviewedLesson(text string, ws Workspace) (Change, bool) {
 	text = strings.TrimSpace(text)
-	if ws.Key == "" || utf8.RuneCountInString(text) > 500 || !EligibleSource(text) || strings.ContainsAny(text, "#<>`") || question.MatchString(text) {
+	if ws.Key == "" || utf8.RuneCountInString(text) > 500 || !EligibleSource(text) || strings.ContainsAny(text, "#<>`") || lessonQuestion(text) {
 		return Change{}, false
 	}
 	rs := []rune(strings.Join(strings.Fields(text), " "))
