@@ -88,8 +88,20 @@ func (s *outsideScanner) scanAgy(ctx context.Context, files map[string]outsideFi
 		return
 	}
 	meta := agyMetadata(ctx, s.agyDir)
+	// A joined ACP client already establishes liveness. This scan only
+	// discovers other processes. Never use it as write authorization:
+	// connectAgy and actAgy recheck exclusive ownership at the operation.
+	connected := make(map[string]bool)
 	var locks []string
 	for id := range meta {
+		if j := observed["agy:"+id]; j != nil && j.agy != nil {
+			select {
+			case <-j.done:
+			default:
+				connected[id] = true
+				continue
+			}
+		}
 		p := filepath.Join(s.agyDir, "presence", id+".lock")
 		if fileExists(p) {
 			locks = append(locks, p)
@@ -100,22 +112,23 @@ func (s *outsideScanner) scanAgy(ctx context.Context, files map[string]outsideFi
 		}
 	}
 	var held map[string]int
+	var probeErr error
 	if len(locks) > 0 {
-		var err error
-		held, err = s.held(ctx, locks, 0)
-		if err != nil {
-			return nil, nil
-		}
+		held, probeErr = s.held(ctx, locks, 0)
 	}
 	for id, m := range meta {
-		j := observed["agy:"+id]
-		ours := j != nil && j.agy != nil
+		ours := connected[id]
 		if ours {
+			// The client may have exited during the other ownership checks.
+			// Its files were not probed. Rediscover them on the next scan.
 			select {
-			case <-j.done:
-				ours = false
+			case <-observed["agy:"+id].done:
+				continue
 			default:
 			}
+		} else if probeErr != nil {
+			// Unknown owners are neither resumable nor known to be active.
+			continue
 		}
 		active := ours || held[id+".lock"] != 0 || held[id+".db"] != 0
 		if !active && s.history == nil {

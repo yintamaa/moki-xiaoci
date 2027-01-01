@@ -87,6 +87,10 @@ func verifiedFooter(text string, o *regression.Observation) string {
 	return strings.Replace(text, m[0], "", 1)
 }
 
+// Ignore only a complete statement about the candidate tester's remit.
+// This never waives the red comparison or removes findings about this run.
+var deferredControl = regexp.MustCompile(`(?m)(^|[。；;]|^[ \t]*[0-9]+[.、][ \t]*)[ \t]*(?:(?:旧版|基线)(?:实际)?对照(?:按节点分工)?由(?:后续步骤|下一步)执行[，,])?本(?:节点|轮|次)未(?:实际)?(?:执行|运行)(?:旧版|基线)(?:对照)?[ \t]*(?:[。；;]|$)`)
+
 // A read-only review is not itself a test run. Ignore an explicit statement
 // of that scope only after checking both machine observations. Preserve all
 // actual findings (including any other negative statements) for validation.
@@ -104,6 +108,9 @@ func (r *Run) coverage(kind, text string) error {
 				return errors.New("有要求执行的用例可能被跳过，请核对逐项记录和测试条件")
 			}
 			text = verifiedFooter(text, test.Observation)
+			if len(r.ControlFiles) != 0 && r.localTests() {
+				text = deferredControl.ReplaceAllString(text, "$1")
+			}
 		}
 		lines := strings.Split(text, "\n")
 		criteria := requirements(r.Criteria)

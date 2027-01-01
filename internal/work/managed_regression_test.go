@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -138,12 +139,13 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 			cmd := exec.CommandContext(ctx, exe, append([]string{"-test.run=^TestManagedRecorderChild$", "--"}, prefix[2:]...)...)
 			cmd.Dir = s.Workdir
 			cmd.Env = append(cmd.Environ(), "MOKI_TEST_RECORDER=local", "GORACE=atexit_sleep_ms=0")
+			cmd.Env = slices.DeleteFunc(cmd.Env, func(x string) bool { return strings.HasPrefix(x, "PYTHONDONTWRITEBYTECODE=") })
 			if drift {
 				cmd.Env = append(cmd.Env, "TZ=standard-zone")
 			} else if control {
 				cmd.Env = append(cmd.Env, "LANG=zh_CN.UTF-8")
 			} else {
-				cmd.Env = append(cmd.Env, "LANG=C")
+				cmd.Env = append(cmd.Env, "LANG=C", "PYTHONDONTWRITEBYTECODE=1")
 			}
 			if drift && commands.Load() == 2 {
 				// On the effective assertion, vary only the candidate's environment.
@@ -185,7 +187,7 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 				}
 				assertion = "self.assertEqual(value(), 2); self.assertIs(type(value()), int)"
 			}
-			assertion = "self.assertEqual(__import__('os').getenv('LANG'), 'C'); " + assertion
+			assertion = "self.assertEqual(__import__('os').getenv('LANG'), 'C'); self.assertEqual(__import__('os').getenv('PYTHONDONTWRITEBYTECODE'), '1'); " + assertion
 		}
 		if !hints || !strings.Contains(s.Prompt, "calc.py") {
 			t.Error("lost code location for the execution step")

@@ -25,7 +25,7 @@ type sample struct {
 	runtime      string
 	names, marks []string
 	argv         []string
-	lang         byte
+	profile      presets
 }
 
 // Prepare uses the same foreground command and one-use recorder. For a
@@ -54,8 +54,8 @@ func (c *Comparisons) Prepare(dir string, expected []string, job, base string, f
 	if err := r.root.WriteFile("local.key", prior.key, 0600); err != nil {
 		return r, nil
 	}
-	if prior.lang != 0 && slices.Equal(prior.argv, expected) {
-		saveLanguage(r.root, prior.lang)
+	if len(expected) > 0 && slices.Equal(prior.argv, expected) {
+		prior.profile.save(r.root)
 	}
 	r.compare = func(o *regression.Observation) {
 		b, err := read(r.root, "local.json")
@@ -69,7 +69,7 @@ func (c *Comparisons) Prepare(dir string, expected []string, job, base string, f
 			}
 		}
 		if len(expected) == 0 {
-			lang := takeLanguage(r.root)
+			profile := takePresets(r.root)
 			c.mu.Lock()
 			defer c.mu.Unlock()
 			if c.recent == nil {
@@ -87,7 +87,7 @@ func (c *Comparisons) Prepare(dir string, expected []string, job, base string, f
 			c.recent[job] = sample{
 				at: time.Now(), key: prior.key, runtime: o.RuntimeID,
 				names: slices.Clone(o.Environment), marks: marks,
-				argv: slices.Clone(o.Args), lang: lang,
+				argv: slices.Clone(o.Args), profile: profile,
 			}
 			return
 		}
