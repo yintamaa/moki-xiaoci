@@ -105,9 +105,8 @@ func (c *ClaudeCode) readQuota(ctx context.Context, dir string) (Quota, error) {
 
 func (a *Agy) readQuota(ctx context.Context, dir string) (Quota, error) {
 	run := func(args ...string) ([]byte, error) {
-		cmd := toolcmd.CommandContext(ctx, a.path(), args...)
+		cmd := probeCommand(ctx, a.path(), args...)
 		cmd.Dir = dir
-		cmd.WaitDelay = 250 * time.Millisecond
 		if a.ConfigDir != "" {
 			cmd.Env = append(os.Environ(), "ANTIGRAVITY_CLI_CONFIG_DIR="+a.ConfigDir)
 		}

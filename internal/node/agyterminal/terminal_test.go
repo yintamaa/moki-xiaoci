@@ -1,7 +1,6 @@
 package agyterminal
 
 import (
-	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -10,7 +9,6 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func TestAgyTerminalPair(t *testing.T) {
@@ -36,9 +34,10 @@ func TestAgyTerminalPair(t *testing.T) {
 			db = f
 		}
 	}
-	var calls atomic.Int32
+	var calls, probes atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
+			probes.Add(1)
 			if r.Header.Get("X-Antigravity-Csrf-Token") != "" {
 				t.Error("sent token in probe")
 			}
@@ -74,8 +73,9 @@ func TestAgyTerminalPair(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	// Act already limits each attempt. A shared deadline could expire during
+	// the final negative checks and make an undelivered request look denied.
+	ctx := t.Context()
 	go serve(ctx, ln, dir, os.Getpid(), "pair")
 	if err := Act(ctx, path, id, "probe", ""); err != nil {
 		t.Fatal(err)
@@ -91,9 +91,20 @@ func TestAgyTerminalPair(t *testing.T) {
 	if Act(ctx, path, id, "approve", "") == nil {
 		t.Fatal("arbitrary actions allowed")
 	}
-	lock.Close()
-	if Act(ctx, path, id, "send", "wrong") == nil || calls.Load() != 2 {
-		t.Fatal("accepted after lock loss")
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before := probes.Load()
+	if err := Act(ctx, path, id, "send", "wrong"); err != unavailable || probes.Load() <= before || calls.Load() != 2 {
+		t.Fatalf("lock loss must be checked by the live terminal: %v", err)
+	}
+	restored, err := os.Open(lock.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	if err := Act(ctx, path, id, "probe", ""); err != nil || calls.Load() != 2 {
+		t.Fatalf("probe after lock recovery: %v", err)
 	}
 }
 

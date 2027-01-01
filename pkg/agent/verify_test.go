@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Re-exec this test program as a deterministic CLI on all platforms.
@@ -105,5 +106,37 @@ func TestVerifyNativeTools(t *testing.T) {
 				t.Fatal("unexpected tool invocation")
 			}
 		})
+	}
+}
+
+// Simulate a busy host that cannot finish consuming the pipe immediately
+// after the helper exits. Keep the child and output real on every platform.
+type delayedOutput struct {
+	text strings.Builder
+}
+
+func (w *delayedOutput) Write(data []byte) (int, error) {
+	if w.text.Len() == 0 {
+		time.Sleep(450 * time.Millisecond)
+	}
+	return w.text.Write(data)
+}
+
+func TestProbeDrainsOutputAfterExit(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MOKI_VERIFY_FIXTURE", t.TempDir()+"/probe")
+	const version = "codex-cli 0.179.0"
+	t.Setenv("VERSION", version)
+	cmd := probeCommand(t.Context(), executable, "--version")
+	var out delayedOutput
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(out.text.String()) != version || cmd.WaitDelay <= 0 || cmd.WaitDelay > 3*time.Second {
+		t.Fatal("expected a complete response and bounded pipe wait")
 	}
 }

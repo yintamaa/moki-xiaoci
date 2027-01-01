@@ -190,11 +190,19 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// A short-lived CLI can exit before its output reader is scheduled.
+// Bound a pipe held open by a descendant, but never trust partial output
+// or treat ErrWaitDelay as success.
+func probeCommand(ctx context.Context, path string, args ...string) *exec.Cmd {
+	cmd := toolcmd.CommandContext(ctx, path, args...)
+	cmd.WaitDelay = 2 * time.Second
+	return cmd
+}
+
 func version(ctx context.Context, path string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cmd := toolcmd.CommandContext(ctx, path, "--version")
-	cmd.WaitDelay = 250 * time.Millisecond
+	cmd := probeCommand(ctx, path, "--version")
 	var out strings.Builder
 	cmd.Stdout = &limitedWriter{w: &out, n: 4096}
 	if err := cmd.Run(); err != nil {
