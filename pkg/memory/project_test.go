@@ -6,6 +6,39 @@ import (
 	"testing"
 )
 
+func TestProjectLessonNeedsAnIndependentSubject(t *testing.T) {
+	ws := NewWorkspace("node", "sample", "/repo")
+	h := Hit{Knowledge: Knowledge{Kind: "经验", State: "active", Project: ws.Name,
+		Body: "Windows 下 parse_args 读取空字符串选项时要检查后续位置参数，验证原始顺序。"},
+		Binding: ws.Key, Slot: "lesson/one", Relevant: true}
+	for _, tc := range []struct {
+		goal string
+		want bool
+	}{
+		{"Windows 的终端颜色不正确", false},
+		{"调整空字符串编码和编码错误提示", false},
+		{"调整位置参数位置参数的说明", false},
+		{"JSON.parse 读取配置的顺序不对", false},
+		{"parseArgsStrict 的默认行为", false},
+		{"检查 parse-args", true},
+		{"调用 cli.parseArgs 处理别名", true},
+		{"Cover the parseArgs failure path without a hint", true},
+		{"Make parse format match the other output", false},
+		{"调整空字符串选项，核对位置参数是否错乱", true},
+		{"位置参数", true},
+	} {
+		q := ProjectPlan(ws, "", tc.goal, "")
+		if q.ProjectRelevant(h, false, tc.goal) != tc.want {
+			t.Error(tc.goal)
+		}
+		manual := h
+		manual.Binding, manual.Slot = "", ""
+		if !q.ProjectRelevant(manual, false, tc.goal) || !q.ProjectRelevant(h, true, tc.goal) {
+			t.Error("manual or exact match filtered", tc.goal)
+		}
+	}
+}
+
 func TestPathHistoryUsesAuthorizedChangeFacts(t *testing.T) {
 	ws := NewWorkspace("node", "repo", "/repo")
 	const request = "修复重试时的超时问题"

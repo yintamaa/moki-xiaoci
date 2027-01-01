@@ -67,6 +67,7 @@ func ProjectPlan(ws Workspace, title, goal, criteria string) Query {
 	for _, field := range []string{goal, criteria, title} {
 		q.addProjectTerms(field)
 	}
+	q.addIdentifierSpellings(text)
 	q.components = projectfiles.Focus(text, ws.Name)
 	described := issueSymbol.FindAllString(strings.ToLower(goal), 64)
 	for _, name := range issueSymbol.FindAllString(strings.ToLower(title), 8) {
@@ -84,6 +85,13 @@ func ProjectPlan(ws Workspace, title, goal, criteria string) Query {
 		}
 		if len(ids) > 0 {
 			q.components = ids[:1]
+		}
+	}
+	// A short follow-up can arrive without a title. Prefer a single
+	// named API and its subject, using the same rules as a titled issue.
+	if len(q.components) == 0 && strings.TrimSpace(title) == "" {
+		if ids := namedAPI.FindAllString(goal, 2); len(ids) == 1 {
+			q.components = []string{strings.ToLower(ids[0])}
 		}
 	}
 	if len(q.components) > 0 {
@@ -240,11 +248,9 @@ func (q Query) ProjectHits(hits []Hit) []Hit {
 	return append(saved, selected...)
 }
 
-var shortSubject = regexp.MustCompile(`^(?:修复|检查|排查|调整|修改|改进|优化|核对|查看|处理|测试)?([\p{L}\p{N}]{2})$`)
-
 // ProjectRelevant adds a precision check only to automatically accepted
-// lessons. An isolated two-letter topic is intentional. Inside a longer
-// request, require a more specific phrase or two distinct matches.
+// lessons. An isolated short topic is intentional. Inside a longer
+// request, require a specific identifier or independent clues.
 func (q Query) ProjectRelevant(h Hit, exact bool, text string) bool {
 	if !h.Relevant {
 		return q.WorkspaceDefault(h)
@@ -267,29 +273,7 @@ func (q Query) ProjectRelevant(h Hit, exact bool, text string) bool {
 	if exact || h.Kind != "经验" || h.Binding == "" || !strings.HasPrefix(h.Slot, "lesson/") {
 		return true
 	}
-	body := strings.ToLower(h.Body)
-	const particles = "的了与和或在时"
-	for _, term := range q.Trigrams {
-		if utf8.RuneCountInString(strings.Trim(term, particles)) >= 3 && strings.Contains(body, term) {
-			return true
-		}
-	}
-	hits := 0
-	for _, p := range q.Pairs {
-		if strings.Trim(p.Text, particles) != p.Text || !strings.Contains(body, p.Text) {
-			continue
-		}
-		hits++
-		if hits >= 2 {
-			return true
-		}
-		for _, word := range strings.Fields(text) {
-			if m := shortSubject.FindStringSubmatch(strings.Trim(word, "。！？,，.?!")); m != nil && strings.EqualFold(m[1], p.Text) {
-				return true
-			}
-		}
-	}
-	return false
+	return q.matchesLesson(text, h.Body)
 }
 
 // WorkspaceDefault recognizes explicit, broadly applicable conventions.

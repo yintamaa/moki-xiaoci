@@ -364,6 +364,15 @@ func compactName(s string) string {
 	}, s)
 }
 
+// IsPlatform distinguishes a platform name from a specific component.
+func IsPlatform(name string) bool {
+	switch strings.ToLower(name) {
+	case "windows", "linux", "macos", "android", "darwin", "unix", "win32", "ios":
+		return true
+	}
+	return false
+}
+
 // Focus selects a few named components mentioned in both the title and
 // description. Common words, the project label and numeric examples carry
 // little information in a large project's archive.
@@ -392,13 +401,14 @@ func Focus(query, project string) []string {
 		if !hasBody && !pasted && !strings.ContainsAny(w, "_") && !strings.Contains(title, "."+w) && strings.ToLower(w) == w {
 			continue
 		}
-		switch k {
-		case "windows", "linux", "macos", "android", "darwin", "unix", "win32":
+		if IsPlatform(k) {
 			// A platform alone can be useful. Prefer a named component on it.
 			if platform == "" {
 				platform = k
 			}
 			continue
+		}
+		switch k {
 		case "build", "failed", "version", "when", "only", "class", "method", "help", "function", "using", "about", "into", "after", "before", "support", "update", "would", "while", "need", "change", "file", "files", "missing", "failure", "request", "example", "setup", "ticket", "make", "create", "project", "will", "invalid", "data", "default", "please", "result", "debug":
 			continue
 		}

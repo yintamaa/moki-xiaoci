@@ -54,6 +54,9 @@ var (
 	skipSubject   = regexp.MustCompile(`(?i)其中[ \t]*skipped[ \t]*调用[ \t]*pytest\.skip\b`)
 	skipParameter = regexp.MustCompile(`(?i)\b(?:test_[a-z0-9_]+\[[a-z_-]*\bskipped\b[a-z_-]*\]|fixture:skipped\b)`)
 	skipMessage   = regexp.MustCompile(`(?i)((?:保留|显示|断言|核对)[ \t]*[a-z_][a-z_ -]{0,50} )skipped([ \t]*(?:的)?(?:跳过原因|消息|提示|信息))`)
+	// A pytest.skip call can be followed by the asserted reason in
+	// plain text. Require both the inner call and the literal assertion.
+	assertedReason = regexp.MustCompile(`(?i)(\bpytest\.skip\b[ \t，,：:]+断言(?:确认)?(?:保留|显示)[ \t]+[a-z_][a-z_-]{0,48} )skipped([ \t]*(?:的)?原因)`)
 	// A literal diagnostic checked by a nested test can itself end in
 	// "skipped". Leave the surrounding assertions and findings intact.
 	skipDiagnostic = regexp.MustCompile(`(?i)((?:要求|断言|预期)[^。；;\n]{0,30}跳过[^。；;\n]{0,30}(?:匹配|比对|原因)[ \t]*[a-z_][a-z_-]{0,48} )skipped\b`)
@@ -159,6 +162,7 @@ func (r *Run) coverage(kind, text string) error {
 					return strings.ReplaceAll(strings.ToLower(id), "skipped", "跳过参数")
 				})
 				line = skipMessage.ReplaceAllString(line, "$1$2")
+				line = assertedReason.ReplaceAllString(line, "$1$2")
 				lines[i] = skipDiagnostic.ReplaceAllString(line, "${1}跳过原因")
 			}
 		}

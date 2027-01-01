@@ -150,6 +150,46 @@ func TestManagedKnowledgeScopeAndSource(t *testing.T) {
 	}
 }
 
+func TestManagedKnowledgeDistinguishesLessonsInOneRepository(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	p := managed.Project{Mode: managed.Git, Target: managed.Target{Node: "mac", Workspace: "repo", Path: "/a/repo"}}
+	ws := memory.NewWorkspace(p.Node, p.Workspace, p.Path)
+	const (
+		path   = "Windows relative 对路径进行小写转换时，字符串长度可能改变，应当检查共享盘和目标大小写。"
+		cli    = "parse_args 遇到空字符串时仍要消费选项，检查后续位置参数和开关。"
+		number = "Varint 编码不能把最大长度当成绝对下标，应检查非零起点和剩余容量。"
+	)
+	for _, text := range []string{path, cli, number} {
+		c, ok := memory.ReviewedLesson(text, ws)
+		if !ok {
+			t.Fatal("invalid fixture")
+		}
+		if _, err := s.Learn(ctx, "review", c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		goal, want string
+	}{
+		{"修复 parseArgs 在 Windows 下消费空字符串的问题。", cli},
+		{"检查 parseArgs", cli},
+		{"win32.relative 输出少了字符。", path},
+		{"Windows 下 relative 的共享盘行为", path},
+		{"复核 encodeVarint 的首个字节。", number},
+		{"用 encode_varint 再跑一次。", number},
+		{"Windows 下 encodeBase64 处理字符串的长度错误。", ""},
+		{"JSON.parse 对空字符串的解析失败。", ""},
+		{"字符串长度显示为负数。", ""},
+		{"跳过知识库，复核 encodeVarint 的首个字节。", ""},
+	} {
+		got, err := s.ManagedKnowledge(ctx, p, managed.Demand{Goal: tc.goal})
+		if err != nil || (tc.want == "" && len(got) != 0) || (tc.want != "" &&
+			(len(got) != 1 || got[0].Text != tc.want || !got[0].DevelopmentOnly)) {
+			t.Errorf("%s: got %+v, err=%v, want %q", tc.goal, got, err, tc.want)
+		}
+	}
+}
+
 func TestManagedKnowledgeGenericAcceptanceIsNotATopic(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	p := managed.Project{Mode: managed.Git, Target: managed.Target{Node: "mac", Workspace: "repo", Path: "/a/repo"}}
@@ -227,6 +267,7 @@ func TestManagedReviewNeedsMoreThanAnIncidentalPair(t *testing.T) {
 		{"闰年", 1},
 		{"检查二月", 1},
 		{"修复日期精度", 1},
+		{"日期日期", 0},
 		{"计算日期", 1},
 	} {
 		got, err := s.ManagedKnowledge(ctx, p, managed.Demand{Goal: tc.goal})
