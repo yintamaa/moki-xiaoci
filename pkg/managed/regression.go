@@ -239,6 +239,28 @@ func (r *Run) CheckControl() error {
 	return regression.Compare(*test.Observation, *control.Observation)
 }
 
+// A drift can originate in the candidate itself. After explicit confirmation
+// recheck the existing seal and collect a new pair. Do not replace the old
+// receipts, re-run the editor, or enqueue an external operation.
+func (r *Run) restartComparison(q Command) error {
+	test, control := r.Previous(Test), r.Step()
+	if !r.localTests() || len(r.ControlFiles) == 0 || len(r.TestOnlyFiles) != 0 || r.Head == "" || q.Version != r.Head ||
+		control == nil || control.Kind != ControlTest || control.State != "failed" || control.Task == "" || control.Version != r.Head ||
+		test == nil || test.State != "passed" || test.Version != r.Head || test.Task == "" || test.Task == control.Task ||
+		test.Observation == nil || control.Observation == nil || test.Observation.RuntimeID == control.Observation.RuntimeID {
+		return errors.New("仅能对测试环境不一致的当前本地版本重新对照，请刷新后核对")
+	}
+	if q.Feedback == "" {
+		return errors.New("请说明两边应使用的本地测试环境，不要填写凭据")
+	}
+	a, b := stage(Test, test.Title), stage(ControlTest, control.Title)
+	a.Instruction, b.Instruction = q.Feedback, q.Feedback
+	r.Current++
+	r.Steps = slices.Insert(r.Steps, r.Current, stage(Freeze, "复查交付版本"), a, b)
+	r.FormatRetries = 0
+	return nil
+}
+
 func (r *Run) controlResult(text string, now time.Time) {
 	var d struct {
 		Status   string `json:"status"`

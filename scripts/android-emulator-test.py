@@ -19,7 +19,10 @@ if not re.fullmatch(r"emulator-[0-9]+", serial):
 def adb(*args):
     # An input failure can echo the command (including a pairing invitation).
     stderr = subprocess.PIPE if args[:3] == ("shell", "input", "text") else None
-    return subprocess.check_output(["adb", "-s", serial, *args], timeout=30, stderr=stderr).decode("utf-8", "replace")
+    # A cold package manager may take longer than a normal UI action.
+    # Wait for the original install. Reissuing it can change the app state.
+    timeout = 180 if args[:1] == ("install",) else 30
+    return subprocess.check_output(["adb", "-s", serial, *args], timeout=timeout, stderr=stderr).decode("utf-8", "replace")
 
 
 def shell(*args):
@@ -49,7 +52,7 @@ def start_reader():
     atexit.register(proc.terminate)
     port = int(adb("forward", "tcp:0", "localabstract:" + name))
     atexit.register(adb, "forward", "--remove", f"tcp:{port}")
-    deadline = time.monotonic() + 12
+    deadline = time.monotonic() + 60
     while True:
         if proc.poll() is not None:
             raise RuntimeError("UI reader exited during startup")
@@ -72,7 +75,7 @@ def start_reader():
             time.sleep(0.15)
 
 
-def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout=45, alongside=None, occurrence=0):
+def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout=45, alongside=None, occurrence=0, boot=False):
     alternatives = label if isinstance(label, tuple) else (label,)
     end = time.monotonic() + timeout
     report = time.monotonic() + 5
@@ -83,6 +86,22 @@ def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout
             print(f"Waiting for {label!r}, {end - time.monotonic():.0f}s remaining", flush=True)
             report = time.monotonic() + 10
         nodes = snapshot(reader)
+        # A cold, CPU-constrained AVD can leave Android's System UI dialog
+        # above the first screen. Never dismiss an app failure, close a
+        # process, or repeat the action if the system stays unresponsive.
+        if boot and any(n.get("resource-id") == "android:id/alertTitle" and
+                        n.get("text") == "System UI isn't responding" for n in nodes):
+            wait = next((n for n in nodes if n.get("resource-id") == "android:id/aerr_wait" and can_tap(n, "Wait")), None)
+            if wait:
+                target = ("system-ui-wait", wait["bounds"])
+                if previous == target:
+                    left, top, right, bottom = map(int, re.findall(r"-?\d+", wait["bounds"]))
+                    shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+                    print("Waited once for Android System UI during cold boot", flush=True)
+                    boot = False
+                previous = target
+                time.sleep(0.25)
+                continue
         labels = []
         skip = occurrence
         for node in nodes:
@@ -1132,7 +1151,7 @@ def verify_paired_release():
 reader = start_reader()
 adb("install", signed_apk(previous or current) if current else "android/app/build/outputs/apk/debug/app-debug.apk")
 shell("am", "start", "-W", "-n", component)
-find("扫码连接")
+find("扫码连接", boot=True)
 legacy_welcome = previous and tuple(map(int, previous.split("."))) < (0, 6, 10)
 if not legacy_welcome:
     find("连接保存会话的工作台。进入「新建会话」后可以选执行电脑。")

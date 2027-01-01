@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chooseTarget, deliverables, verification, emptyDemand, emptyProject, groups, initialSelection, lane, sameTarget, samples, validateBatch } from "../src/packages/managed/model.ts";
+import { chooseTarget, deliverables, needsRetest, verification, emptyDemand, emptyProject, groups, initialSelection, lane, sameTarget, samples, validateBatch } from "../src/packages/managed/model.ts";
 
 const day = 86400000;
 const now = Date.UTC(2026,11,30);
@@ -99,6 +99,16 @@ test("batches require explicit goals, acceptance criteria and bounded timing",()
   for (const minutes of [4,1441,5.1,Number.NaN]) assert.equal(validateBatch([{...demand,minutes}]),"minutes");
   for (const interval of [4,43201,-1,Number.NaN]) assert.equal(validateBatch([{...demand,interval}]),"interval");
   for (const interval of [0,5,43200]) assert.equal(validateBatch([{...demand,interval}]),"");
+});
+
+test("a blocked local comparison offers a fresh pair only for different environments", () => {
+  const test = {kind:"test",state:"passed",version:"v",observation:{runtime_id:"a"}};
+  const control = {kind:"control",state:"failed",version:"v",observation:{runtime_id:"b"}};
+  const r = {project:emptyProject(),state:"blocked",head:"v",steps:[test,control],current:1,control_files:["case.py"]};
+  assert.equal(needsRetest(r),true);
+  for (const changed of [{head:"old"},{reference:"existing"},{project:{...emptyProject(),check:"provider"}},
+    {steps:[test,{...control,observation:test.observation}]},{current:0},{state:"running"},{control_files:[]}])
+    assert.equal(needsRetest({...r,...changed}),false);
 });
 
 test("regression and lesson use only the latest frozen generation", () => {

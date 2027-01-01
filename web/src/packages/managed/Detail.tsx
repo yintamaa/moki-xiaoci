@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Circle, CircleCheck, CircleX, ExternalLink, FileDiff, Pause, Play, RotateCcw, Square } from "lucide-react";
 import { tr } from "@life-agent/language/locale";
-import { deliverables, verification, type Run, type Source, type Step } from "./model";
+import { deliverables, needsRetest, verification, type Run, type Source, type Step } from "./model";
 import { chip, stamp } from "./Board";
 import { ProjectInfo, type Names } from "./Projects";
 import { Knowledge } from "./Knowledge";
@@ -123,17 +123,19 @@ export function Detail({run:r, source, names, canManage, back, peek, open, refre
   const ready = r.state==="ready", blocked = r.state==="blocked", active = r.state==="running", paused=r.state==="paused";
   const canReturn = ready || (blocked && step?.kind!=="execute" && r.steps.some(s=>s.kind==="execute" && s.state==="passed"));
   const canStop = active || paused || blocked || ready;
+  const retest = needsRetest(r);
   const command = async (action: string) => {
     if (guard.current) return;
     if (confirm && r.revision!==confirm.revision) {ask(undefined);fail(tr("作业已变化，请刷新后再操作"));refresh();return;}
     guard.current=true;lock(true);fail("");
     try {
-      const next=await source.act(r.id, {action,revision:r.revision,version:r.head,feedback:action==="return"||action==="retry"?feedback.trim():undefined});
+      const next=await source.act(r.id, {action,revision:r.revision,version:r.head,feedback:["return","retry","retest"].includes(action)?feedback.trim():undefined});
       changed(next);ask(undefined);update("");
     } catch(e){fail((e as Error).message); refresh();}
     finally{guard.current=false;lock(false);}
   };
-  const confirmLabel = confirm?.action==="stop" ? tr("确认停止") : confirm?.action==="return" ? tr("退回并重验") : tr("从此步重试");
+  const confirmLabel = confirm?.action==="stop" ? tr("确认停止") : confirm?.action==="return" ? tr("退回并重验") :
+    confirm?.action==="retest" ? tr("重测候选和旧版") : tr("从此步重试");
   return <article className="mg-detail">
     <div className="mg-top"><button className="mg-link" onClick={back}><ArrowLeft size={15}/>{tr("返回看板")}</button>{chip(r)}</div>
     <h2>{r.title}</h2>
@@ -170,17 +172,19 @@ export function Detail({run:r, source, names, canManage, back, peek, open, refre
         {confirm.action==="stop" ? <p>{tr("停止本轮和后续执行，保留已发生的修改。停止请求不撤销外部操作，T3 还需在原线程确认。")}</p> :
           <label>{confirm.action==="return" ? tr("还需要改什么") : tr("核对原任务后补充说明")}
             <textarea autoFocus rows={3} maxLength={2000} value={feedback} onChange={e => update(e.target.value)}
-              placeholder={confirm.action==="retry" ? tr("已完成了什么？怎样继续才不会重复操作？") : tr("写明反例或仍未达标的地方")}/>
+              placeholder={confirm.action==="retest" ? tr("说明两边应使用的本地测试环境，请勿填写凭据") :
+                confirm.action==="retry" ? tr("已完成了什么？怎样继续才不会重复操作？") : tr("写明反例或仍未达标的地方")}/>
           </label>}
         {confirm.action==="retry" && <p>{tr("请先排除原任务仍在执行。重试会从受阻步骤继续，并重新计算时限。")}</p>}
+        {confirm.action==="retest" && <p>{tr("请先确认原测试已结束。小刺会核对当前提交，再按同一份说明重测候选和旧版。原记录保留，时限重新计算。")}</p>}
         <div className="mg-inline">
           <button className="btn btn-quiet" disabled={busy} onClick={() => ask(undefined)}>{tr("取消")}</button>
-          <button className={confirm.action==="stop" ? "btn btn-danger" : "btn btn-primary"} disabled={busy || (confirm.action==="return" || confirm.action==="retry" && !!step?.task && (step.kind==="execute" || step.kind==="control" || step.kind==="test" && r.project.mode==="git")) && !feedback.trim()}
+          <button className={confirm.action==="stop" ? "btn btn-danger" : "btn btn-primary"} disabled={busy || (confirm.action==="return" || confirm.action==="retest" || confirm.action==="retry" && !!step?.task && (step.kind==="execute" || step.kind==="control" || step.kind==="test" && r.project.mode==="git")) && !feedback.trim()}
             onClick={()=>command(confirm.action)}>{confirmLabel}</button>
         </div>
       </div> : <div className="mg-inline">
         {ready && <button className="btn btn-primary" disabled={busy} onClick={()=>command("accept")}><Check size={15}/>{tr("确认验收")}</button>}
-        {blocked && <button className="btn btn-primary" disabled={busy} onClick={()=>ask({action:"retry",revision:r.revision})}>{tr("核对后重试")}</button>}
+        {blocked && <button className="btn btn-primary" disabled={busy} onClick={()=>ask({action:retest?"retest":"retry",revision:r.revision})}>{retest ? tr("重新对照") : tr("核对后重试")}</button>}
         {canReturn && <button className="btn btn-ghost" disabled={busy} onClick={()=>ask({action:"return",revision:r.revision})}><RotateCcw size={14}/>{tr("退回修改")}</button>}
         {active && <button className="btn btn-ghost" disabled={busy} onClick={()=>command("pause")}><Pause size={14}/>{tr("暂停后续步骤")}</button>}
         {paused && <button className="btn btn-primary" disabled={busy} onClick={()=>command("resume")}><Play size={14}/>{tr("继续执行")}</button>}

@@ -39,6 +39,15 @@ func TestManagedRecorderChild(t *testing.T) {
 // Run actual Python unit tests in both Git trees. Only the second assertion
 // detects the defect. Both preceding opinions are absent from the review.
 func TestManagedIneffectiveTestRepairAndLesson(t *testing.T) {
+	exerciseManagedRegression(t, false)
+}
+
+func TestManagedRetestOriginalSeal(t *testing.T) {
+	exerciseManagedRegression(t, true)
+}
+
+func exerciseManagedRegression(t *testing.T, drift bool) {
+	t.Helper()
 	ctx := t.Context()
 	python, err := exec.LookPath("python3")
 	if err != nil {
@@ -100,6 +109,10 @@ func TestManagedIneffectiveTestRepairAndLesson(t *testing.T) {
 			cmd := exec.CommandContext(ctx, exe, append([]string{"-test.run=^TestManagedRecorderChild$", "--"}, prefix[2:]...)...)
 			cmd.Dir = s.Workdir
 			cmd.Env = append(cmd.Environ(), "MOKI_TEST_RECORDER=local", "GORACE=atexit_sleep_ms=0")
+			if drift && commands.Load() == 2 {
+				// On the effective assertion, vary only the candidate's environment.
+				cmd.Env = append(cmd.Env, "TZ=isolated-candidate-zone")
+			}
 			out, err := cmd.CombinedOutput()
 			wantFailure := control && edits.Load() == 2
 			var exit *exec.ExitError
@@ -144,8 +157,35 @@ func TestManagedIneffectiveTestRepairAndLesson(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	wantCommands := int32(4)
+	if drift {
+		blocked := managedUntil(t, m, rows[0].ID, managed.Blocked)
+		if blocked.Step().Kind != managed.ControlTest || !strings.Contains(blocked.Problem, "环境") || commands.Load() != 4 {
+			t.Fatal(blocked.Problem)
+		}
+		deliver := filepath.Join(blocked.Directory, "calc.py")
+		write := func(value string) {
+			t.Helper()
+			if err := os.WriteFile(deliver, []byte(value), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write("def value(): return 3\n")
+		if _, err = m.ManagedAction(ctx, blocked.ID, managed.Command{Revision: blocked.Revision, Action: "retest", Version: blocked.Head, Feedback: "统一使用默认测试时区"}); err != nil {
+			t.Fatal(err)
+		}
+		stale := managedUntil(t, m, blocked.ID, managed.Blocked)
+		if stale.Step().Kind != managed.Freeze || stale.Head != blocked.Head || commands.Load() != 4 {
+			t.Fatal("retest sealed an unrelated edit or ran tests before checking")
+		}
+		write("def value(): return 2\n")
+		if _, err = m.ManagedAction(ctx, stale.ID, managed.Command{Revision: stale.Revision, Action: "retry"}); err != nil {
+			t.Fatal(err)
+		}
+		wantCommands += 2
+	}
 	r := managedUntil(t, m, rows[0].ID, managed.Ready)
-	if r.Repairs != 1 || edits.Load() != 2 || commands.Load() != 4 || r.CheckControl() != nil || r.Previous(managed.Review).Lesson != lesson {
+	if r.Repairs != 1 || edits.Load() != 2 || commands.Load() != wantCommands || r.CheckControl() != nil || r.Previous(managed.Review).Lesson != lesson {
 		t.Fatalf("proof repairs=%d edits=%d commands=%d control=%v lesson=%q", r.Repairs, edits.Load(), commands.Load(), r.CheckControl(), r.Previous(managed.Review).Lesson)
 	}
 	if leftovers, _ := filepath.Glob(r.Directory + "-managed-*"); len(leftovers) > 0 {

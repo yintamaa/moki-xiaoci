@@ -427,18 +427,22 @@ func (r *Run) Control(q Command, now time.Time) error {
 		if s := r.Step(); s != nil && s.State == Running {
 			s.State, s.Ended = Stopped, now.UnixMilli()
 		}
-	case q.Action == "retry" && r.State == Blocked && r.Step() != nil:
+	case (q.Action == "retry" || q.Action == "retest") && r.State == Blocked && r.Step() != nil:
 		if r.Retries >= MaxRetries {
 			return errors.New("重试次数已达上限，请核对已有成果后另挂需求")
 		}
 		s := r.Step()
-		if s.State == "failed" {
+		if q.Action == "retest" {
+			if err := r.restartComparison(q); err != nil {
+				return err
+			}
+		} else if s.State == "failed" {
 			if s.Task != "" && (s.Kind == Execute || s.Kind == ControlTest || s.Kind == Test && r.Project.Mode == Git) && q.Feedback == "" {
 				return errors.New("请先查看已有产物，填写继续处理的要求，避免重复操作")
 			}
 			r.repeat()
 		}
-		if q.Feedback != "" {
+		if q.Action == "retry" && q.Feedback != "" {
 			if step := r.Step(); step.Kind == Test || step.Kind == ControlTest {
 				step.Instruction = q.Feedback
 			} else {

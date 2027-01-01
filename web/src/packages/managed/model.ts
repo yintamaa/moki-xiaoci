@@ -79,6 +79,15 @@ export const emptyProject = (): Project => ({
 export const emptyDemand = (): Demand => ({goal: "", criteria: "", minutes: 120});
 export const deliverables = (r: Pick<Run, "steps" | "report_from">) =>
   r.steps.slice(r.report_from ?? 0).filter(s=>s.kind==="execute" && s.state==="passed");
+export function needsRetest(r: Run) {
+  const control = r.steps[r.current];
+  if (r.state!=="blocked" || r.project.mode!=="git" || r.project.check || r.reference || !r.control_files?.length ||
+    !r.head || control?.kind!=="control" || control.state!=="failed" || control.version!==r.head || !control.observation) return false;
+  const steps = r.steps.slice(0,r.current);
+  const test = steps[steps.map(s=>s.kind).lastIndexOf("test")];
+  return test?.state==="passed" && test.version===r.head && !!test.observation &&
+    test.observation.runtime_id!==control.observation.runtime_id;
+}
 export function verification(r: Pick<Run, "head" | "steps">) {
   if (!r.head) return [];
   const latest = r.steps.map(s=>s.kind).lastIndexOf("freeze");

@@ -62,6 +62,55 @@ func TestControlUsesLocalTestSettingsOnly(t *testing.T) {
 	if r.State != Blocked || !strings.Contains(r.Problem, "环境") || r.Repairs != 0 {
 		t.Fatal("drift misinterpreted as a product failure")
 	}
+	const settings = "请在本地以同一解释器和导入路径复测"
+	q := Command{Revision: r.Revision, Action: "retest", Version: r.Head, Feedback: settings}
+	for _, change := range []func(*Run, *Command){
+		func(_ *Run, c *Command) { c.Version = "old" },
+		func(_ *Run, c *Command) { c.Feedback = " " },
+		func(x *Run, _ *Command) { x.Project.Check = "provider" },
+		func(x *Run, _ *Command) { x.Reference = "existing" },
+		func(x *Run, _ *Command) { x.Project.Mode = Report },
+		func(x *Run, _ *Command) { x.ControlFiles = nil },
+		func(x *Run, _ *Command) { x.Retries = MaxRetries },
+		func(x *Run, _ *Command) { x.Step().Observation = nil },
+		func(x *Run, _ *Command) { x.Step().Observation = x.Previous(Test).Observation },
+		func(x *Run, _ *Command) { x.Previous(Test).Version = "other" },
+	} {
+		x, c := r, q
+		x.Steps = append([]Step(nil), r.Steps...)
+		change(&x, &c)
+		if x.Control(c, start) == nil || x.State != Blocked || x.Current != r.Current {
+			t.Fatal("restarted an ineligible trial")
+		}
+	}
+	previous := r.Current
+	first := r.Previous(Test).Task
+	if err := r.Control(q, start); err != nil {
+		t.Fatal(err)
+	}
+	if r.Step().Kind != Freeze || r.Steps[previous].State != "failed" || r.Steps[previous].Observation == nil ||
+		r.Head != "candidate" || r.Retries != 1 || r.Interventions != 1 || r.Repairs != 0 || r.Control(q, start) == nil {
+		t.Fatal("comparison lost its scope, budget or history")
+	}
+	r.Begin(start, "")
+	r.Complete("verified", start)
+	if !strings.Contains(r.Prompt(), settings) || r.Step().Operation != "" {
+		t.Fatal("new candidate didn't get a fresh operation and shared settings")
+	}
+	r.Step().Observation = sample(false)
+	result(&r, decision(&r, "pass"))
+	if r.Step().Kind != ControlTest || !strings.Contains(r.Prompt(), settings) || r.Previous(Test).Task == first {
+		t.Fatal("control did not use the fresh trial")
+	}
+	r.Step().Observation = sample(true)
+	result(&r, `{"status":"reproduced","version":"candidate","evidence":"同名文件覆盖了目标文件，实际读取到不同的字节"}`)
+	if r.Step().Kind != Review || strings.Contains(r.Prompt(), settings) || r.Evidence() == nil {
+		t.Fatal("unexpected access to retry or stale evidence")
+	}
+	result(&r, `{"status":"pass","version":"candidate","checks":[{"item":1,"probe":"同名但不同字节的内容","observed":"三份文件都和原件内容一致"}]}`)
+	if err := r.Evidence(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestControlBlocksVacuousAndMismatchedTests(t *testing.T) {

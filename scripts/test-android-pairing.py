@@ -63,6 +63,41 @@ class PairingTest(unittest.TestCase):
     def wait(self):
         self.app["wait_for_pairing"](self.code)
 
+    def test_boot_wait_requires_system_ui_and_is_bounded(self):
+        title = node("System UI isn't responding", "android:id/alertTitle")
+        wait = node("Wait", "android:id/aerr_wait")
+        dialog = [title, node("Close app", "android:id/aerr_close"), wait]
+        self.screen = lambda: dialog if not self.taps else [node("扫码连接")]
+        self.app["find"]("扫码连接", boot=True, timeout=2)
+        self.assertEqual(len(self.taps), 1)
+        self.taps.clear()
+        self.screen = lambda: dialog
+        with self.assertRaises(RuntimeError):
+            self.app["find"]("扫码连接", boot=True, timeout=2)
+        self.assertEqual(len(self.taps), 1)
+        self.taps.clear()
+        for screen, boot in (
+            ([node("Moki isn't responding", "android:id/alertTitle"), wait], True),
+            ([title, node("Wait", "android:id/aerr_close")], True),
+            ([title, node("Wait", "android:id/aerr_wait", False)], True),
+            (dialog, False),
+        ):
+            self.screen = lambda: screen
+            with self.assertRaises(RuntimeError):
+                self.app["find"]("扫码连接", boot=boot, timeout=1)
+            self.assertFalse(self.taps)
+
+    def test_slow_install_waits_once_and_preserves_normal_input_timeout(self):
+        self.app["serial"] = "emulator-5554"
+        with patch.object(subprocess, "check_output", return_value=b"Success") as invoke:
+            self.app["adb"]("install", "-t", "test.apk")
+            invoke.assert_called_once_with(["adb", "-s", "emulator-5554", "install", "-t", "test.apk"],
+                                           timeout=180, stderr=None)
+            invoke.reset_mock()
+            self.app["adb"]("shell", "input", "text", self.code)
+            self.assertEqual(invoke.call_count, 1)
+            self.assertEqual(invoke.call_args.kwargs, {"timeout": 30, "stderr": subprocess.PIPE})
+
     def test_input_must_match_before_enter(self):
         self.screen = lambda: [node(self.code if self.now >= 0.7 else "partial", "android:id/edit")]
         self.app["enter_invitation"](self.code)

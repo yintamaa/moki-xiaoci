@@ -154,7 +154,13 @@ func (m *Manager) runManagedStep(ctx context.Context, r *managed.Run) error {
 		s.Version = r.Base
 		r.Complete("基线 "+r.Base+"\n"+r.Directory, now())
 	case managed.Freeze:
-		if r.Project.Mode == managed.Git {
+		if r.Project.Mode == managed.Git && r.Head != "" && len(r.ControlFiles) > 0 {
+			// A comparison restart is pinned to an already sealed commit.
+			// Never seal unreviewed edits made while the run was blocked.
+			if _, err := m.managedCheckout(ctx, r, managed.Verify); err != nil {
+				return err
+			}
+		} else if r.Project.Mode == managed.Git {
 			out, err := m.managedCheckout(ctx, r, managed.Freeze)
 			if err != nil {
 				return err

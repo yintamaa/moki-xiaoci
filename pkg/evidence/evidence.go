@@ -44,20 +44,21 @@ func Conflict(text string) bool {
 }
 
 var (
-	staticOnly = regexp.MustCompile(`(?:无需|不要求|不必|禁止|不要)(?:实际)?(?:运行|执行)(?:代码|测试|命令)|(?:只做|仅做|仅限|只需)静态(?:核查|复核|检查|分析)`)
-	needsRun   = regexp.MustCompile(`实跑|实测|(?:实际|务必|必须|要求|需要)(?:运行|执行)|(?:运行|执行)(?:输出|记录|证据)|(?i)\b(?:run tests|must run)\b`)
-	methodOnly = regexp.MustCompile(`[（(](?:本轮|本次)?未(?:执行|运行)(?:代码|测试|命令)(?:，(?:任务)?只要求静态(?:核查|复核|检查|分析))?[）)]`)
+	staticOnly   = regexp.MustCompile(`(?:无需|不要求|不必|禁止|不要)(?:实际)?(?:运行|执行)(?:代码|测试|命令)|(?:只做|仅做|仅限|只需)静态(?:核查|复核|检查|分析|推演)`)
+	needsRun     = regexp.MustCompile(`实跑|实测|(?:实际|务必|必须|要求|需要|仍须|请|还要)(?:运行|执行)|(?:运行|执行)(?:输出|记录|证据|测试|代码|命令)|(?i)\b(?:run tests|must run)\b`)
+	methodOnly   = regexp.MustCompile(`[（(](?:本轮|本次)?未(?:执行|运行)(?:代码|测试|命令)(?:，(?:任务)?只要求静态(?:核查|复核|检查|分析))?[）)]`)
+	staticMethod = regexp.MustCompile(`(?m)(^|[。；;，,])[ \t]*(?:本轮|本次|本人)(?:只做|仅做|仅作|仅进行)静态(?:推演|分析|核查|复核|检查)[，,][ \t]*未(?:实际)?(?:执行|运行)(?:代码|测试|命令)?(?:[，,]无反例)?[ \t]*([。；;，,]|$)`)
 )
 
 // ReviewScope handles a disclosure of the method used for source-only work.
 // Only the original brief can opt out of execution. Keep contrary findings,
-// including anything outside a self-contained parenthetical disclosure.
+// including anything outside a self-contained description of the method.
 func ReviewScope(instruction string, criteria []string, result string) string {
 	brief := instruction + "\n" + strings.Join(criteria, "\n")
 	if !staticOnly.MatchString(brief) || needsRun.MatchString(staticOnly.ReplaceAllString(brief, "")) {
 		return result
 	}
-	return methodOnly.ReplaceAllString(result, "")
+	return staticMethod.ReplaceAllString(methodOnly.ReplaceAllString(result, ""), "$1$2")
 }
 
 func key(text string) string {
