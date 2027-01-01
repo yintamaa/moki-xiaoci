@@ -112,7 +112,9 @@ func TestOutsideOverLink(t *testing.T) {
 	go n.WatchOutside(nctx)
 	waitOnline(t, m, "laptop", true)
 	var list []OutsideSession
-	deadline := time.Now().Add(5 * time.Second)
+	// FileOwners may spend eight seconds on its first system-wide scan.
+	// Leave room for the result to cross the real node link.
+	deadline := time.Now().Add(10 * time.Second)
 	for len(list) == 0 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 		list = m.Outside()
