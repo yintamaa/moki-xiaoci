@@ -223,37 +223,33 @@ func (r *Run) Result(text string, now time.Time) {
 		var d Decision
 		var err error
 		if s.Kind == Review && r.Project.Mode == Git {
-			var reply struct {
-				Decision
-				Lesson string        `json:"lesson,omitempty"`
-				Checks []ReviewCheck `json:"checks,omitempty"`
-			}
+			var reply reviewReply
 			if err := agentjson.DecodeReply(text, &reply); err != nil {
-				r.invalid(err, now)
+				r.invalidDecision(text, err, now)
 				return
 			}
 			lesson = strings.TrimSpace(reply.Lesson)
+			var proof *ReviewProof
 			if s.Proof != nil && reply.Status == "pass" {
 				if reply.Evidence != "" {
-					r.invalid(errors.New("本次复核通过时只填写 checks，不使用文字回执代替逐项反例检查"), now)
+					r.invalidDecision(text, errors.New("本次复核通过时只填写 checks，不使用文字回执代替逐项反例检查"), now)
 					return
 				}
-				reply.Evidence, err = r.renderReview(&ReviewProof{Checks: reply.Checks})
+				proof, lesson, err = reply.proof()
+				if err == nil {
+					reply.Evidence, err = r.renderReview(proof)
+				}
 				if err != nil {
-					r.invalid(err, now)
+					r.invalidDecision(text, err, now)
 					return
 				}
 			} else if reply.Checks != nil {
-				if reply.Status == "blocked" || reply.Status == "rework" {
-					r.Block("复核指出问题但回执混用了通过格式，请核对反例后处理原件", now)
-					return
-				}
-				r.invalid(errors.New("只有本次要求逐项反例的通过回执才能包含 checks"), now)
+				r.invalidDecision(text, errors.New("只有本次要求逐项反例的通过回执才能包含 checks"), now)
 				return
 			}
 			d, err = validateDecision(reply.Decision, r.Head, operation)
-			if err == nil && s.Proof != nil && d.Status == "pass" {
-				s.Proof.Checks = reply.Checks
+			if err == nil && proof != nil {
+				s.Proof = proof
 			}
 		} else {
 			d, err = ReadDecision(text, r.Head, operation)
@@ -262,7 +258,7 @@ func (r *Run) Result(text string, now time.Time) {
 			err = r.coverage(s.Kind, d.Evidence)
 		}
 		if err != nil {
-			r.invalid(err, now)
+			r.invalidDecision(text, err, now)
 			return
 		}
 		s.Output = d.Evidence

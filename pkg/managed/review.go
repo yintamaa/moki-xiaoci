@@ -1,8 +1,12 @@
 package managed
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
 	"strings"
+	"time"
 
 	"github.com/yintamaa/life-agent/pkg/agentjson"
 )
@@ -17,6 +21,57 @@ type ReviewCheck struct {
 	Item     int    `json:"item"`
 	Probe    string `json:"probe"`
 	Observed string `json:"observed"`
+}
+
+// Some reviewers attach a single development note to the item it concerns.
+// Only the input accepts that placement. Keep optional advice separate from
+// the observations that authorize acceptance and from their stored shape.
+type reviewReply struct {
+	Decision
+	Lesson string `json:"lesson,omitempty"`
+	Checks []struct {
+		ReviewCheck
+		Lesson string `json:"lesson,omitempty"`
+	} `json:"checks,omitempty"`
+}
+
+func (reply reviewReply) proof() (*ReviewProof, string, error) {
+	lesson := strings.TrimSpace(reply.Lesson)
+	proof := &ReviewProof{}
+	for _, item := range reply.Checks {
+		if note := strings.TrimSpace(item.Lesson); note != "" {
+			if lesson != "" {
+				return nil, "", errors.New("回执含多条项目经验，请只在根对象填写一次 lesson")
+			}
+			lesson = note
+		}
+		proof.Checks = append(proof.Checks, item.ReviewCheck)
+	}
+	return proof, lesson, nil
+}
+
+// This marker is only a reason to stop. Malformed text never authorizes
+// rework or acceptance, even if a later field looks like a valid decision.
+var reviewObjection = regexp.MustCompile(`(?i)"status"\s*:\s*"(?:blocked|rework)"|\bREVIEW_BLOCK\b`)
+
+func possibleObjection(text string) bool {
+	if reviewObjection.MatchString(text) {
+		return true
+	}
+	// A syntactically valid object may have escaped keys, wrong types or
+	// extra fields. This second read is only used to preserve a veto.
+	var fields map[string]json.RawMessage
+	var verdict string
+	return agentjson.DecodeReply(text, &fields) == nil && json.Unmarshal(fields["status"], &verdict) == nil &&
+		(verdict == "blocked" || verdict == "rework")
+}
+
+func (r *Run) invalidDecision(text string, err error, now time.Time) {
+	if r.Step().Kind == Review && possibleObjection(text) {
+		r.Block("复核回执含受阻或返工意见，需核对原件和回执后再继续。"+err.Error(), now)
+		return
+	}
+	r.invalid(err, now)
 }
 
 func (r *Run) renderReview(proof *ReviewProof) (string, error) {

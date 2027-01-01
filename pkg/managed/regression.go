@@ -56,7 +56,7 @@ var (
 	// "skipped". Leave the surrounding assertions and findings intact.
 	skipDiagnostic = regexp.MustCompile(`(?i)((?:要求|断言|预期)[^。；;\n]{0,30}跳过[^。；;\n]{0,30}(?:匹配|比对|原因)[ \t]*[a-z_][a-z_-]{0,48} )skipped\b`)
 	unreproduced   = regexp.MustCompile(`(?i)(?:未|没(?:有)?|无法|不能)(?:能|实际|成功)?(?:复现|重现|确认|证明|执行|运行)|证据不足|无关(?:失败|错误)|\b(?:unrelated failure|not (?:reproduced|confirmed|run)|inconclusive|could not reproduce)\b`)
-	reviewScope    = regexp.MustCompile(`本(?:节点|次|轮|人|复核)|只读(?:代码|审查|复核|节点分工)|按(?:分工|职责|复核节点限制)|静态(?:核对|复核|检查|分析|审查)|实现推演|由(?:系统独立|专门)步骤核验|(?i)\b(?:I|read.only reviewer)\b`)
+	reviewScope    = regexp.MustCompile(`本(?:节点|次|轮|人|复核)|只读(?:代码|审查|复核|节点分工)|按(?:分工|职责|复核节点限制)|静态(?:核对|复核|检查|分析|审查)|实现推演|由(?:系统独立|独立|专门)步骤核验|(?i)\b(?:I|read.only reviewer)\b`)
 	// The reviewer may describe their own method, never excuse an actual
 	// runner omission. Require a first-person subject or a separate clause.
 	noRerun        = regexp.MustCompile(`(?:^|[，,（(；;：:]|本人|本次|本轮|本节点|按分工|职责|只读复核|(?:只读|节点|复核){1,3}(?:分工|要求|约束|限制))[ \t]*未(?:实际|再|另行|重复|自行)?(?:执行|运行|重跑)(?:测试|代码|单测)?(?:[，,）)；;]|$)|(?i)\b(?:I|read.only reviewer) did not (?:re)?run (?:the )?tests\b`)
@@ -119,6 +119,14 @@ func (r *Run) coverage(kind, text string) error {
 					return oldFailure.ReplaceAllString(clause, "$1$2")
 				})
 				sentences[j] = sentence
+				// An item explicitly led by "推演" may end with a separate
+				// disclosure. Do not drop a subject such as "外层测试".
+				method := strings.TrimSpace(sentence)
+				if j > 0 && (method == "未实际运行" || method == "未实际执行") &&
+					(strings.Contains(sentences[0], "推演：") || strings.Contains(line, "本版观察：推演：")) {
+					sentences[j] = ""
+					continue
+				}
 				if noRerun.MatchString(sentence) && reviewScope.MatchString(sentence) && !runnerOmission.MatchString(sentence) {
 					residue := noRerun.ReplaceAllString(sentence, "")
 					if !evidence.Conflict(residue) {

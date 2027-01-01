@@ -29,7 +29,25 @@ func TestItemizedReviewReceipt(t *testing.T) {
 		return other
 	}
 	const valid = `{"status":"pass","version":"candidate","checks":[{"item":1,"probe":"首参 fixture:skipped，后两项使用不同值","observed":"回调清理后两个正常参数均能返回各自的值"},{"item":2,"probe":"首参改为 ValueError","observed":"触发异常后执行下一项的断言"}]}`
+	const lesson = "调用方抛错后应确认下一项仍能按自己的参数取值"
+	nested := strings.Replace(valid, `"}]}`, `","lesson":"`+lesson+`"}]}`, 1)
+	for _, reply := range []string{
+		nested,
+		strings.Replace(valid, `"checks":`, `"lesson":"`+lesson+`","checks":`, 1),
+		strings.Replace(nested, "触发异常后执行下一项的断言", "推演：触发异常后执行下一项的断言。未实际运行。", 1),
+	} {
+		check := restore()
+		check.Result(reply, start)
+		if err := check.Evidence(); err != nil || check.Previous(Review).Lesson != lesson ||
+			strings.Contains(check.Previous(Review).Output, lesson) {
+			t.Errorf("lost review or mixed lesson with proof: %v", err)
+		}
+	}
 	for _, bad := range []string{
+		strings.Replace(nested, `"checks":`, `"lesson":"另一项","checks":`, 1),
+		strings.Replace(nested, `"item":1`, `"item":1,"lesson":"另一项"`, 1),
+		strings.Replace(nested, `"lesson"`, `"extra"`, 1),
+		strings.Replace(valid, "触发异常后执行下一项的断言", "推演：触发异常后执行下一项的断言。外层测试未实际运行。", 1),
 		decision(&r, "pass"),
 		strings.Replace(valid, `"checks"`, `"evidence":"直接验收","checks"`, 1),
 		strings.Replace(valid, `"item":2`, `"item":1`, 1),
@@ -60,6 +78,19 @@ func TestItemizedReviewReceipt(t *testing.T) {
 		t.Fatal("accepted changed evidence")
 	}
 	for _, verdict := range []string{"blocked", "rework"} {
+		for _, malformed := range []string{
+			`{"status":"` + verdict + `","unexpected":"有反例"}`,
+			`{"\u0073tatus":"` + verdict + `","unexpected":"有反例"}`,
+			`{"status":"` + verdict + `","status":"pass","evidence":"混合"}`,
+			`{"status":"` + verdict + `","evidence":"未收全`,
+			`{"status":"` + verdict + `","version":"other","evidence":"发现异常"}`,
+		} {
+			check := restore()
+			check.Result(malformed, start)
+			if check.State != Blocked || check.Repairs != 0 || check.FormatRetries != 0 {
+				t.Errorf("discarded a potential objection on an automatic retry: %s", malformed)
+			}
+		}
 		mixed := restore()
 		mixed.Result(strings.Replace(valid, "pass", verdict, 1), start)
 		if mixed.State != Blocked || mixed.FormatRetries != 0 {
