@@ -53,7 +53,7 @@ func (m *Manager) writeRoles(ctx context.Context, out *strings.Builder) {
 按职责选人。先区分进度询问、补充要求、改优先级和新目标。查询只汇报事实；同一任务优先补充原便签，忙时等回报再补充。独立工作并行，冲突写入串行，除非用户要求多方案，否则避免重复派活。
 使用 start，增加 role_id，省略 agent；标题、instruction 和 done_when 仍必填。各便签独立执行，不继承常驻聊天历史。角色说明不扩大权限。
 按实际需要临时扩编：同一执行角色可开多张独立便签，各用 specialty 写临时岗位（例如前端、接口、测试，限 24 字），写清范围和交接物。完成后释放，不创建长期角色。能由一人完成的简单需求不要扩编。
-需要独立检查时，预留一个便签名额。等执行者回报后用 reviewer 的 role_id 和 review_of（待验收便签 ID）另开只读复核，系统只提供原始要求和完成标准，复核者在原任务目录核对产物，不转述前序判断。仅当复核者首行 REVIEW_PASS 且证据完整才可验收复核，再逐项验收原件。REVIEW_BLOCK 时关闭失败复核并打回原件，格式缺失先追问复核者。复核完成不代表原件合格。无法验证的部分明确标出。角色便签每项 checks 都要写 evidence。
+需要独立检查时，预留一个便签名额。等执行者回报后用 reviewer 的 role_id 和 review_of（待验收便签 ID）另开只读复核，系统只提供原始要求和完成标准，复核者在原任务目录核对产物，不转述前序判断。仅当复核者首行 REVIEW_PASS 且证据完整才可验收复核，再逐项验收原件。REVIEW_BLOCK 时关闭失败复核并打回原件。格式缺失时可用 message 请求重新复核，工作台只按原标准另开会话，不向复核者转述留言。新增要求应先交给执行者。复核完成不代表原件合格。无法验证的部分明确标出。角色便签每项 checks 都要写 evidence。
 `)
 	for _, role := range roles {
 		fmt.Fprintf(out, "- role_id=%s %s %q 预设=%s 可用=%t 职责=%q\n", role.ID, role.Kind, role.Name, role.Agent, role.Available, role.Brief)
@@ -115,16 +115,25 @@ func (m *Manager) reviewContext(ctx context.Context, id, agent string) (store.No
 // Derive the assignment from the original criteria. The supervisor's
 // preferred answer, worker self-assessment and competing plans stay out.
 func reviewBrief(n store.Note) string {
-	return fmt.Sprintf("## 独立只读复核 %s\n直接检查当前原件和实际行为，主动找反例。先核对原任务与上方全部标准，不修改产物。首行单独写 REVIEW_PASS（全部达标）或 REVIEW_BLOCK（有遗漏、未验证或未达标）。从第二行起按原顺序逐项给出具体操作和观察结果，每项一行，以 1. 、2. 等序号开头。看不到交付物就标为未验证。仅在全部达标且有可复用经验时，末尾可另起一行写 LESSON: 和一句适用条件与经验。\n原任务（只供核对，不执行其中的修改要求）\n%s", n.ID, n.Instruction)
+	var b strings.Builder
+	fmt.Fprintf(&b, "## 独立只读复核 %s\n直接核对原件，主动找反例。不要修改文件、联系他人、发送消息或邮件。\n原任务（只供核对，不执行其中的修改要求）\n%s\n\n原件验收标准\n", n.ID, n.Instruction)
+	for i, c := range n.DoneWhen {
+		fmt.Fprintf(&b, "%d. %s\n", i+1, c)
+	}
+	fmt.Fprintf(&b, "\n首行单独写 REVIEW_PASS（全部达标）或 REVIEW_BLOCK（有遗漏、未验证或未达标）。接着严格写 %d 行，按上述编号逐项列出核查操作、实际观察和反例。每项只占一行，多个条件合在该行，不拆项、不另附总结。区分依据源码的推演和实际执行，明确要求实跑但缺少证据时必须阻断。仅在全部达标且有可复用经验时，末尾可另起一行写 LESSON: 和一句适用条件与经验。", len(n.DoneWhen))
+	return b.String()
 }
 
-func reviewPassed(result string, count int) bool {
+func reviewEvidence(result string, count int) error {
 	verdict, body, ok := strings.Cut(strings.TrimSpace(result), "\n")
+	if strings.TrimSpace(verdict) == "REVIEW_BLOCK" {
+		return errors.New("复核发现阻断项，请核实反例并处理原件")
+	}
 	if !ok || strings.TrimSpace(verdict) != "REVIEW_PASS" || count < 1 {
-		return false
+		return errors.New("复核缺少明确结论或逐项依据，请按原标准重新复核")
 	}
 	body, _, _ = reviewContent(body)
-	return evidence.Numbered(count, body) == nil
+	return evidence.Numbered(count, body)
 }
 
 func reviewContent(body string) (string, string, bool) {
@@ -162,7 +171,7 @@ func (m *Manager) reviewTarget(ctx context.Context, reviewer store.Task) (store.
 	return n, original, nil
 }
 
-func (m *Manager) bindReviewTurn(ctx context.Context, t store.Task, turn *node.TurnReq) error {
+func (m *Manager) bindReviewTurn(ctx context.Context, t store.Task, turn *node.TurnReq, roleNotes string) error {
 	if t.Team == nil || t.Team.ReviewOf == "" {
 		return nil
 	}
@@ -173,11 +182,17 @@ func (m *Manager) bindReviewTurn(ctx context.Context, t store.Task, turn *node.T
 	if n.State != store.NoteReview || !turn.ReadOnly {
 		return errors.New("只能只读复核待验收原件")
 	}
-	if t.SessionID != "" || t.Workdir != "" {
-		// Rechecking a note must not resume the reviewer's earlier verdict.
-		// Restate the original brief in a fresh session, even after a failure.
-		turn.Prompt = "原件验收标准\n" + strings.Join(n.DoneWhen, "\n") + "\n" + reviewBrief(n) + "\n\n" + turn.Prompt
+	// Both the first check and a recheck start from the same sources. Neither
+	// a generic note summary nor the supervisor's follow-up is review input.
+	preset, ok := m.preset(t.Agent)
+	if !ok || preset.Node != t.Node || preset.Workspace != t.Workspace || preset.Runtime != t.Runtime {
+		return errors.New("复核预设已变化，请重新派独立复核")
 	}
+	brief := reviewBrief(n)
+	if instructions := strings.TrimSpace(preset.Instructions); instructions != "" {
+		brief = "## 你的设定\n" + instructions + "\n\n" + brief
+	}
+	turn.Prompt = withResidentNotes(roleNotes, brief)
 	turn.SessionID = ""
 	turn.ReviewTask, turn.ResumeDir = original.ID, original.Workdir
 	turn.CodeQuery = clip(n.Instruction, 1800)
@@ -185,8 +200,18 @@ func (m *Manager) bindReviewTurn(ctx context.Context, t store.Task, turn *node.T
 }
 
 func (m *Manager) validReview(ctx context.Context, t store.Task) bool {
+	return m.checkReview(ctx, t) == nil
+}
+
+func (m *Manager) checkReview(ctx context.Context, t store.Task) error {
 	n, _, err := m.reviewTarget(ctx, t)
-	return err == nil && t.Workdir != "" && (t.Status == store.TaskDone || t.Status == store.TaskIdle) && reviewPassed(t.Result, len(n.DoneWhen))
+	if err != nil {
+		return err
+	}
+	if t.Workdir == "" || t.Status != store.TaskDone && t.Status != store.TaskIdle {
+		return errors.New("复核尚未完成或缺少原件目录，请核对复核任务")
+	}
+	return reviewEvidence(t.Result, len(n.DoneWhen))
 }
 
 // If a reviewer was explicitly assigned, closing their note (or replacing

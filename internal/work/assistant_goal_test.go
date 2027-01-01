@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/pkg/agent"
@@ -98,7 +99,7 @@ func TestAssistantGoalCompare(t *testing.T) {
 	var database *store.Store
 	var worker, reviewer store.Template
 	manager, db, _ := assistantRig(t, func(spec agent.Spec) string {
-		if strings.Contains(spec.Prompt, "## 便签任务") {
+		if strings.Contains(spec.Prompt, "## 便签任务") || strings.Contains(spec.Prompt, "## 独立只读复核") {
 			if spec.ReadOnly && spec.Model == "large" && !strings.Contains(spec.Prompt, "同一测试集") {
 				return "REVIEW_PASS\n1. 核对测试明细共五项均通过\nLESSON: 比较时使用同一测试集"
 			}
@@ -162,7 +163,9 @@ func TestAssistantGoalCompare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "compare settlement", func() bool {
+	// Includes two separate workers, two independent reviews and supervision
+	// after every result. The single-turn limit is too short under -race.
+	waitForWithin(t, "compare settlement", 30*time.Second, func() bool {
 		current, _ := manager.Main(ctx)
 		return current.Team.Goal.State != "active"
 	})

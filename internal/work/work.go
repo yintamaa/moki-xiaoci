@@ -573,7 +573,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	prompt, convTitle := req.mainPrompt, ""
 	if source.ID != "" {
 		prompt = req.Instruction
-	} else if req.mainGen == 0 {
+	} else if req.mainGen == 0 && req.reviewOf == "" {
 		if prompt, convTitle, err = m.buildPrompt(ctx, req, standing); err != nil {
 			return store.Task{}, err
 		}
@@ -620,7 +620,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 		t.WorkspaceEffort = m.taskPreference(ctx, t, nil)
 	}
 	turn := taskTurn(t, prompt, readOnly)
-	if err := m.bindReviewTurn(ctx, t, &turn); err != nil {
+	if err := m.bindReviewTurn(ctx, t, &turn, req.residentNotes); err != nil {
 		return t, err
 	}
 	event := map[string]any{"text": req.Instruction}
@@ -917,6 +917,7 @@ func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt strin
 			return err
 		}
 	}
+	var reviewNotes string
 	if t.Team != nil && t.Team.RoleID != "" {
 		role, err := m.assignedRole(ctx, t.Team.RoleID, roles.Request{Agent: t.Agent, ReviewOf: t.Team.ReviewOf})
 		if err != nil {
@@ -926,7 +927,11 @@ func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt strin
 		if !ok || t.Node != preset.Node || t.Workspace != preset.Workspace || t.Runtime != preset.Runtime {
 			return errors.New("角色执行环境已变化，请重新派活")
 		}
-		prompt = withResidentNotes(role.Notes+"\n本便签分工："+t.Team.RoleName, prompt)
+		if t.Team.ReviewOf != "" {
+			reviewNotes = role.Notes
+		} else {
+			prompt = withResidentNotes(role.Notes+"\n本便签分工："+t.Team.RoleName, prompt)
+		}
 	}
 	readOnly := restricted || t.Team != nil && t.Team.ReviewOf != ""
 	if readOnly && !supportsReadOnly(t.Runtime) {
@@ -963,7 +968,7 @@ func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt strin
 		t.WorkspaceEffort = *inherited
 	}
 	turn := taskTurn(t, prompt, readOnly)
-	if err := m.bindReviewTurn(ctx, t, &turn); err != nil {
+	if err := m.bindReviewTurn(ctx, t, &turn, reviewNotes); err != nil {
 		return err
 	}
 	if turn.Effort != "" {
@@ -972,6 +977,9 @@ func (m *Manager) continueLocked(ctx context.Context, taskID, text, prompt strin
 		}
 	}
 	event := map[string]any{"text": text}
+	if turn.ReviewTask != "" {
+		event["text"] = text + "\n\n本次留言只保留在任务记录中。复核者会在新会话中独立核对原任务和验收标准。"
+	}
 	if turn.Effort != "" || effort != nil {
 		event["effort"] = turn.Effort
 	}

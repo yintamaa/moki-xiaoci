@@ -669,6 +669,9 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 	}
 	if req.Runtime == "claude-code" && (req.ReadOnly || n.cfg.Approval.HasRules()) {
 		spec.HookCommand, spec.HookArgs = claudeHook(n.hookExe, "hook")
+		if req.ReadOnly {
+			spec.Prompt = approval.ReadOnlyHint + "\n" + spec.Prompt
+		}
 	}
 	if !req.ReadOnly && (req.Runtime == "claude-code" && spec.HookCommand == "" || req.Runtime == "codex" && (req.Main || interactive)) {
 		spec.Approve = func(ctx context.Context, tool, input, reason string) bool {

@@ -938,8 +938,10 @@ func (m *Manager) review(ctx context.Context, n store.Note, verdict string, chec
 			if terr != nil {
 				return "", terr
 			}
-			if t.Team != nil && t.Team.ReviewOf != "" && !m.validReview(ctx, t) {
-				return "", errors.New("复核未明确通过原件，请核实阻断项并退回原件，或请复核者补充结论和证据")
+			if t.Team != nil && t.Team.ReviewOf != "" {
+				if err := m.checkReview(ctx, t); err != nil {
+					return "", fmt.Errorf("复核不能验收，%w", err)
+				}
 			}
 			if err := m.checkReviewPending(ctx, n.ID); err != nil {
 				return "", err

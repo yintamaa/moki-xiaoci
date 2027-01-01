@@ -24,8 +24,11 @@ var (
 	skipScenario   = regexp.MustCompile(`(?i)(?:发生|调用|触发|遇到|模拟|预期|保留|抛出|产生|执行).{0,16}(?:跳过|\bskip(?:ped)?\b)|\bpytest\.skip\b`)
 	nestedSkip     = regexp.MustCompile(`(?i)(内层|嵌套|子进程|inner (?:test|suite))([^。；;\n]{0,28}?\b[1-9][0-9]* passed[、,， ]+)([1-9][0-9]*) skipped\b`)
 	assertedCounts = regexp.MustCompile(`(?i)断言[ \t]*(?:[1-9][0-9]* skipped[、,， ]+[1-9][0-9]* passed|[1-9][0-9]* passed[、,， ]+[1-9][0-9]* skipped)\b`)
-	skipType       = regexp.MustCompile(`(?:捕获|包含|抛出|继承|except|raise|pytest\.)[ \t]*Skipped\b`)
-	skipParameter  = regexp.MustCompile(`(?i)\btest_[a-z0-9_]+\[[a-z_-]*\bskipped\b[a-z_-]*\]`)
+	// pytester reports a nested run via assert_outcomes keyword arguments.
+	// Counts outside an assertion must still contradict a blanket pass.
+	assertedArgs   = regexp.MustCompile(`(?i)(?:断言[ \t]*|\bassert_outcomes\([ \t]*)(?:skipped\s*=\s*[1-9][0-9]*\s*[,，、]\s*passed\s*=\s*[1-9][0-9]*|passed\s*=\s*[1-9][0-9]*\s*[,，、]\s*skipped\s*=\s*[1-9][0-9]*)\b`)
+	skipType       = regexp.MustCompile(`(?:捕获|包含|抛出|继承|except|raise|pytest\.)[ \t]*Skipped\b|\bSkipped[ \t]*(?:属于|继承自|是子类)`)
+	skipParameter  = regexp.MustCompile(`(?i)\b(?:test_[a-z0-9_]+\[[a-z_-]*\bskipped\b[a-z_-]*\]|fixture:skipped\b)`)
 	skipMessage    = regexp.MustCompile(`(?i)((?:保留|显示|断言|核对)[ \t]*[a-z_][a-z_ -]{0,50} )skipped([ \t]*(?:的)?(?:跳过原因|消息|提示|信息))`)
 	unreproduced   = regexp.MustCompile(`(?i)(?:未|没(?:有)?|无法|不能)(?:能|实际|成功)?(?:复现|重现|确认|证明|执行|运行)|证据不足|无关(?:失败|错误)|\b(?:unrelated failure|not (?:reproduced|confirmed|run)|inconclusive|could not reproduce)\b`)
 	reviewScope    = regexp.MustCompile(`本(?:节点|次|轮|人|复核)|只读(?:代码|审查|复核)|按(?:分工|职责|复核节点限制)|由专门步骤核验|(?i)\b(?:I|read.only reviewer)\b`)
@@ -52,6 +55,7 @@ func (r *Run) coverage(kind, text string) error {
 			if i < len(criteria) && skipScenario.MatchString(criteria[i]) {
 				line = nestedSkip.ReplaceAllString(line, "$1$2$3")
 				line = assertedCounts.ReplaceAllString(line, "断言内层通过和预期跳过数")
+				line = assertedArgs.ReplaceAllString(line, "断言内层通过和预期跳过数")
 				line = skipType.ReplaceAllString(line, "异常类型")
 				// An explicit test ID or expected skip message describes
 				// the behavior under test. Keep adjacent counts and findings.
