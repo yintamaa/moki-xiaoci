@@ -75,7 +75,8 @@ def start_reader():
             time.sleep(0.15)
 
 
-def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout=45, alongside=None, occurrence=0, boot=False):
+def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout=45, alongside=None, occurrence=0, boot=False,
+         tap_fraction=0.5):
     alternatives = label if isinstance(label, tuple) else (label,)
     end = time.monotonic() + timeout
     report = time.monotonic() + 5
@@ -131,7 +132,7 @@ def find(label, tap=False, match="exact", clickable=False, bounds=False, timeout
                         raise RuntimeError(f"{label!r} is not enabled for taps")
                     if not any(can_tap(n, alongside) for n in nodes):
                         raise RuntimeError(f"{alongside!r} is unavailable while tapping {label!r}")
-                shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+                shell("input", "tap", str(left + int((right - left) * tap_fraction)), str((top + bottom) // 2))
             print("Checked", label, flush=True)
             return node.get("bounds" if bounds else "text")
         else:
@@ -382,6 +383,61 @@ def check_phone_actions():
     if not x1 < x2 < x3 or abs(x1 + x3 - 2 * x2) > 5 or max(y1, y2, y3) - min(y1, y2, y3) > 4:
         raise RuntimeError(f"Misaligned phone actions: {centers}")
     print("Phone actions", centers, flush=True)
+
+
+def check_update_row(density):
+    """The version must have its own full row, not a third connection button."""
+    actions = ("切换工作台", "重新配对")
+    row = stable_control_bounds((*actions, "检查更新"), exact=actions)
+    switch, pair, update = [list(map(int, re.findall(r"-?\d+", row[k]))) for k in (*actions, "检查更新")]
+    left, top, right, bottom = update
+    if (top < max(switch[3], pair[3]) or left > min(switch[0], pair[0]) or
+            right < max(switch[2], pair[2]) or bottom - top < 48 * density - 1):
+        raise RuntimeError(f"Update entry is clipped or mixed with connection actions: {row}")
+    print("Independent update action", update, flush=True)
+
+
+def open_phone_update(version=None, *, settings=False):
+    if settings:
+        density = int(re.findall(r"\d+", shell("wm", "density"))[-1]) / 160
+        check_update_row(density)
+    label = "检查更新，当前版本 " + (version or "")
+    # Tap the value side, not the middle of the title.
+    find(label, tap=True, match="contains", clickable=True, tap_fraction=0.8)
+    find("小刺 Moki")
+    find("当前版本 " + (version or ""), match="contains")
+
+
+def check_workbench_update():
+    # A compact help link drops the version while remaining tappable.
+    find("当前版本 ", match="contains")
+    find("检查更新", tap=True, match="contains", clickable=True)
+    find("关闭", clickable=True)
+    find("小刺 Moki")
+    find("当前版本 ", match="contains")
+    find("关闭", tap=True)
+
+
+def update_anchors(version):
+    labels = ("小刺 Moki", "当前版本 " + version, "关闭")
+    return stable_control_bounds(labels, exact=labels)
+
+
+def check_workbench_count(expected):
+    # API 35 reports live instances in the app's own process. A busy
+    # renderer may miss one diagnostic dump. Never interpret a missing
+    # entry as zero and never retry an actual count mismatch.
+    count = None
+    for attempt in range(2):
+        if attempt:
+            time.sleep(3)
+        stats = shell("dumpsys", "-t", "20", "meminfo", package)
+        count = re.search(r"\bWebViews:\s*(\d+)", stats)
+        if count:
+            break
+    if not count or int(count[1]) != expected:
+        raise RuntimeError(f"Expected {expected} WebViews, got {count[1] if count else 'unknown'}")
+    print("Live workbench WebViews:", expected, flush=True)
 
 
 def open_managed_sample():
@@ -1137,10 +1193,13 @@ def verify_paired_release():
     find("更多页面", tap=True)
     check_phone_actions()
     find("手机设置", tap=True)
-    find("检查更新 · " + current, tap=True, match="contains")
-    find("小刺 Moki · " + current)
+    open_phone_update(current, settings=True)
+    anchors = update_anchors(current)
     if not update_status("已是最新版本。", "repositories/1462523931"):
         raise RuntimeError("Pairing retained, but current release check failed")
+    find("再次检查", clickable=True)
+    if update_anchors(current) != anchors:
+        raise RuntimeError("Installed version or Close moved when the check finished")
     find("关闭", tap=True)
     find("局域网   使用中", match="contains")
     find("Tailscale   未配置", match="contains")
@@ -1161,10 +1220,13 @@ before = find(refresh, bounds=True)
 state = find((empty, "无法查找局域网设备", "连接 · 小刺", "申请加入 · 小刺", "局域网 · 配对", "Tailscale · 配对", "Tailscale · 免输码", "Tailscale · 申请免输码"), match="contains")
 if state == empty and find(refresh, bounds=True) != before:
     raise RuntimeError("The empty discovery status moved the refresh button")
-find("检查更新 · ", tap=True, match="contains")
-find("小刺 Moki · ", match="contains")
-if previous:
+if previous and tuple(map(int, previous.split("."))) < (0, 6, 13):
+    find("检查更新 · " + previous, tap=True, match="contains")
     find("小刺 Moki · " + previous)
+else:
+    open_phone_update(previous or current)
+    check_workbench_count(0)
+if previous:
     legacy = previous in {"0.5.0", "0.6.0", "0.6.1", "0.6.2", "0.6.3"}
     catalogue = "repos/yintamaa/life-agent" if legacy else "repositories/1462523931"
     if os.environ["GITHUB_REPOSITORY"].endswith("/moki-xiaoci") and legacy:
@@ -1183,6 +1245,7 @@ find("输入配对码或粘贴邀请", tap=True)
 find("粘贴邀请")
 enter_invitation(sys.argv[1])
 wait_for_pairing(sys.argv[1])
+check_workbench_count(1)
 if current:
     verify_paired_release()
     if previous and not checked:
@@ -1368,8 +1431,7 @@ find("待我审批", tap=True)
 find("暂无待审批操作")
 shell("input", "keyevent", "KEYCODE_BACK")
 find("手机设置", tap=True)
-find("检查更新 · ", tap=True, match="contains")
-find("小刺 Moki · ", match="contains")
+open_phone_update(settings=True)
 shell("input", "keyevent", "KEYCODE_BACK")
 find("局域网   使用中", match="contains")
 find("Tailscale   未配置", match="contains")
@@ -1478,7 +1540,11 @@ find("省流模式", tap=True, match="contains")
 find("已保存在本机", match="contains")
 find("返回设置", tap=True)
 print("Paired WebView: enabled Data Saver, reopened preferences and switched it off")
+check_workbench_update()
 find("手机连接", tap=True, match="contains")
+find("已连接电脑工作台")
+check_workbench_update()
+find("已连接电脑工作台")
 find("手机设置", tap=True)
 find("局域网   使用中", match="contains")
 find("Tailscale   未配置", match="contains")

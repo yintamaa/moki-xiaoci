@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {phoneMenu, phoneSettings, phoneTransport, pairedPhone, request, resetPhoneMenuOnLoad, syncPhoneAppearance, syncPhoneConnection} from "../src/packages/phone/index.ts";
+import {phoneMenu, phoneSettings, phoneUpdate, phoneTransport, pairedPhone, request, resetPhoneMenuOnLoad, syncPhoneAppearance, syncPhoneConnection} from "../src/packages/phone/index.ts";
 import {fitKeyboard} from "../src/packages/phone/keyboard.ts";
 
 function install(t, name, value) {
@@ -11,6 +11,24 @@ function install(t, name, value) {
     else delete globalThis[name];
   });
 }
+
+test("only a paired client advertising the update screen gets a local, parameter-free link", t => {
+  const ua = { userAgent:"LifeAgentAndroid/0.6.13 LifeAgentMenu/1 LifeAgentUpdate/1" };
+  install(t, "navigator", ua);
+  install(t, "window", {});
+  assert.equal(phoneUpdate(), undefined);
+  for (const [host, version] of [["Android", "0.6.13"], ["IOS", "0.4.12"]]) {
+    window.LifeAgentPair = {ios:host === "IOS"};
+    const legacy = "LifeAgent" + host + "/" + version + " LifeAgentMenu/1 LifeAgentSettings/1";
+    for (const token of ["", "LifeAgentUpdate/10", "LifeAgentUpdate/1.5", "LifeAgentUpdate/1?source=other"]) {
+      ua.userAgent = legacy + " " + token;
+      assert.equal(phoneUpdate(), undefined);
+      assert.equal(phoneSettings(), "life-agent://phone/settings");
+    }
+    ua.userAgent = legacy + " LifeAgentUpdate/1";
+    assert.deepEqual(phoneUpdate(), { href:"life-agent://phone/update", version });
+  }
+});
 
 test("re-pairing cannot strand a new phone document in More with no Back entry", t => {
   const history = {

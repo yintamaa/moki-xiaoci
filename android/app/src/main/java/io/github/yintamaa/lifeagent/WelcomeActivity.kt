@@ -262,7 +262,9 @@ class WelcomeActivity : Activity() {
             val cancel = if (intent.getBooleanExtra(EXTRA_REVOKED, false)) "取消" else "保留当前连接"
             action(cancel, plain = true) { finish() }
         }
-        action(updateLabel, plain = true) { checkUpdates(dark) }
+        column.addView(updateEntry(dark), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = dp(12)
+        })
     }
 
     private fun EditText.afterChange(block: (String) -> Unit) {

@@ -25,6 +25,14 @@ export const phoneWorkspaces = () => phoneMenu() && /\bLifeAgentSwitch\/1\b/.tes
 export const phoneSettings = () => typeof navigator !== "undefined" && /\bLifeAgentSettings\/1\b/.test(navigator.userAgent)
   ? "life-agent://phone/settings" : undefined;
 
+// Never infer an action from the version. The paired native client owns
+// the release source, trust checks and any subsequent install confirmation.
+export function phoneUpdate() {
+  if (!phoneMenu() || !/(?:^|\s)LifeAgentUpdate\/1(?:\s|$)/.test(navigator.userAgent)) return;
+  const version = navigator.userAgent.match(/(?:^|\s)LifeAgent(?:IOS|Android)\/(\d+\.\d+\.\d+)(?:\s|$)/)?.[1];
+  return { href:"life-agent://phone/update", version };
+}
+
 // A hint for showing local recovery actions only. Never request navigation,
 // change a preferred path, or grant permission over the message channel.
 export function syncPhoneConnection(offline: boolean) {

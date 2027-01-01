@@ -49,47 +49,59 @@ class UpdateActivity : Activity() {
         usePhoneTheme()
         super.onCreate(state)
         actionBar?.setDisplayHomeAsUpEnabled(true)
+        actionBar?.elevation = 0f
         installer = UpdateInstaller(this, ::installResult)
         // A late cancellation must not delete the next attempt's download.
         apk = File(File(cacheDir, UPDATE_FOLDER), UUID.randomUUID().toString() + ".apk")
         val pad = (24 * resources.displayMetrics.density).toInt()
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_HORIZONTAL
             setPadding(pad, pad, pad, pad)
         }
         column.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_launcher)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, pad * 4, pad * 4)
-        fun line(size: Float) = TextView(this).apply {
+        }, pad * 3, pad * 3)
+        fun line(size: Float, gap: Int) = TextView(this).apply {
             gravity = Gravity.CENTER
             setTextAppearance(android.R.style.TextAppearance_Material_Body1)
             textSize = size
             setLineSpacing(0f, 1.25f)
-            setPadding(0, 0, 0, pad)
+            setPadding(0, gap, 0, 0)
             column.addView(this, MATCH_PARENT, WRAP_CONTENT)
         }
-        line(21f).apply {
-            text = "小刺 Moki · " + BuildConfig.VERSION_NAME
+        line(21f, pad / 2).apply {
+            text = "小刺 Moki"
             setTypeface(typeface, Typeface.BOLD)
         }
-        status = line(16f).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        line(15f, pad / 6).text = "当前版本 " + BuildConfig.VERSION_NAME
+        status = line(16f, pad).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
-            column.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = pad })
+            column.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad / 2 })
         }
         primary = Button(this, null, 0, R.style.PhoneAction).apply {
             textSize = 16f
             setTypeface(typeface, Typeface.BOLD)
-            column.addView(this, MATCH_PARENT, WRAP_CONTENT)
+            column.addView(this, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad / 2 })
         }
         close = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            phoneActionSurface()
             minHeight = pad * 2
+            textSize = 16f
             setOnClickListener { finish() }
-            column.addView(this, MATCH_PARENT, WRAP_CONTENT)
         }
-        setContentView(ScrollView(this).apply { isFillViewport = true; addView(column) })
+        // Never replace a pending Close tap with Download when the check finishes.
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(ScrollView(context).apply { addView(column) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(close, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                setMargins(pad, pad / 2, pad, pad / 2)
+            })
+        })
         checkRelease()
     }
 
@@ -125,10 +137,10 @@ class UpdateActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 outcome.fold({ message ->
-                    if (message != null) show(message)
+                    if (message != null) show(message, "再次检查", run = ::checkRelease)
                     else {
                         val size = Formatter.formatShortFileSize(this, update.release.size)
-                        show("新版本 ${update.release.version} · $size\n请在系统中确认更新，再打开小刺。",
+                        show("新版本 ${update.release.version} · $size\n下载并校验后，由你确认安装。",
                             "下载并安装", run = ::download)
                     }
                 }, { error ->
@@ -150,7 +162,12 @@ class UpdateActivity : Activity() {
                 apk.parentFile?.mkdirs()
                 apk.outputStream().use { file ->
                     source.download(update, file) { percent ->
-                        runOnUiThread { progress.progress = percent }
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                progress.progress = percent
+                                if (percent == 100) status.text = "正在校验安装包…"
+                            }
+                        }
                     }
                 }
                 installer.verify(update, apk)

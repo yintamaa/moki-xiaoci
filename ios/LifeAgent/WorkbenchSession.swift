@@ -44,6 +44,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     @Published private(set) var retryIssue: PhoneError?
     @Published var openWorkspaces = false
     @Published var openSettings = false
+    @Published var openUpdate = false
     @Published var openApprovals = false
     @Published var confirmReload = false
     @Published var menuReady = false
@@ -74,7 +75,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
     func createView() -> WKWebView {
         let config = WKWebViewConfiguration()
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2"
-        config.applicationNameForUserAgent = "LifeAgentIOS/\(version) LifeAgentSettings/1 LifeAgentMenu/1 LifeAgentSwitch/1 LifeAgentRecovery/1 LifeAgentDraft/\(revision)"
+        config.applicationNameForUserAgent = "LifeAgentIOS/\(version) LifeAgentSettings/1 LifeAgentMenu/1 LifeAgentSwitch/1 LifeAgentRecovery/1 LifeAgentUpdate/1 LifeAgentDraft/\(revision)"
         config.setURLSchemeHandler(self, forURLScheme: Self.scheme)
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "lifeAgent")
         config.userContentController.addUserScript(WKUserScript(source: Self.bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -415,6 +416,7 @@ final class WorkbenchSession: NSObject, ObservableObject, WKURLSchemeHandler, WK
             switch url?.absoluteString {
             case "life-agent://phone/workspaces": openWorkspaces = true
             case "life-agent://phone/settings": openSettings = true
+            case "life-agent://phone/update": openUpdate = true
             case "life-agent://phone/approvals": openApprovals = true
             case "life-agent://phone/reload": confirmReload = true
             default: break

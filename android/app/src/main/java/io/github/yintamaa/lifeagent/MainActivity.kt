@@ -85,12 +85,17 @@ class MainActivity : Activity() {
     private var fileRequest: ValueCallback<Array<Uri>>? = null
     private fun origin() = paired?.origin ?: prefs.hubUrl
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         Notifier.ensureChannels(this)
+        // Welcome and updates are native. Don't start Chromium before a
+        // workspace exists, or make a first-time user wait for its services.
+        if (prefs.configured) createWorkbench(savedInstanceState)
+    }
 
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createWorkbench(savedInstanceState: Bundle?) {
         web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.allowFileAccess = false
@@ -127,6 +132,7 @@ class MainActivity : Activity() {
                         when (u.toString()) {
                             "life-agent://phone/workspaces" -> switchHub()
                             "life-agent://phone/settings" -> openSettings()
+                            "life-agent://phone/update" -> checkUpdates(dark)
                             "life-agent://phone/approvals" -> openApprovals()
                             "life-agent://phone/reload" -> confirmRefresh()
                         }
@@ -253,6 +259,8 @@ class MainActivity : Activity() {
             startActivity(Intent(this, WelcomeActivity::class.java))
             return
         }
+        // Successful first pairing returns to this same singleTask activity.
+        if (!::web.isInitialized) createWorkbench(null)
         // Reload when the address or the token changed (e.g. a fixed token
         // after a 401 page), not only the address.
         if (loadedHub != prefs.hub) load("") else {
@@ -266,15 +274,17 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         foreground = false
-        content.removeCallbacks(checkConnection)
-        web.removeCallbacks(recover)
+        if (::web.isInitialized) {
+            content.removeCallbacks(checkConnection)
+            web.removeCallbacks(recover)
+        }
         super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIntent(intent, initial = false)
+        if (::web.isInitialized) handleIntent(intent, initial = false)
     }
 
     private fun handleIntent(intent: Intent?, initial: Boolean) {
@@ -323,7 +333,7 @@ class MainActivity : Activity() {
                 paired = bridge
             } else applyTokenCookie(prefs)
             web.settings.userAgentString = if (paired == null) defaultAgent else
-                "$defaultAgent LifeAgentMenu/1 LifeAgentSwitch/1 LifeAgentRecovery/1 LifeAgentDraft/${hub.draft}"
+                "$defaultAgent LifeAgentMenu/1 LifeAgentSwitch/1 LifeAgentRecovery/1 LifeAgentUpdate/1 LifeAgentDraft/${hub.draft}"
             loadedHub = hub
         }
         issue = null
@@ -368,7 +378,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         paired?.close()
         fileRequest?.onReceiveValue(null)
-        web.destroy()
+        if (::web.isInitialized) web.destroy()
         super.onDestroy()
     }
 
@@ -494,7 +504,7 @@ class MainActivity : Activity() {
                     .putExtra(WelcomeActivity.EXTRA_REVOKED, true))
             }
             if (prefs.hub.pin.isEmpty()) action("手机设置", false) { openSettings() }
-            action(updateLabel, false) { checkUpdates(night) }
+            addView(updateEntry(night), LinearLayout.LayoutParams(-1, -2).apply { topMargin = pad / 2 })
         }
         web.visibility = View.INVISIBLE
         errorView.visibility = View.VISIBLE
@@ -578,13 +588,13 @@ class MainActivity : Activity() {
 
     @Deprecated("Activity back handling; fine for this single-WebView app")
     override fun onBackPressed() {
-        if (errorView.visibility != View.VISIBLE && !resetHistory && web.canGoBack()) web.goBack()
+        if (::web.isInitialized && errorView.visibility != View.VISIBLE && !resetHistory && web.canGoBack()) web.goBack()
         else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        if (prefs.hub.pin.isEmpty()) web.saveState(outState)
+        if (::web.isInitialized && prefs.hub.pin.isEmpty()) web.saveState(outState)
     }
 
     companion object {

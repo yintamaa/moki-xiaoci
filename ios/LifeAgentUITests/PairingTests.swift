@@ -1,13 +1,24 @@
 import XCTest
 
 final class PairingTests: XCTestCase {
-    private func checkUpdateEntry(_ app: XCUIApplication) {
+    private func checkUpdateEntry(_ app: XCUIApplication, inSettings: Bool = false) {
         let update = app.buttons["检查更新"]
         XCTAssertTrue(update.waitForExistence(timeout: 10), app.debugDescription)
         if !update.isHittable { app.swipeUp() }
         XCTAssertTrue(update.isHittable, app.debugDescription)
+        XCTAssertGreaterThanOrEqual(update.frame.height, 44)
+        let version = (update.value as? String) ?? ""
+        XCTAssertTrue(version.hasPrefix("当前版本 "))
+        if inSettings {
+            let pair = app.buttons["重新配对"]
+            XCTAssertGreaterThanOrEqual(update.frame.minY, pair.frame.maxY)
+            XCTAssertGreaterThanOrEqual(update.frame.width, pair.frame.width - 1)
+        }
         update.tap()
         XCTAssertTrue(app.navigationBars["检查更新"].waitForExistence(timeout: 15), app.debugDescription)
+        let installed = app.staticTexts["installed-version"]
+        XCTAssertTrue(installed.waitForExistence(timeout: 10))
+        XCTAssertTrue(installed.label.hasPrefix(version + " ("))
         let instructions = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Xcode")).firstMatch
         XCTAssertTrue(instructions.waitForExistence(timeout: 10), app.debugDescription)
         app.buttons["关闭"].firstMatch.tap()
@@ -322,6 +333,27 @@ final class PairingTests: XCTestCase {
             exact("返回设置").tap()
             XCTAssertTrue(preferences.waitForExistence(timeout: 10))
         }
+        func checkWorkbenchUpdate() {
+            let link = web.links.matching(NSPredicate(format: "label CONTAINS %@", "检查更新")).firstMatch
+            XCTAssertTrue(link.waitForExistence(timeout: 10), web.debugDescription)
+            XCTAssertTrue(link.label.contains("当前版本 "), link.label)
+            if !link.isHittable { web.swipeUp() }
+            link.tap()
+            let installed = app.staticTexts["installed-version"]
+            XCTAssertTrue(installed.waitForExistence(timeout: 10), app.debugDescription)
+            XCTAssertTrue(installed.label.hasPrefix("当前版本 "))
+            app.navigationBars["检查更新"].buttons["关闭"].tap()
+            XCTAssertTrue(app.navigationBars["检查更新"].waitForNonExistence(timeout: 10))
+        }
+        checkWorkbenchUpdate()
+        let connection = control("手机连接")
+        XCTAssertTrue(connection.waitForExistence(timeout: 10))
+        connection.tap()
+        XCTAssertTrue(control("已连接电脑工作台").waitForExistence(timeout: 10))
+        checkWorkbenchUpdate()
+        XCTAssertTrue(control("已连接电脑工作台").waitForExistence(timeout: 10))
+        exact("返回设置").tap()
+        XCTAssertTrue(preferences.waitForExistence(timeout: 10))
         more.tap()
         let agentEntry = web.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Agent")).firstMatch
         XCTAssertTrue(agentEntry.waitForExistence(timeout: 10))
@@ -454,7 +486,7 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(web.links["待我审批"].waitForExistence(timeout: 10))
         web.links["手机设置"].tap()
         XCTAssertTrue(app.navigationBars["手机设置"].waitForExistence(timeout: 10))
-        checkUpdateEntry(app)
+        checkUpdateEntry(app, inSettings: true)
         app.buttons["重新配对"].tap()
         let keep = app.buttons["保留当前连接"]
         XCTAssertTrue(keep.waitForExistence(timeout: 10))

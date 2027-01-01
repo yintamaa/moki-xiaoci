@@ -43,6 +43,54 @@ class PairingTest(unittest.TestCase):
     def monotonic(self):
         return self.now
 
+    def test_rejects_released_three_button_layout(self):
+        # Captured from the signed 0.6.12 Settings screen at 360dp, density 2.
+        self.screen = lambda: [
+            dict(node("切换工作台"), bounds="[56,423][258,519]"),
+            dict(node("重新配对"), bounds="[258,423][461,519]"),
+            dict(node("检查更新 · 0.6.12"), bounds="[461,440][664,519]"),
+        ]
+        with self.assertRaisesRegex(RuntimeError, "Update entry"):
+            self.app["check_update_row"](2)
+
+    def test_workbench_only_after_pairing(self):
+        self.app["package"] = "fixture"
+        for count in (0, 1):
+            self.app["shell"] = lambda *args: f"    Death Recipients: 2    WebViews:   {count}\n"
+            self.app["check_workbench_count"](count)
+            with self.assertRaisesRegex(RuntimeError, "Expected"):
+                self.app["check_workbench_count"](1 - count)
+        self.app["shell"] = lambda *args: "no process"
+        with self.assertRaisesRegex(RuntimeError, "unknown"):
+            self.app["check_workbench_count"](0)
+
+    def test_update_row_catches_shared_or_clipped_target(self):
+        def layout(bounds):
+            return [dict(node("切换工作台"), bounds="[56,240][360,336]"),
+                    dict(node("重新配对"), bounds="[360,240][664,336]"),
+                    dict(node(""), **{"content-desc": "检查更新，当前版本 12.34.567", "bounds": bounds})]
+
+        for bounds in ("[480,240][664,370]", "[56,360][664,442]", "[56,360][455,468]"):
+            self.screen = lambda: layout(bounds)
+            with self.assertRaisesRegex(RuntimeError, "Update entry"):
+                self.app["check_update_row"](2)
+        for bounds in ("[28,360][692,468]", "[28,360][692,572]"):
+            self.screen = lambda: layout(bounds)
+            self.app["check_update_row"](2)
+
+    def test_update_taps_version_and_detects_close_moving(self):
+        entry = dict(node(""), **{"content-desc": "检查更新，当前版本 12.34.567", "bounds": "[20,360][680,468]"})
+        page = [node("小刺 Moki"), node("当前版本 12.34.567"), node("关闭")]
+        self.screen = lambda: page if self.taps else [entry]
+        self.app["shell"] = lambda *args: self.taps.append(args)
+        self.app["open_phone_update"]("12.34.567")
+        self.assertEqual(self.taps, [("input", "tap", "548", "414")])
+        anchors = self.app["update_anchors"]("12.34.567")
+        page.insert(2, node("已是最新版本。"))
+        self.assertEqual(anchors, self.app["update_anchors"]("12.34.567"))
+        page[-1]["bounds"] = "[10,40][30,60]"
+        self.assertNotEqual(anchors, self.app["update_anchors"]("12.34.567"))
+
     def sleep(self, duration):
         self.now += duration
 
