@@ -76,6 +76,30 @@ var (
 	requiredSkipped = regexp.MustCompile(`(?:新增|关键|必测|指定|目标|本项)(?:的)?(?:回归|测试|用例|场景|断言){1,3}(?:因[^，。；;\n]{1,24}?而|被|已|仍|实际)?跳过|(?:回归测试|回归用例)被跳过`)
 )
 
+// An assertion can check that setup aborts before the inner test body.
+// Keep the assertion and every other finding. The original receipt is
+// never rewritten, including when rechecking it at acceptance.
+var (
+	noException    = regexp.MustCompile(`(?:不(?:能|得|应|该|可|允许|应该|可以)|禁止|避免|没有|并未|未)[ \t]*$`)
+	setupException = regexp.MustCompile(`(?:抛出?|触发|模拟|发生)(?:普通|指定|预期)?(?:异常|错误|[ \t]*[A-Za-z]+Error\b)[ \t]*(?:时|后|的场景)`)
+	assertedAbort  = regexp.MustCompile(`(?i)((?:用例|断言|测试)(?:也|已|均)?通过[，,][ \t]*(?:验证|断言|确认)[ \t]*` +
+		`(?:setup|初始化|前置钩子)[ \t]*(?:阶段|完成后)?[ \t]*抛出[ \t]*` +
+		`(?:异常|错误|[a-z]+(?:error|exception)(?:\([^。\n)]{0,60}\))?)[ \t]*时` +
+		`(?:(?:保留|保持)[^，,。；;\n()但却应须需]{1,48}(?:\([^。；;\n)]{0,48}\))?)?[，,][ \t]*` +
+		`(?:内层)?测试体)(?:未|没有)(?:执行|运行)([。；;]|$)`)
+)
+
+func expectedSetupResult(criterion, line string) string {
+	if !strings.Contains(line, "测试体") || strings.Contains(criterion, "测试体") {
+		return line
+	}
+	at := setupException.FindStringIndex(criterion)
+	if at == nil || noException.MatchString(criterion[:at[0]]) {
+		return line
+	}
+	return assertedAbort.ReplaceAllString(line, "${1}未进入$2")
+}
+
 // A named, green unittest suite can contain tests for other platforms.
 // Ignore only its matching runner footer for contradiction detection.
 // The original report, skip set and red control remain mandatory.
@@ -149,6 +173,9 @@ func (r *Run) coverage(kind, text string) error {
 		for i, line := range lines {
 			if i < len(criteria) {
 				line = expectedRejection(criteria[i], line)
+				if kind == Test && test.Observation.Skipped == 0 && test.Observation.CaseSet != "" && test.Observation.TestScope != "" {
+					line = expectedSetupResult(criteria[i], line)
+				}
 				lines[i] = line
 			}
 			if i < len(criteria) && skipScenario.MatchString(criteria[i]) {
