@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -107,6 +108,11 @@ func (r *Run) Begin(now time.Time, id string) {
 		s.Runtime, _ = r.Role()
 		if s.Kind == Review && r.Project.Mode == Git && r.recordedTests() {
 			s.Proof = &ReviewProof{}
+			// Persist the contract before dispatch. A running reviewer from
+			// an older Hub must be able to finish using its original schema.
+			if r.compatibilityStep() {
+				s.Proof.Preserved = &BehaviorCheck{}
+			}
 		}
 		// Allocate the idempotency key before the test turn. A retry of an
 		// uncertain submission must look up that same operation, even if a
@@ -231,11 +237,20 @@ func (r *Run) Result(text string, now time.Time) {
 			lesson = strings.TrimSpace(reply.Lesson)
 			var proof *ReviewProof
 			if s.Proof != nil && reply.Status == "pass" {
+				if (s.Proof.Preserved != nil) != (reply.Preserved != nil) {
+					r.invalidDecision(text, errors.New("请仅在要求兼容性对照的通过回执中填写 preserved"), now)
+					return
+				}
 				if reply.Evidence != "" {
 					r.invalidDecision(text, errors.New("本次复核通过时只填写 checks，不使用文字回执代替逐项反例检查"), now)
 					return
 				}
 				proof, lesson, err = reply.proof()
+				if err == nil && proof.Preserved != nil {
+					if prior := r.lastAssessment(); prior != nil && prior.Proof != nil && slices.Equal(prior.Proof.Checks, proof.Checks) {
+						err = errors.New("两次复核逐项依据完全重复，请独立核对另一组输入")
+					}
+				}
 				if err == nil {
 					reply.Evidence, err = r.renderReview(proof)
 				}
@@ -243,7 +258,7 @@ func (r *Run) Result(text string, now time.Time) {
 					r.invalidDecision(text, err, now)
 					return
 				}
-			} else if reply.Checks != nil {
+			} else if reply.Checks != nil || reply.Preserved != nil {
 				r.invalidDecision(text, errors.New("只有本次要求逐项反例的通过回执才能包含 checks"), now)
 				return
 			}
@@ -369,7 +384,8 @@ func (r *Run) Evidence() error {
 			break
 		}
 		if s.Kind == Review && r.CompareBehavior {
-			if s.Task == "" || s.Proof == nil || lastReview != nil && (lastReview.Task == s.Task || lastReview.Output == s.Output) {
+			if s.Task == "" || s.Proof == nil || lastReview != nil && (lastReview.Task == s.Task || lastReview.Output == s.Output ||
+				lastReview.Proof.Preserved != nil && slices.Equal(lastReview.Proof.Checks, s.Proof.Checks)) {
 				return errors.New("需由两次独立的只读复核分别提供当前版本的核查依据")
 			}
 			lastReview = &r.Steps[i]

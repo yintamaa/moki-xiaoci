@@ -8,6 +8,9 @@ import (
 
 func TestItemizedReviewReceipt(t *testing.T) {
 	r := comparison(t)
+	// Simulate a single-review job frozen before the two-review rollout.
+	r.CompareBehavior = false
+	r.Steps = append(r.Steps[:len(r.Steps)-2], r.Steps[len(r.Steps)-1])
 	r.Criteria = "首参数发生 skip 不能影响第二个值\n异常后测试正常运行"
 	r.Step().Observation = sample(false)
 	result(&r, `{"status":"pass","version":"candidate","evidence":"1. 模拟跳过后第二值正确\n2. 模拟异常后逐项执行"}`)
@@ -127,7 +130,7 @@ func TestReworkGetsIndependentCompatibilityReview(t *testing.T) {
 	r.Complete("frozen", start)
 	runTests()
 	first := `{"status":"pass","version":"repaired","checks":[{"item":1,"probe":"相同文件名下写入两段数据","observed":"旧数据保留并成功读取新文件"}]}`
-	second := `{"status":"pass","version":"repaired","checks":[{"item":1,"probe":"同一输入发送两次，中间取消写入","observed":"核对基线与本版的回滚和读取分支，原始内容都保留"}]}`
+	second := `{"status":"pass","version":"repaired","checks":[{"item":1,"probe":"同一输入发送两次，中间取消写入","observed":"核对基线与本版的回滚和读取分支，原始内容都保留"}],"preserved":{"input":"中途取消后读取文件内容","before":["原始内容"],"after":["原始内容"]}}`
 	result(&r, first)
 	if r.Step().Kind != Review || r.Evidence() == nil {
 		t.Fatal("missing second review gate")

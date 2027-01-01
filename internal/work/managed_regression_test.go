@@ -91,6 +91,12 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 			if !strings.Contains(s.Prompt, `"checks"`) {
 				t.Error("verified local review did not request an independent probe")
 			}
+			if strings.Contains(s.Prompt, "当前节点「兼容性复核」") {
+				if !strings.Contains(s.Prompt, `"preserved"`) || strings.Contains(s.Prompt, "断言严格等于") {
+					t.Error("missing independent preservation check")
+				}
+				return fmt.Sprintf(`{"version":%q,"status":"pass","checks":[{"item":1,"probe":"重复调用时检查返回类型","observed":"两版的返回语句均产生整数，且无累积状态"}],"preserved":{"input":"连续调用两次 value 的类型名","before":["int","int"],"after":["int","int"]},"lesson":%q}`, version, lesson)
+			}
 			return fmt.Sprintf(`{"version":%q,"status":"pass","checks":[{"item":1,"probe":"返回值为 1 时能否检出错误","observed":"本版 value 返回 2，断言严格等于 2，会拦住 1"}],"lesson":%q}`, version, lesson)
 		}
 		if _, raw, ok := strings.Cut(s.Prompt, "命令参数数组为 "); ok {

@@ -1,6 +1,7 @@
 package managed
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,7 +15,65 @@ import (
 // ReviewProof holds the reviewer's checks, never the execution records.
 // Retain the structured input so acceptance can validate the rendered text.
 type ReviewProof struct {
-	Checks []ReviewCheck `json:"checks,omitempty"`
+	Checks    []ReviewCheck  `json:"checks,omitempty"`
+	Preserved *BehaviorCheck `json:"preserved,omitempty"`
+}
+
+// BehaviorCheck compares one observable on an input outside the intended
+// behavior change. These are independent static predictions, not test logs.
+type BehaviorCheck struct {
+	Input  string          `json:"input"`
+	Before json.RawMessage `json:"before,omitempty"`
+	After  json.RawMessage `json:"after,omitempty"`
+}
+
+var errChangedBehavior = errors.New("兼容性复核声称通过，但同一输入在基线与本版的值、类型或顺序不同，请核对原件后处理")
+
+// Canonicalize JSON whitespace and quoting without rounding integers through
+// float64. Use a single observable or an ordered collection of observables.
+func behaviorValue(raw json.RawMessage) (string, error) {
+	invalid := errors.New("请用简短的 JSON 布尔值、数字、字符串或由它们组成的数组表示两版结果")
+	if len(raw) > 2048 {
+		return "", invalid
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var v any
+	if err := decoder.Decode(&v); err != nil {
+		return "", invalid
+	}
+	values, ok := v.([]any)
+	if !ok {
+		values = []any{v}
+	}
+	for _, item := range values {
+		switch item.(type) {
+		case bool, json.Number, string:
+		default:
+			return "", invalid
+		}
+	}
+	encoded, err := json.Marshal(v)
+	return string(encoded), err
+}
+
+func (c *BehaviorCheck) render() (string, error) {
+	before, err := behaviorValue(c.Before)
+	if err != nil {
+		return "", err
+	}
+	after, err := behaviorValue(c.After)
+	if err != nil {
+		return "", err
+	}
+	if before != after {
+		return "", errChangedBehavior
+	}
+	input := strings.TrimSpace(c.Input)
+	if clean(&input, "对照输入", 500, true) != nil || agentjson.BareVerdict(input) || strings.ContainsAny(input, "\r\n") || input == "具体输入和观察量" {
+		return "", errors.New("兼容性复核须写明不应受本次修复影响的具体输入和观察量")
+	}
+	return fmt.Sprintf("。只读推演：%s。基线 %s，本版 %s", input, before, after), nil
 }
 
 type ReviewCheck struct {
@@ -28,8 +87,9 @@ type ReviewCheck struct {
 // the observations that authorize acceptance and from their stored shape.
 type reviewReply struct {
 	Decision
-	Lesson string `json:"lesson,omitempty"`
-	Checks []struct {
+	Lesson    string         `json:"lesson,omitempty"`
+	Preserved *BehaviorCheck `json:"preserved,omitempty"`
+	Checks    []struct {
 		ReviewCheck
 		Lesson string `json:"lesson,omitempty"`
 	} `json:"checks,omitempty"`
@@ -37,7 +97,7 @@ type reviewReply struct {
 
 func (reply reviewReply) proof() (*ReviewProof, string, error) {
 	lesson := strings.TrimSpace(reply.Lesson)
-	proof := &ReviewProof{}
+	proof := &ReviewProof{Preserved: reply.Preserved}
 	for _, item := range reply.Checks {
 		if note := strings.TrimSpace(item.Lesson); note != "" {
 			if lesson != "" {
@@ -67,9 +127,21 @@ func possibleObjection(text string) bool {
 }
 
 func (r *Run) invalidDecision(text string, err error, now time.Time) {
-	if r.Step().Kind == Review && possibleObjection(text) {
-		r.Block("复核回执含受阻或返工意见，需核对原件和回执后再继续。"+err.Error(), now)
-		return
+	if r.Step().Kind == Review {
+		if possibleObjection(text) {
+			r.Block("复核回执含受阻或返工意见，需核对原件和回执后再继续。"+err.Error(), now)
+			return
+		}
+		// Unknown fields or missing item checks must not turn a concrete
+		// disagreement into an automatic second chance to approve.
+		var fields map[string]json.RawMessage
+		var check BehaviorCheck
+		if agentjson.DecodeReply(text, &fields) == nil && json.Unmarshal(fields["preserved"], &check) == nil {
+			if _, conflict := check.render(); errors.Is(conflict, errChangedBehavior) {
+				r.Block(conflict.Error(), now)
+				return
+			}
+		}
 	}
 	r.invalid(err, now)
 }
@@ -99,14 +171,26 @@ func (r *Run) renderReview(proof *ReviewProof) (string, error) {
 			return "", err
 		}
 	}
-	return strings.Join(lines, "\n"), nil
+	output := strings.Join(lines, "\n")
+	if proof.Preserved != nil {
+		note, err := proof.Preserved.render()
+		if err != nil {
+			return "", err
+		}
+		output += note
+	}
+	return output, nil
 }
 
 // compatibilityStep uses only the progress cursor. It does not forward the
 // earlier decision, probe, test receipt or repair instructions to the model.
 func (r *Run) compatibilityStep() bool {
+	return r.lastAssessment() != nil
+}
+
+func (r *Run) lastAssessment() *Step {
 	if !r.CompareBehavior {
-		return false
+		return nil
 	}
 	for i := r.Current - 1; i >= 0; i-- {
 		s := &r.Steps[i]
@@ -114,8 +198,8 @@ func (r *Run) compatibilityStep() bool {
 			break
 		}
 		if s.State == "passed" {
-			return true
+			return s
 		}
 	}
-	return false
+	return nil
 }

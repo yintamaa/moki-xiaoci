@@ -119,6 +119,7 @@ func TestControlUsesLocalTestSettingsOnly(t *testing.T) {
 		t.Fatal("unexpected access to retry or stale evidence")
 	}
 	result(&r, `{"status":"pass","version":"candidate","checks":[{"item":1,"probe":"同名但不同字节的内容","observed":"三份文件都和原件内容一致"}]}`)
+	result(&r, compatibilityReview)
 	if err := r.Evidence(); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +176,11 @@ func TestControlBlocksVacuousAndMismatchedTests(t *testing.T) {
 			}
 			reply := `{"status":"pass","version":"candidate","checks":[{"item":1,"probe":"同名输入字节不同","observed":"三份文件的内容分别与原件一致"}],"lesson":"多份同名文件须逐一比对内容，不能仅统计个数。"}`
 			result(&r, reply)
-			if err := r.Evidence(); err != nil || r.Previous(Review).Lesson == "" {
+			if r.Previous(Review).Lesson == "" || r.Evidence() == nil {
+				t.Fatal("lost first review or accepted a single opinion")
+			}
+			result(&r, compatibilityReview)
+			if err := r.Evidence(); err != nil {
 				t.Fatal(err, r.State)
 			}
 			r.Previous(ControlTest).Observation = sample(false)
@@ -395,6 +400,8 @@ func TestReadOnlyScopeIsNotAnOmittedTest(t *testing.T) {
 		result(&r, `{"status":"reproduced","version":"candidate","evidence":"旧版同名文件内容被覆盖"}`)
 		r.Begin(start, "review")
 		r.Step().Proof = nil // review already dispatched by a pre-checks Hub
+		r.CompareBehavior = false
+		r.Steps = append(r.Steps[:r.Current+1], r.Steps[r.Current+2:]...)
 		r.Result(strings.Replace(decision(&r, "pass"), "三份文件内容均已核对", "检查边界值 2 和 3，断言能识别误用小于号。"+text, 1), start)
 		if err := r.Evidence(); err != nil {
 			t.Error(text, err)

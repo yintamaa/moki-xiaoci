@@ -208,13 +208,10 @@ func (r *Run) SetControl(source bool, files []string, now time.Time) bool {
 	}
 	r.ControlFiles = slices.Clone(files)
 	r.Steps = slices.Insert(r.Steps, r.Current+2, stage(ControlTest, "旧版回归对照"))
-	// Replacing a previously reviewed patch can fix the reported input
-	// while breaking a different one. Spend a second review only on such
-	// repairs, never on a formatting retry or an unreviewed first version.
-	if previous := r.Previous(Review); previous != nil && (previous.State == "rejected" || previous.State == "passed") {
-		r.CompareBehavior = true
-		r.Steps = slices.Insert(r.Steps, len(r.Steps)-1, stage(Review, "兼容性复核"))
-	}
+	// A first patch can also fix the reported example and break a previously
+	// correct input. Pin both reviews here, before any verdict is available.
+	r.CompareBehavior = true
+	r.Steps = slices.Insert(r.Steps, len(r.Steps)-1, stage(Review, "兼容性复核"))
 	return true
 }
 

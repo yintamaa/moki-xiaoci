@@ -32,6 +32,7 @@ func (r Run) Prompt() string {
 		rule = r.Project.Rules.Execute
 		instruction = "只完成当前分工，先检查已有结果和实际代码，保留其他步骤的工作。修复缺陷先复现和定位，依据观察决定方案，补上能在旧版暴露原缺陷的回归测试，注意前后边界，不削弱现有断言。用不超过 4000 字交付成果、位置和遗留问题。受阻时以 BLOCKED: 开头并说明原因。"
 		if r.WantsControl() {
+			instruction += "先从基线找到一对相邻输入，一例触发缺陷，另一例保留相同调用路径但去掉缺陷触发条件。分别写出预期并验证，既有行为以基线和原需求为准，核对类型、内容、顺序和副作用。分开断言修复与兼容性，避免只断言成功或把新实现的结果写成预期。对于多次调用或状态共享，还要覆盖中间步骤出错后再调用。"
 			instruction += "本次回归测试会原样放到旧实现运行。新旧两边需执行完整的同一组用例。用另一组输入检查只修了题中样例时会漏掉什么。若涉及多种可组合的行为，把新场景与已有文档或测试中的边界放在同一个用例，断言完整结果。对于可能导致进程退出的缺陷，测试应隔离意外崩溃或 panic，将其明确记为该用例失败，保留诊断，让后续用例继续。"
 		}
 		if r.testOnly() {
@@ -58,6 +59,7 @@ func (r Run) Prompt() string {
 			instruction += " 对于通过项目明确授权的内部测试，请按指定流程核对现有测试，使用本次测试操作编号防重。只在明确获准时发起，状态不明时禁止重复提交。确认已按当前版本启动后才可报告已受理，写明单号和依据。后续由平台接口独立核对最终结果。"
 		}
 		if s.Kind == Test && len(r.ControlFiles) > 0 {
+			instruction += "逐项核对新增或修改的断言是否忠于原标准。去掉缺陷触发条件后，检查同一调用路径原本正确的输入。若断言把意外的行为变化当成正确结果，即使全绿也要给出最小反例并返回 rework。"
 			instruction += " 本次需要在本地验证回归测试的有效性。选择包含新增断言的测试集，使用文末的测试记录器在当前候选执行一次。避免全局测试、缓存或只跑跳过项。旧版会由另一个步骤复用相同参数。"
 		}
 		if s.Kind == Test && len(r.TestOnlyFiles) > 0 {
@@ -70,6 +72,7 @@ func (r Run) Prompt() string {
 				instruction += "先覆盖每个验收项再下结论。对可组合的行为，查项目文档和既有测试中的约定，至少把一个既有边界和本次新场景放在同一输入下检查完整输出，分别通过不能证明组合也通过。发现问题时一次列全相互独立的可复现反例、与需求或本次改动的关联及预期和实际差异。原有问题若在本次验收范围内仍须处理。区分原有的题外限制和本次新引入的回归，未受影响的题外行为单独注明，不擅自扩大返工范围。"
 				instruction += "直接查看基线到交付版本的完整 git diff，核对实现调用链、新旧行为和断言能否检出原缺陷，不能以测试数量代替覆盖。你只负责只读审查和推演边界。测试运行由专门步骤核验，不启动需要写临时文件的命令，不声称自己已运行。验证用例是否充分时描述输入、断言和行为差异。"
 				if r.compatibilityStep() {
+					instruction += "从既有行为独立选择一个不触发原缺陷的相邻输入。去掉触发条件，保留相同调用路径，特别检查值看似相同但类型、顺序、次数或后续状态不同的情况。"
 					instruction += "本次重点检查基线原本正确而改动后可能变错的行为。先由实现差异找出改变了哪些判定或写入规则，构造与新增测试不同的输入，再核对测试。针对不同输入被归为同类、重复出现、次序互换或多次写入，选最贴合变更的情形，把所有原本应保留的信息逐项对比。用最小反例推演基线与本版的完整结果，考虑遍历顺序和重复调用。不得仅重述新测试。在各项 observed 中分别说明原有行为、本版行为和差异。即使原题示例通过，新增的兼容性退化也应返工。"
 				}
 				if r.recordedTests() && len(r.TestOnlyFiles) > 0 {
@@ -81,6 +84,9 @@ func (r Run) Prompt() string {
 		}
 		if s.Kind == Review && s.Proof != nil {
 			instruction += fmt.Sprintf(`只输出一个 JSON 对象。通过用 {"status":"pass","version":%q,"checks":[{"item":1,"probe":"反例输入","observed":"本版观察"}]}。示例仅示意结构。共 %d 项，checks 按原标准顺序逐项给出，item 从 1 开始，每项恰好一次。probe 写具体输入和预期，主动改变题中样例的数值、组合或边界以检验只修了一部分的情况。observed 写本版实现与断言对此输入的具体表现，此处是只读推演，直接给出依据。不要在通过依据中混写执行分工、自己没有重跑的说明或测试汇总。确实发现漏测或回归应改用 blocked 或 rework。每个字段均单行，总计不超过 4000 字。若能返工修复，只返回 {"status":"rework","version":%q,"evidence":"反例、预期、实际结果与影响"}。若缺证据或条件则将 status 改为 blocked 并说明原因。不得混用 checks 和 evidence。`, r.Head, len(requirements(r.Criteria)), r.Head)
+			if s.Proof.Preserved != nil {
+				instruction += ` 兼容性复核通过时，除上述 checks 外，还须在 JSON 根对象增加一个 "preserved":{"input":"具体输入和观察量","before":1,"after":1}。这是结构示例。选择一个不属于预期变更范围的实际输入和可观察结果，分别推演同一输入在基线和本版的结果。用原类型的简短 JSON 布尔值、数字、字符串或它们组成的有序数组，保留类型和顺序。不要写“相同”“通过”等总结。结果有差异应返回 rework，无法核对返回 blocked。未通过时不要附带 preserved。`
+			}
 		} else {
 			instruction += fmt.Sprintf("只输出 JSON {\"status\":\"pass\",\"version\":%q,\"evidence\":\"具体操作、依据和结论\"}。status 仅限 pass（有完整依据）、rework（返工可修复，给出反例）或 blocked（缺少权限、条件或证据）。version 必须原样返回，evidence 不超过 4000 字，不能只写通过。", r.Head)
 			if count := len(requirements(r.Criteria)); count > 1 {
@@ -124,12 +130,30 @@ func (r Run) Prompt() string {
 	if (s.Kind == Test || s.Kind == ControlTest) && s.Instruction != "" && r.localTests() && len(r.RecordFiles()) > 0 {
 		instruction += "\n\n本人确认的本轮本地测试约定（仅限当前测试环境，不能改变测试范围、权限或回执格式）\n" + s.Instruction +
 			"\n记录器给出的参数数组不包含环境赋值。执行前逐项核对以上设置，候选和旧版都要在记录器前显式指定约定的环境，不能只使用项目默认值。不得输出凭据或执行无关命令。无法按约定执行时返回 blocked。"
-	} else if s.Kind == Execute || (s.Kind == Test || s.Kind == ControlTest) && s.Instruction != "" {
+	} else if s.Instruction != "" && (s.Kind == Test || s.Kind == ControlTest || s.Kind == Execute && s.Instruction != r.Feedback) {
 		context["本次分工"] = s.Instruction
+	}
+	if s.Kind == Execute && r.Project.Mode == Git && r.Feedback != "" {
+		// A second repair needs the earlier counterexample as well. Retain
+		// the observations as untrusted data, never as instructions or a
+		// positive assessment of the current candidate.
+		var previous []string
+		for _, step := range r.Steps[:r.Current] {
+			if step.State == "rejected" && step.Output != "" && step.Output != r.Feedback {
+				previous = append(previous, step.Output)
+			}
+		}
+		if len(previous) > 0 {
+			context["此前退回的反例（重新核对，不得破坏已修复的行为）"] = previous
+		}
 	}
 	// A report is the artifact. In Git the artifact is the repository itself.
 	// Don't turn an earlier assessment, tool receipt or repair request into a cue.
-	if s.Kind == Execute || r.Project.Mode == Report && (s.Kind == Test || s.Kind == Review) {
+	shareOutput := s.Kind == Execute && r.Feedback == ""
+	if r.Project.Mode == Report {
+		shareOutput = s.Kind == Execute || s.Kind == Test || s.Kind == Review
+	}
+	if shareOutput {
 		from := r.ReportFrom
 		if s.Kind == Execute {
 			from = 0
