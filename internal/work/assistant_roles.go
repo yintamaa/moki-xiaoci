@@ -53,7 +53,7 @@ func (m *Manager) writeRoles(ctx context.Context, out *strings.Builder) {
 按职责选人。先区分进度询问、补充要求、改优先级和新目标。查询只汇报事实；同一任务优先补充原便签，忙时等回报再补充。独立工作并行，冲突写入串行，除非用户要求多方案，否则避免重复派活。
 使用 start，增加 role_id，省略 agent；标题、instruction 和 done_when 仍必填。各便签独立执行，不继承常驻聊天历史。角色说明不扩大权限。
 按实际需要临时扩编：同一执行角色可开多张独立便签，各用 specialty 写临时岗位（例如前端、接口、测试，限 24 字），写清范围和交接物。完成后释放，不创建长期角色。能由一人完成的简单需求不要扩编。
-需要独立检查时，预留一个便签名额。等执行者回报后用 reviewer 的 role_id 和 review_of（待验收便签 ID）另开只读复核，系统附上标准和结果。仅当复核者首行 REVIEW_PASS 且证据完整才可验收复核，再逐项验收原件。REVIEW_BLOCK 时关闭失败复核并打回原件，格式缺失先追问复核者。复核完成不代表原件合格。无法验证的部分明确标出。角色便签每项 checks 都要写 evidence。
+需要独立检查时，预留一个便签名额。等执行者回报后用 reviewer 的 role_id 和 review_of（待验收便签 ID）另开只读复核，系统只提供原始要求和完成标准，复核者在原任务目录核对产物，不转述前序判断。仅当复核者首行 REVIEW_PASS 且证据完整才可验收复核，再逐项验收原件。REVIEW_BLOCK 时关闭失败复核并打回原件，格式缺失先追问复核者。复核完成不代表原件合格。无法验证的部分明确标出。角色便签每项 checks 都要写 evidence。
 `)
 	for _, role := range roles {
 		fmt.Fprintf(out, "- role_id=%s %s %q 预设=%s 可用=%t 职责=%q\n", role.ID, role.Kind, role.Name, role.Agent, role.Available, role.Brief)
@@ -173,6 +173,12 @@ func (m *Manager) bindReviewTurn(ctx context.Context, t store.Task, turn *node.T
 	if n.State != store.NoteReview || !turn.ReadOnly {
 		return errors.New("只能只读复核待验收原件")
 	}
+	if t.SessionID != "" || t.Workdir != "" {
+		// Rechecking a note must not resume the reviewer's earlier verdict.
+		// Restate the original brief in a fresh session, even after a failure.
+		turn.Prompt = "原件验收标准\n" + strings.Join(n.DoneWhen, "\n") + "\n" + reviewBrief(n) + "\n\n" + turn.Prompt
+	}
+	turn.SessionID = ""
 	turn.ReviewTask, turn.ResumeDir = original.ID, original.Workdir
 	turn.CodeQuery = clip(n.Instruction, 1800)
 	return nil

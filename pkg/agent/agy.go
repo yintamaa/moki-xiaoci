@@ -88,6 +88,10 @@ func (a *Agy) Run(ctx context.Context, s Spec, emit func(Event)) error {
 				emit(Event{Type: EvText, Text: v.Step.Text})
 			}
 		case "result":
+			if status != "" {
+				invalid = true
+				return
+			}
 			status, answer = v.Result.Status, v.Result.Response
 			usage = uncachedUsage(v.Result.Usage)
 		}
@@ -104,6 +108,8 @@ func (a *Agy) Run(ctx context.Context, s Spec, emit func(Event)) error {
 			err = errors.New("agy 未返回完整结果")
 		case status != "SUCCESS":
 			err = fmt.Errorf("agy 返回 %s", status)
+		case strings.TrimSpace(answer) == "":
+			err = errors.New("agy 未返回本轮回复，请检查原会话")
 		}
 	}
 	if err != nil && answer == "" {

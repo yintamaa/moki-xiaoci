@@ -87,7 +87,22 @@ func (m *Manager) managedLink(ctx context.Context, t managed.Target) (NodeLink, 
 }
 
 func managedRequest(r *managed.Run, action string) node.ManagedRequest {
-	return node.ManagedRequest{Target: r.Project.Target, Mode: r.Project.Mode, Action: action, ID: r.ID, Base: r.Base, Head: r.Head}
+	q := node.ManagedRequest{Target: r.Project.Target, Mode: r.Project.Mode, Action: action, ID: r.ID, Base: r.Base, Head: r.Head}
+	if action == managed.Freeze && r.WantsControl() {
+		q.Trial = managed.Test
+	}
+	if action == "agent" && len(r.ControlFiles) > 0 {
+		switch r.Step().Kind {
+		case managed.Test:
+			q.Trial = managed.Test
+		case managed.ControlTest:
+			q.Trial = managed.ControlTest
+			if step := r.Previous(managed.Test); step != nil && step.Observation != nil {
+				q.Expected = step.Observation.Args
+			}
+		}
+	}
+	return q
 }
 
 func (m *Manager) managedCheckout(ctx context.Context, r *managed.Run, action string) (node.ManagedReceipt, error) {

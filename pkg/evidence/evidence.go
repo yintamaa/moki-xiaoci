@@ -13,8 +13,9 @@ import (
 )
 
 var (
-	ordinal  = regexp.MustCompile(`^\s*([0-9]+)\s*[.、)）:：]\s*`)
-	negative = regexp.MustCompile(`(?i)REVIEW_BLOCK|未(?:能|曾|实际|完成)?(?:验证|核实|核查|复核|测试|执行|运行|覆盖|通过|达标|解决)|尚未完成|没有(?:验证|核实|运行|执行|测试|通过)|无法(?:确认|验证|核实|执行|测试)|证据不足|(?:仍|还|测试|编译|验收|复核|用例)(?:然)?失败|不(?:通过|达标|符合要求)|待(?:补测|确认|验证|核实)|缺少(?:证据|测试)|跳过(?:了)?(?:本项|测试|验证)|\b(?:not (?:yet )?(?:run|tested|verified|checked|covered|implemented|fixed|passing)|untested|unverified|unresolved|blocked|pending|skipped|todo|tests? failed|[1-9][0-9]* failed)\b`)
+	zeroCount = regexp.MustCompile(`(?i)\b0 (?:tests? )?(?:failed|skipped|pending|blocked)\b`)
+	ordinal   = regexp.MustCompile(`^\s*([0-9]+)\s*[.、)）:：]\s*`)
+	negative  = regexp.MustCompile(`(?i)REVIEW_BLOCK|未(?:能|曾|实际|完成)?(?:验证|核实|核查|复核|测试|执行|运行|覆盖|通过|达标|解决)|尚未完成|没有(?:验证|核实|运行|执行|测试|通过)|无法(?:确认|验证|核实|执行|测试)|证据不足|(?:仍|还|测试|编译|验收|复核|用例)(?:然)?失败|不(?:通过|达标|符合要求)|待(?:补测|确认|验证|核实)|缺少(?:证据|测试)|跳过(?:了)?(?:本项|测试|验证)|\b(?:not (?:yet )?(?:run|tested|verified|checked|covered|implemented|fixed|passing)|untested|unverified|unresolved|blocked|pending|skipped|todo|tests? failed|[1-9][0-9]* failed)\b`)
 )
 
 // Concrete rejects a restated verdict or explicit uncertainty. Be careful not
@@ -29,7 +30,11 @@ func Concrete(text string) bool {
 	case "", "n/a", "none", "null", "true", "done", "complete", "completed", "all passed", "all tests passed", "lgtm", "failed", "fail", "无", "暂无", "完成", "已完成", "达标", "符合", "符合要求", "验证通过", "测试通过", "核实通过", "全部达标", "失败", "没跑", "无异常", "已验证", "已核对", "无遗漏", "是", "具体操作、依据和结论":
 		return false
 	}
-	return !negative.MatchString(text)
+	return !Conflict(text)
+}
+
+func Conflict(text string) bool {
+	return negative.MatchString(zeroCount.ReplaceAllString(text, ""))
 }
 
 func key(text string) string {

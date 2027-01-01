@@ -26,15 +26,18 @@ export type Card = Progress & {
   agent_done?: boolean; reviewed?: boolean;
 };
 export type Step = {
-  kind: "prepare" | "plan" | "execute" | "freeze" | "test" | "receipt" | "review" | "verify";
+  kind: "prepare" | "plan" | "execute" | "freeze" | "test" | "control" | "receipt" | "review" | "verify";
   title: string; state: string; instruction?: string; output?: string; task?: string; runtime?: string;
   version?: string; started?: number; ended?: number; operation?: string; next?: number;
+  observation?: {args: string[]; exit: number; suite: string; total: number; failed: number};
+  lesson?: string;
 };
 export type Run = Progress & Demand & {
   knowledge?: Reference[];
   project: Project; current: number; steps: Step[]; deadline: number; head?: string; base?: string;
   directory?: string; branch?: string; changes?: string; feedback?: string; cancel_task?: string;
   report_from?: number;
+  control_files?: string[];
   predecessor?: string; retries: number;
 };
 export type Reference = {id: string; updated: number; origin: "workspace" | "saved" | "linked"; title: string; source: string; text: string};
@@ -71,6 +74,13 @@ export const emptyProject = (): Project => ({
 export const emptyDemand = (): Demand => ({goal: "", criteria: "", minutes: 120});
 export const deliverables = (r: Pick<Run, "steps" | "report_from">) =>
   r.steps.slice(r.report_from ?? 0).filter(s=>s.kind==="execute" && s.state==="passed");
+export function verification(r: Pick<Run, "head" | "steps">) {
+  if (!r.head) return [];
+  const latest = r.steps.map(s=>s.kind).lastIndexOf("freeze");
+  if (latest < 0 || r.steps[latest].state !== "passed" || r.steps[latest].version !== r.head) return [];
+  return r.steps.slice(latest+1).filter(s=>["test","control","receipt","review"].includes(s.kind)
+    && s.version===r.head && s.output && s.state !== "invalid");
+}
 export const targetOnly = ({node, workspace, path, worktree}: Target): Target => ({node, workspace, path, worktree: !!worktree});
 export function chooseTarget(p: Project, target: Target, choices: Choice[], mode = p.mode): Project {
   if (p.path && !sameTarget(p,target)) p = emptyProject();

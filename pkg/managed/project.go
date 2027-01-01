@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/yintamaa/life-agent/pkg/regression"
 )
 
 const (
@@ -148,14 +150,15 @@ const (
 	Accepted = "accepted"
 	Stopped  = "stopped"
 
-	Prepare = "prepare"
-	Plan    = "plan"
-	Execute = "execute"
-	Freeze  = "freeze"
-	Test    = "test"
-	Receipt = "receipt"
-	Review  = "review"
-	Verify  = "verify"
+	Prepare     = "prepare"
+	Plan        = "plan"
+	Execute     = "execute"
+	Freeze      = "freeze"
+	Test        = "test"
+	ControlTest = "control"
+	Receipt     = "receipt"
+	Review      = "review"
+	Verify      = "verify"
 )
 
 type Step struct {
@@ -170,13 +173,15 @@ type Step struct {
 	Started     int64  `json:"started,omitempty"`
 	Ended       int64  `json:"ended,omitempty"`
 	// Operation stays stable for a verification provider across status reads.
-	Operation string `json:"operation,omitempty"`
-	Approvals int    `json:"approvals,omitempty"`
-	Next      int64  `json:"next,omitempty"`
+	Operation   string                  `json:"operation,omitempty"`
+	Approvals   int                     `json:"approvals,omitempty"`
+	Next        int64                   `json:"next,omitempty"`
+	Observation *regression.Observation `json:"observation,omitempty"`
+	Lesson      string                  `json:"lesson,omitempty"`
 }
 
 func (s Step) Agent() bool {
-	return s.Kind == Plan || s.Kind == Execute || s.Kind == Review || s.Kind == Test
+	return s.Kind == Plan || s.Kind == Execute || s.Kind == Review || s.Kind == Test || s.Kind == ControlTest
 }
 
 type Run struct {
@@ -197,22 +202,23 @@ type Run struct {
 	Head       string `json:"head,omitempty"`
 	// A repaired report replaces the prior body. Keep earlier attempts only
 	// in the timeline, outside the new digest and verification context.
-	ReportFrom    int    `json:"report_from,omitempty"`
-	Directory     string `json:"directory,omitempty"`
-	Branch        string `json:"branch,omitempty"`
-	Changes       string `json:"changes,omitempty"`
-	Problem       string `json:"problem,omitempty"`
-	Waiting       string `json:"waiting,omitempty"`
-	Repairs       int    `json:"repairs"`
-	Returns       int    `json:"returns"`
-	Retries       int    `json:"retries"`
-	Interventions int    `json:"interventions"`
-	Approvals     int    `json:"approvals"`
-	CancelTask    string `json:"cancel_task,omitempty"`
-	Predecessor   string `json:"predecessor,omitempty"`
-	NeedsApproval bool   `json:"needs_approval,omitempty"`
-	Feedback      string `json:"feedback,omitempty"`
-	FormatRetries int    `json:"format_retries,omitempty"`
+	ReportFrom    int      `json:"report_from,omitempty"`
+	Directory     string   `json:"directory,omitempty"`
+	Branch        string   `json:"branch,omitempty"`
+	Changes       string   `json:"changes,omitempty"`
+	ControlFiles  []string `json:"control_files,omitempty"`
+	Problem       string   `json:"problem,omitempty"`
+	Waiting       string   `json:"waiting,omitempty"`
+	Repairs       int      `json:"repairs"`
+	Returns       int      `json:"returns"`
+	Retries       int      `json:"retries"`
+	Interventions int      `json:"interventions"`
+	Approvals     int      `json:"approvals"`
+	CancelTask    string   `json:"cancel_task,omitempty"`
+	Predecessor   string   `json:"predecessor,omitempty"`
+	NeedsApproval bool     `json:"needs_approval,omitempty"`
+	Feedback      string   `json:"feedback,omitempty"`
+	FormatRetries int      `json:"format_retries,omitempty"`
 	// Only the newest scheduled instance can own another due date.
 	Series         string `json:"series,omitempty"`
 	NextAt         int64  `json:"next_at,omitempty"`

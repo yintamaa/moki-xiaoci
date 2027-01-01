@@ -21,25 +21,29 @@ import (
 // hot-swapped between the preflight and dispatch. Legacy resume checks can
 // only accept the exact absolute path of an existing task.
 const ManagedMarker = "managed-checkout-v1"
+const TrialMarker = "managed-test-v2"
 
 var managedID = regexp.MustCompile("^mj-[a-z0-9]{20,48}$")
 
 // The sender can name an authorized workspace and an opaque run, never a
 // destination. Path, Worktree, Base and Head are equality preconditions.
 type ManagedRequest struct {
-	Target managed.Target `json:"target"`
-	Mode   string         `json:"mode"`
-	Action string         `json:"action"`
-	ID     string         `json:"id"`
-	Base   string         `json:"base,omitempty"`
-	Head   string         `json:"head,omitempty"`
+	Target   managed.Target `json:"target"`
+	Mode     string         `json:"mode"`
+	Action   string         `json:"action"`
+	ID       string         `json:"id"`
+	Base     string         `json:"base,omitempty"`
+	Head     string         `json:"head,omitempty"`
+	Trial    string         `json:"trial,omitempty"`
+	Expected []string       `json:"expected,omitempty"`
 }
 type ManagedReceipt struct {
-	ID        string `json:"id"`
-	Directory string `json:"directory"`
-	Base      string `json:"base,omitempty"`
-	Head      string `json:"head,omitempty"`
-	Changes   string `json:"changes,omitempty"`
+	ID        string          `json:"id"`
+	Directory string          `json:"directory"`
+	Base      string          `json:"base,omitempty"`
+	Head      string          `json:"head,omitempty"`
+	Changes   string          `json:"changes,omitempty"`
+	Delta     *checkout.Delta `json:"delta,omitempty"`
 }
 
 func (n *Node) managedAccess() bool {
@@ -143,6 +147,11 @@ func (n *Node) ManagedCheckout(ctx context.Context, q ManagedRequest) (ManagedRe
 	case managed.Freeze:
 		head, changes, err := c.Seal(ctx, q.Base)
 		out.Head, out.Changes = head, managed.Short(changes, 8000)
+		if err == nil && q.Trial == managed.Test {
+			var d checkout.Delta
+			d, err = c.Delta(ctx, q.Base, head)
+			out.Delta = &d
+		}
 		return out, err
 	case "agent", managed.Verify, "diff":
 		if err := c.Inspect(ctx, q.Base); err != nil {
@@ -187,7 +196,11 @@ func (c *Client) handleManaged(ctx context.Context, f Frame) (any, error) {
 
 func (n *Node) bindManaged(ctx context.Context, r *TurnReq) error {
 	q := *r.Managed
-	if r.ResumeDir != ManagedMarker || r.DeliveryDir != "" || r.ForkFrom != "" || r.SessionID != "" || r.Main || r.Interactive || r.Chat != nil ||
+	if q.Trial != "" && (q.Mode != managed.Git || r.ReadOnly || !checkout.Version(q.Head) || !taskIDRe.MatchString(r.TaskID) ||
+		!(q.Trial == managed.Test && len(q.Expected) == 0 || q.Trial == managed.ControlTest && len(q.Expected) > 0)) {
+		return errors.New("对照测试缺少隔离任务、版本或候选命令")
+	}
+	if r.ResumeDir != q.Marker() || r.DeliveryDir != "" || r.ForkFrom != "" || r.SessionID != "" || r.Main || r.Interactive || r.Chat != nil ||
 		!strings.HasPrefix(r.TaskID, "managed-") || q.WorkspaceMismatch(r) || q.Mode == managed.Report && !r.ReadOnly {
 		return errors.New("请从托管作业发起独立步骤")
 	}
@@ -197,7 +210,16 @@ func (n *Node) bindManaged(ctx context.Context, r *TurnReq) error {
 		return err
 	}
 	r.ResumeDir, r.DeliveryDir = "", out.Directory
+	if q.Trial == managed.ControlTest {
+		r.DeliveryDir = filepath.Join(out.Directory+"-"+r.TaskID, "checkout")
+	}
 	return nil
+}
+func (q ManagedRequest) Marker() string {
+	if q.Trial != "" {
+		return TrialMarker
+	}
+	return ManagedMarker
 }
 func (q ManagedRequest) WorkspaceMismatch(r *TurnReq) bool {
 	return r.WorkspaceTarget == nil || q.Target.Workspace != r.Workspace || !r.WorkspaceTarget.Matches(q.Target.Path, q.Target.Worktree)

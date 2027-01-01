@@ -211,7 +211,7 @@ func knowledgeHits(ctx context.Context, db recordReader, text string, plan memor
 		filter = `k.project IN (` + marks + `) AND k.state='active' AND r.binding=?`
 	}
 	include := `exact OR matched OR (state='active' AND (kind IN ('偏好','目标') OR project<>''))`
-	order, sourceFilter := "", ""
+	order, sourceFilter, limit := "", "", "24"
 	if preview {
 		if !plan.Worker || len(plan.Projects) != 1 || plan.Projects[0] == "" {
 			return nil, nil
@@ -223,6 +223,7 @@ func knowledgeHits(ctx context.Context, db recordReader, text string, plan memor
 				WHERE l.item=k.id AND ` + enabled + ` AND s.project=k.project)))))`
 		include = "exact OR matched OR (binding<>'' AND kind='偏好')"
 		order = "(exact OR matched) DESC,binding<>'' DESC,"
+		limit = "100"
 		sourceFilter = " AND " + enabled + " AND s.project=c.project"
 	}
 	scopes = append(scopes, plan.Binding)
@@ -241,7 +242,7 @@ func knowledgeHits(ctx context.Context, db recordReader, text string, plan memor
 	CASE WHEN state='linked' THEN coalesce((SELECT s.link||' '||l.file FROM library_refs l JOIN library_sources s ON s.id=l.origin WHERE l.item=c.id` + sourceFilter + ` ORDER BY l.origin,l.file,l.title LIMIT 1),'') ELSE source END
 	FROM candidates c WHERE ` + include + `
 	ORDER BY ` + order + `exact DESC,matched DESC,rank IS NOT NULL DESC,project<>'' DESC,rank,state='active' DESC,
-	kind IN ('偏好','目标') DESC,updated DESC,id LIMIT 24`
+	kind IN ('偏好','目标') DESC,updated DESC,id LIMIT ` + limit
 	args := append([]any{"{title body} : (" + strings.Join(terms, " OR ") + ")"}, scopes...)
 	args = append(args, text)
 	args = append(args, extras...)

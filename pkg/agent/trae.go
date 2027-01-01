@@ -142,7 +142,9 @@ type traeTurn struct {
 
 func (t *traeTurn) consume(line []byte, emit func(Event)) {
 	var envelope struct{ Type string }
-	if json.Unmarshal(line, &envelope) != nil || t.failed {
+	if json.Unmarshal(line, &envelope) != nil || t.failed ||
+		t.complete && (envelope.Type == "item.completed" || envelope.Type == "turn.completed" || envelope.Type == "turn.started") {
+		t.failed = true
 		return
 	}
 	switch envelope.Type {

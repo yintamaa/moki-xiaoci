@@ -26,7 +26,7 @@ func uniqueFields(d *json.Decoder, depth int) bool {
 		for d.More() {
 			k, err := d.Token()
 			key, ok := k.(string)
-			if err != nil || !ok || seen[key] || strings.ToLower(key) != key || !uniqueFields(d, depth+1) {
+			if err != nil || !ok || seen[key] || !protocolKey(key) || !uniqueFields(d, depth+1) {
 				return false
 			}
 			seen[key] = true
@@ -47,6 +47,20 @@ func uniqueFields(d *json.Decoder, depth int) bool {
 		return true
 	}
 	return false
+}
+
+// Protocol field names are ASCII. Unicode simple folding in encoding/json
+// would otherwise treat e.g. a long s as a second spelling of "status".
+func protocolKey(key string) bool {
+	if key == "" {
+		return false
+	}
+	for _, r := range key {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' && r != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 // Decode accepts a single object or array, optionally in a JSON fence.

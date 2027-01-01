@@ -138,3 +138,25 @@ func TestRejectedOrMisalignedEvidenceIsNotVerified(t *testing.T) {
 		t.Fatal("duplicate criterion")
 	}
 }
+
+func TestNewRoundOrManualClosureCannotVerifyPreviousChecks(t *testing.T) {
+	n := Note{State: Review, DoneWhen: []string{"old"}, Checks: []Check{{Criterion: "old", Met: true, Evidence: "原内容返回 200"}}}
+	patches := []Patch{}
+	if p, err := n.Decide(Decision{User: true, Verdict: Accepted}); err != nil {
+		t.Fatal(err)
+	} else {
+		patches = append(patches, p)
+	}
+	if p, err := n.Resume(); err != nil {
+		t.Fatal(err)
+	} else {
+		patches = append(patches, p)
+	}
+	p, _ := n.AfterTurn("done", "")
+	patches = append(patches, p)
+	for _, patch := range patches {
+		if patch.Checks == nil || len(*patch.Checks) != 0 {
+			t.Errorf("prior evidence would be reused: %+v", patch)
+		}
+	}
+}

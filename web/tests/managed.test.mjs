@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chooseTarget, deliverables, emptyDemand, emptyProject, groups, initialSelection, lane, sameTarget, samples, validateBatch } from "../src/packages/managed/model.ts";
+import { chooseTarget, deliverables, verification, emptyDemand, emptyProject, groups, initialSelection, lane, sameTarget, samples, validateBatch } from "../src/packages/managed/model.ts";
 
 const day = 86400000;
 const now = Date.UTC(2026,11,30);
@@ -99,4 +99,16 @@ test("batches require explicit goals, acceptance criteria and bounded timing",()
   for (const minutes of [4,1441,5.1,Number.NaN]) assert.equal(validateBatch([{...demand,minutes}]),"minutes");
   for (const interval of [4,43201,-1,Number.NaN]) assert.equal(validateBatch([{...demand,interval}]),"interval");
   for (const interval of [0,5,43200]) assert.equal(validateBatch([{...demand,interval}]),"");
+});
+
+test("regression and lesson use only the latest frozen generation", () => {
+  const step = (kind,output,state="passed") => ({kind,output,version:"v",state});
+  const steps = [step("freeze","v"),step("test","stale"),step("control","stale"),step("review","stale"),
+    step("execute","fix"),step("freeze","v"),step("test","new"),step("control","red"),
+    step("review","retry","invalid"),{...step("review","review"),lesson:"boundary"}];
+  assert.deepEqual(verification({head:"v",steps}).map(s=>s.output),["new","red","review"]);
+  assert.equal(verification({head:"v",steps}).at(-1).lesson,"boundary");
+  assert.deepEqual(verification({head:"changed",steps}),[]);
+  steps.push(step("freeze","v","failed"));
+  assert.deepEqual(verification({head:"v",steps}),[]);
 });

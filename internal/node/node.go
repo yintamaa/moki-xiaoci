@@ -530,7 +530,7 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 	var workdir string
 	owner := req.TaskID
 	if req.ReviewTask != "" {
-		if !req.ReadOnly || req.Main || req.Managed != nil || req.ForkFrom != "" || req.Chat != nil || req.ResumeDir == "" || req.WorkspaceTarget == nil ||
+		if !req.ReadOnly || req.Main || req.Managed != nil || req.ForkFrom != "" || req.SessionID != "" || req.Interactive || req.Chat != nil || req.ResumeDir == "" || req.WorkspaceTarget == nil ||
 			!taskIDRe.MatchString(req.ReviewTask) || req.ReviewTask == req.TaskID {
 			return errors.New("复核必须使用已授权的原任务目录和独立只读会话")
 		}
@@ -549,10 +549,8 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 		if err != nil {
 			return err
 		}
-		if req.ReviewTask != "" && ws.Worktree {
-			if st, err := os.Lstat(workdir); err != nil || !st.IsDir() {
-				return workspace.ErrMoved
-			}
+		if req.ReviewTask != "" && ws.Worktree && !reviewWorktree(ctx, ws.Path, workdir, owner) {
+			return workspace.ErrMoved
 		}
 	} else if !req.WorkspaceTarget.Matches(ws.Path, ws.Worktree) {
 		return errors.New("工作区位置或执行方式已变化，请重新选择工作区")
@@ -806,12 +804,19 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 		}
 		if req.CodeQuery != "" {
 			if spec.Chat != nil {
-				spec.NativeHints = func(ctx context.Context, dir string) string { return projectHints(ctx, dir, req.CodeQuery) }
+				spec.NativeHints = func(ctx context.Context, dir string) string {
+					return projectHints(ctx, dir, req.CodeQuery, req.Workspace)
+				}
 			} else {
-				spec.Prompt = projectHints(runCtx, spec.Workdir, req.CodeQuery) + spec.Prompt
+				spec.Prompt = projectHints(runCtx, spec.Workdir, req.CodeQuery, req.Workspace) + spec.Prompt
 			}
 		}
-		err := rt.Run(runCtx, spec, emit)
+		var err error
+		if req.Managed != nil && req.Managed.Trial != "" {
+			err = n.runTrial(runCtx, req, rt, spec, emit)
+		} else {
+			err = rt.Run(runCtx, spec, emit)
+		}
 		if stop, ok := context.Cause(runCtx).(*restartStop); ok {
 			if completed.Load() || err == nil {
 				if err != nil && !errors.Is(err, context.Canceled) {

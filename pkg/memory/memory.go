@@ -76,6 +76,7 @@ type Query struct {
 	ImplicitWorkspace bool
 	Projects          []string
 	Trigrams          []string
+	components        []string
 	Pairs             []Pair
 }
 

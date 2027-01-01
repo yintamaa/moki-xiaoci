@@ -1,0 +1,188 @@
+package managed
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/yintamaa/life-agent/pkg/regression"
+)
+
+func fixed(t *testing.T) Run {
+	t.Helper()
+	r := demand(t, Git)
+	r.Goal = "修复同名文件丢失，补回归测试"
+	r.Base = "baseline"
+	r.Begin(start, "")
+	r.Complete("clone", start)
+	result(&r, grouped)
+	result(&r, "自述没有错误")
+	r.Begin(start, "freeze")
+	r.Head = "candidate"
+	r.Step().Version = r.Head
+	return r
+}
+
+func comparison(t *testing.T) Run {
+	t.Helper()
+	r := fixed(t)
+	if !r.SetControl(true, []string{"test_files.py"}, start) {
+		t.Fatal(r.Problem)
+	}
+	r.Complete("frozen", start)
+	if !strings.Contains(r.Prompt(), "test_files.py") {
+		t.Fatal(r.Prompt())
+	}
+	return r
+}
+
+func sample(red bool) *regression.Observation {
+	o := &regression.Observation{Args: []string{"pytest", "test_files.py"}, Suite: "pytest", Total: 3}
+	if red {
+		o.Exit, o.Failed = 1, 1
+	}
+	return o
+}
+
+func TestControlBlocksVacuousAndMismatchedTests(t *testing.T) {
+	const counter = `{"status":"reproduced","version":"candidate","evidence":"test_files 同名输入覆盖原文件，内容与预期不同"}`
+	r := comparison(t)
+	result(&r, decision(&r, "pass"))
+	if r.State != Blocked {
+		t.Fatal("self-attestation accepted")
+	}
+	for _, v := range []struct{ kind, state string }{{"same", Running}, {"missing", Blocked}, {"fewer", Blocked}, {"different", Blocked}, {"setup", Blocked}, {"tamper", Blocked}, {"plain", Blocked}, {"ok", Running}} {
+		t.Run(v.kind, func(t *testing.T) {
+			r := comparison(t)
+			r.Step().Observation = sample(false)
+			result(&r, decision(&r, "pass"))
+			if s := r.Step(); s.Kind != ControlTest || strings.Contains(r.Prompt(), "三份文件内容均已核对") {
+				t.Fatal("control is not isolated")
+			}
+			step := r.Step()
+			step.Observation = sample(true)
+			text := counter
+			switch v.kind {
+			case "same":
+				step.Observation = sample(false)
+			case "missing":
+				step.Observation = nil
+			case "fewer":
+				step.Observation.Total--
+			case "different":
+				step.Observation.Args[1] = "foo.py"
+			case "setup":
+				step.Observation.Suite = ""
+			case "tamper":
+				text = strings.ReplaceAll(text, "candidate", "old")
+			case "plain":
+				text = decision(&r, "pass")
+			}
+			result(&r, text)
+			if r.State != v.state {
+				t.Fatal(r.State, r.Problem)
+			}
+			if v.kind == "same" {
+				if r.Repairs != 1 || len(r.ControlFiles) > 0 || r.Step().Kind != Execute || r.Evidence() == nil {
+					t.Fatal("ineffective test didn't cause a repair")
+				}
+			}
+			if v.kind != "ok" {
+				return
+			}
+			if r.Step().Kind != Review || strings.Contains(r.Prompt(), "同名输入覆盖原文件") {
+				t.Fatal("control leaked")
+			}
+			reply := strings.TrimSuffix(decision(&r, "pass"), "}") + `,"lesson":"多份同名文件须逐一比对内容，不能仅统计个数。"}`
+			result(&r, reply)
+			if err := r.Evidence(); err != nil || r.Previous(Review).Lesson == "" {
+				t.Fatal(err, r.State)
+			}
+			r.Previous(ControlTest).Observation = sample(false)
+			if r.Evidence() == nil {
+				t.Fatal("accepted stale proof")
+			}
+		})
+	}
+}
+
+func TestRegressionMissingReworkIsBounded(t *testing.T) {
+	r := fixed(t)
+	if r.SetControl(true, nil, start) || r.Step().Kind != Execute || r.Repairs != 1 {
+		t.Fatal(r)
+	}
+	for n := 1; n <= MaxRepairs; n++ {
+		result(&r, "repaired")
+		r.Begin(start, "freeze")
+		r.Head = fmt.Sprint("candidate", n)
+		if r.SetControl(true, nil, start) {
+			t.Fatal("missing tests")
+		}
+	}
+	if r.State != Blocked || r.Repairs != MaxRepairs {
+		t.Fatal(r.State, r.Repairs)
+	}
+}
+
+func TestExternalTasksAreNeverReplayed(t *testing.T) {
+	r := fixed(t)
+	r.Project.Check = "platform@1"
+	if r.WantsControl() {
+		t.Fatal("provider")
+	}
+	r.Project.Check = ""
+	r.Project.Rules.Test = "使用授权的内部测试平台提测"
+	if r.WantsControl() {
+		t.Fatal("external instructions")
+	}
+	r.Project.Rules.Test = ""
+	r.Reference = "already-sent"
+	if r.WantsControl() {
+		t.Fatal("receipt reference")
+	}
+	r.Project.Mode = Report
+	if r.WantsControl() {
+		t.Fatal("report")
+	}
+}
+
+func TestReadOnlyScopeIsNotAnOmittedTest(t *testing.T) {
+	for _, text := range []string{
+		"本节点按职责未运行测试，实际执行结果由专门步骤核验。",
+		"按节点分工本次未运行测试，实际运行结果及已有套件是否全部通过由专门步骤核验。",
+		"本次结论限于独立只读复核，未执行测试，实际运行结果由专门步骤核验。",
+		"本节点仅做只读代码审查与边界推演，未运行测试，实际执行结果由专门步骤核验。",
+		"旧实现所有非零偏移均会因溢出导致测试失败。按本节点职责未运行测试，实际运行结果由专门步骤核验。",
+	} {
+		r := comparison(t)
+		r.Step().Observation = sample(false)
+		result(&r, decision(&r, "pass"))
+		r.Step().Observation = sample(true)
+		result(&r, `{"status":"reproduced","version":"candidate","evidence":"旧版同名文件内容被覆盖"}`)
+		result(&r, strings.Replace(decision(&r, "pass"), "三份文件内容均已核对", "检查边界值 2 和 3，断言能识别误用小于号。"+text, 1))
+		if err := r.Evidence(); err != nil {
+			t.Error(text, err)
+		}
+	}
+}
+
+func TestReadOnlyDisclosureStillRequiresChecks(t *testing.T) {
+	r := comparison(t)
+	scope := "本次只读复核未执行测试，实际运行由专门步骤核验。"
+	concrete := "边界值加一时断言返回 false。"
+	if r.coverage(Review, concrete+scope) == nil {
+		t.Fatal("scope excuse without a comparison")
+	}
+	r.Step().Observation = sample(false)
+	result(&r, decision(&r, "pass"))
+	r.Step().Observation = sample(true)
+	result(&r, `{"status":"reproduced","version":"candidate","evidence":"旧版同名文件内容被覆盖"}`)
+	for _, s := range []string{scope, concrete + "本次未运行测试，依然缺少证据。", concrete + "测试仍然失败。" + scope, concrete + "遗漏项未验证。" + scope, concrete + "未执行测试。", concrete + "旧版与候选测试失败。", concrete + "旧版测试失败，候选仍然失败。"} {
+		if r.coverage(Review, s) == nil {
+			t.Error("accepted: ", s)
+		}
+	}
+	if r.coverage(Test, concrete+scope) == nil {
+		t.Fatal("execution must run")
+	}
+}

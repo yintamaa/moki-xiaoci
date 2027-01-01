@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Circle, CircleCheck, CircleX, ExternalLink, FileDiff, Pause, Play, RotateCcw, Square } from "lucide-react";
 import { tr } from "@life-agent/language/locale";
-import { deliverables, type Run, type Source, type Step } from "./model";
+import { deliverables, verification, type Run, type Source, type Step } from "./model";
 import { chip, stamp } from "./Board";
 import { ProjectInfo, type Names } from "./Projects";
 import { Knowledge } from "./Knowledge";
@@ -33,8 +33,7 @@ function Patch({r, source}: {r: Run; source: Source}) {
 function Evidence({r, source, canManage}: {r: Run; source: Source; canManage: boolean}) {
   const report = r.project.mode==="report";
   const results = deliverables(r);
-  const latest = r.steps.map(s=>s.kind).lastIndexOf("freeze");
-  const evidence = r.steps.slice(latest+1).filter(s=>["test","receipt","review"].includes(s.kind) && s.version===r.head && s.output);
+  const evidence = verification(r);
   if (!r.head && !r.directory && !results.length) return null;
   return <section className="mg-result">
     <h3>{report ? tr("报告正文") : tr("本地候选")}</h3>
@@ -55,9 +54,18 @@ function Evidence({r, source, canManage}: {r: Run; source: Source; canManage: bo
       <summary>{s.title}</summary><div className="mg-prose">{s.output}</div>
     </details>)}
     {r.head && evidence.map((s,i) => <details key={s.kind+i} open={s.state!=="passed" || r.state==="ready"}>
-      <summary>{s.kind==="review" ? tr("独立只读复核") : s.kind==="receipt" ? tr("平台回执") : tr("Agent 测试记录")} · {stepLabel(s)}</summary>
+      <summary>{s.kind==="review" ? tr("独立只读复核") : s.kind==="receipt" ? tr("平台回执") : s.kind==="control" ? tr("旧版回归对照") : tr("Agent 测试记录")} · {stepLabel(s)}</summary>
       {s.kind==="receipt" && <code>{r.project.check} · {s.operation}</code>}
+      {s.observation && <p className="mg-hint">
+        {tr("{0} · 执行 {1} 例 · 失败 {2} · 退出码 {3}", s.observation.suite || tr("未识别测试框架"), s.observation.total, s.observation.failed, s.observation.exit)}
+      </p>}
+      {s.kind==="control" && s.state==="passed" && <p className="mg-hint">{tr("旧实现运行同一测试，复现了原缺陷。")}</p>}
       <div className="mg-prose">{s.output}</div>
+      {s.kind==="review" && s.lesson && s.state==="passed" && <>
+        <h4>{tr("项目经验")}</h4>
+        <p className="mg-prose">{s.lesson}</p>
+        {r.state==="ready" && <p className="mg-hint">{tr("验收时若已开启自动记忆，将按项目保存这条经验。")}</p>}
+      </>}
     </details>)}
   </section>;
 }
@@ -159,7 +167,7 @@ export function Detail({run:r, source, names, canManage, back, peek, open, refre
         {confirm.action==="retry" && <p>{tr("请先排除原任务仍在执行。重试会从受阻步骤继续，并重新计算时限。")}</p>}
         <div className="mg-inline">
           <button className="btn btn-quiet" disabled={busy} onClick={() => ask(undefined)}>{tr("取消")}</button>
-          <button className={confirm.action==="stop" ? "btn btn-danger" : "btn btn-primary"} disabled={busy || (confirm.action==="return" || confirm.action==="retry" && !!step?.task && (step.kind==="execute" || step.kind==="test" && r.project.mode==="git")) && !feedback.trim()}
+          <button className={confirm.action==="stop" ? "btn btn-danger" : "btn btn-primary"} disabled={busy || (confirm.action==="return" || confirm.action==="retry" && !!step?.task && (step.kind==="execute" || step.kind==="control" || step.kind==="test" && r.project.mode==="git")) && !feedback.trim()}
             onClick={()=>command(confirm.action)}>{confirmLabel}</button>
         </div>
       </div> : <div className="mg-inline">

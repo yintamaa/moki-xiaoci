@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/toolcmd"
@@ -85,6 +86,10 @@ func (c *Codex) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 			failed = true
 			return
 		}
+		if complete && (v.Type == "turn.completed" || v.Type == "item.completed" || v.Type == "item.started" || v.Type == "turn.started") {
+			failed = true
+			return
+		}
 		switch v.Type {
 		case "turn.completed":
 			complete = true
@@ -106,7 +111,7 @@ func (c *Codex) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 			emit(*ev)
 		}
 	})
-	if err == nil && (failed || !complete) {
+	if err == nil && (failed || !complete || strings.TrimSpace(last) == "") {
 		err = errors.New("Codex 未返回本轮成功完成事件，请检查原会话")
 	}
 	res := Event{Type: EvResult, Text: last, At: time.Now()}

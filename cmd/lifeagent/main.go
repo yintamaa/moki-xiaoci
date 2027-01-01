@@ -42,10 +42,18 @@ import (
 	"github.com/yintamaa/life-agent/pkg/desktop"
 	"github.com/yintamaa/life-agent/pkg/hubupdate"
 	"github.com/yintamaa/life-agent/pkg/nodeupdate"
+	"github.com/yintamaa/life-agent/pkg/regression/recorder"
 	"github.com/yintamaa/life-agent/web"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "regression" {
+		code, err := recorder.Run(context.Background(), os.Args[2:], os.Stdout)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+		os.Exit(code)
+	}
 	if len(os.Args) == 2 && os.Args[1] == nodeupdate.WorkerArg {
 		if err := node.RunExecutor(); err != nil {
 			slog.Error("节点执行器", "err", err)

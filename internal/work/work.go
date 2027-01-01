@@ -651,7 +651,7 @@ func (m *Manager) create(ctx context.Context, req CreateReq) (store.Task, error)
 	}
 	turn.DeliveryDir, turn.ForkFrom = req.deliveryDir, source.SessionID
 	if req.managed != nil {
-		turn.Managed, turn.ResumeDir = req.managed, node.ManagedMarker
+		turn.Managed, turn.ResumeDir = req.managed, req.managed.Marker()
 		turn.CodeQuery = clip(req.codeQuery, 1800)
 	} else if req.reviewOf == "" && (direct || req.parent != nil && req.parent.ConversationID == "") && projectfiles.Coding(req.Instruction) {
 		turn.CodeQuery = clip(req.Instruction, 1800)

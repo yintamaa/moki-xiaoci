@@ -4,13 +4,18 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/agent"
 	"github.com/yintamaa/life-agent/pkg/managed"
+	"github.com/yintamaa/life-agent/pkg/memory"
+	"github.com/yintamaa/life-agent/pkg/regression"
 	"github.com/yintamaa/life-agent/pkg/workspace"
 )
 
@@ -155,10 +160,19 @@ func (m *Manager) runManagedStep(ctx context.Context, r *managed.Run) error {
 				return err
 			}
 			r.Head, r.Changes = out.Head, out.Changes
+			s.Version = r.Head
+			if r.WantsControl() {
+				if out.Delta == nil {
+					return errors.New("执行电脑尚不支持回归对照，请更新节点后重试")
+				}
+				if !r.SetControl(out.Delta.Source, out.Delta.Tests, now()) {
+					return nil
+				}
+			}
 		} else {
 			r.Head, r.Changes = r.ReportVersion(), "已记录报告正文摘要"
+			s.Version = r.Head
 		}
-		s.Version = r.Head
 		r.Complete(r.Head+"\n"+r.Changes, now())
 	case managed.Receipt:
 		if _, err := m.managedCheckout(ctx, r, managed.Verify); err != nil {
@@ -284,19 +298,50 @@ func (m *Manager) runManagedAgent(ctx context.Context, r *managed.Run) error {
 	wantDir := r.Directory
 	if p.Mode == managed.Report {
 		wantDir = p.Path
+	} else if s.Kind == managed.ControlTest {
+		wantDir = strings.ReplaceAll(wantDir, "\\", "/") + "-" + s.Task + "/checkout"
+		t.Workdir = strings.ReplaceAll(t.Workdir, "\\", "/")
 	}
 	if wantDir == "" || t.Workdir != wantDir {
 		return errors.New("实际工作目录与本次约定不符，未采纳结果")
+	}
+	if len(r.ControlFiles) > 0 && (s.Kind == managed.Test || s.Kind == managed.ControlTest) {
+		s.Observation, err = m.trialObservation(ctx, s.Task)
+		if err != nil {
+			return err
+		}
 	}
 	paused := r.State == managed.Paused
 	if paused {
 		r.State = managed.Running
 	}
 	r.Result(t.Result, time.Now())
+	if s.Kind == managed.Review && s.Lesson != "" {
+		if _, ok := memory.ReviewedLesson(s.Lesson, m.memoryWorkspace(ctx, t)); !ok {
+			s.Lesson = ""
+		}
+	}
 	if paused && r.State == managed.Running {
 		r.State = managed.Paused
 	}
 	return nil
+}
+
+func (m *Manager) trialObservation(ctx context.Context, task string) (*regression.Observation, error) {
+	seq, err := m.store.LastEventSeq(ctx, task, node.EvRegression)
+	if err != nil || seq == 0 {
+		return nil, err
+	}
+	events, err := m.store.TaskEvents(ctx, task, seq-1, 1)
+	if err != nil {
+		return nil, err
+	}
+	var ev agent.Event
+	var o regression.Observation
+	if len(events) != 1 || events[0].Type != node.EvRegression || json.Unmarshal(events[0].Payload, &ev) != nil || json.Unmarshal([]byte(ev.Input), &o) != nil {
+		return nil, errors.New("缺少执行节点的本次回归记录")
+	}
+	return &o, nil
 }
 
 func (m *Manager) finishManagedStop(ctx context.Context, r *managed.Run) error {
@@ -388,6 +433,9 @@ func (m *Manager) ManagedAction(ctx context.Context, id string, q managed.Comman
 	}
 	if err = m.store.SaveManaged(ctx, &r); err != nil {
 		return r, err
+	}
+	if q.Action == "accept" {
+		m.learnManaged(ctx, &r)
 	}
 	if q.Action == "stop" {
 		m.automationMu.Lock()

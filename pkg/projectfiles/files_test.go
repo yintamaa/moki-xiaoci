@@ -3,6 +3,7 @@ package projectfiles
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -42,5 +43,18 @@ func TestExcludedAndBounded(t *testing.T) {
 	got := Suggest("修改 backend/cache.go 的 cache", []string{"old/cache.go", "demo/cache.go", "backend/cache.go", "another/cache.go", "backend/cache_test.go"})
 	if len(got) != 4 || got[0] != "backend/cache.go" || got[3] != "backend/cache_test.go" {
 		t.Fatal(got)
+	}
+}
+
+func TestFocusComponent(t *testing.T) {
+	for _, tc := range []struct{ q, project, want string }{
+		{"listurls 的绑定方法\n修复 #1。listurls 对 admin 的路径", "django", "listurls"},
+		{"pytest.approx 比较报 OverflowError\n修复 pytest.approx 的 OverflowError", "pytest", "approx"},
+		{"pytest.RaisesGroup 检查\npytest.RaisesGroup(ValueError)", "pytest", "raisesgroup"},
+		{"FIX issue with report\nfix issue with xyz", "report", ""},
+	} {
+		if got := strings.Join(Focus(tc.q, tc.project), ","); got != tc.want {
+			t.Errorf("%s: %s", tc.q, got)
+		}
 	}
 }

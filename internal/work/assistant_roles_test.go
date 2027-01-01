@@ -75,7 +75,7 @@ func TestAssistantRoleTeam(t *testing.T) {
 			return "```xiaoci\n" + `[{"op":"start","role_id":"` + worker.ID + `","title":"交付","instruction":"做分页","done_when":["翻页正常"]}]` + "\n```"
 		}
 		if spec.ReadOnly {
-			if spec.SessionID == "" {
+			if !strings.Contains(spec.Prompt, "新版说明") {
 				return "REVIEW_BLOCK\n缺翻页测试"
 			}
 			return "REVIEW_PASS\n复查翻页测试通过"
@@ -151,8 +151,8 @@ func TestAssistantRoleTeam(t *testing.T) {
 	}
 	runtime.mu.Lock()
 	for _, spec := range runtime.specs {
-		if spec.TaskID == review.TaskID && !spec.ReadOnly {
-			t.Error("review must be read-only")
+		if spec.TaskID == review.TaskID && (!spec.ReadOnly || spec.SessionID != "" || !strings.Contains(spec.Prompt, "翻页正常") || strings.Contains(spec.Prompt, "缺翻页测试")) {
+			t.Error("review must be fresh, read-only and tied to the same requirements")
 		}
 	}
 	runtime.mu.Unlock()

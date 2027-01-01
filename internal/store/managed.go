@@ -45,7 +45,7 @@ func managedKnowledge(ctx context.Context, db recordReader, p managed.Project, d
 		return nil, err
 	}
 	var candidates []managed.Reference
-	for _, h := range hits {
+	for _, h := range plan.ProjectHits(hits) {
 		item := managed.Reference{ID: h.ID, Updated: h.Updated, Origin: "saved", Title: h.Title, Source: h.Source, Text: plan.Passage(h)}
 		if h.Binding != "" {
 			// A workspace rule may contain a private task ID in its provenance.

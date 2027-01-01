@@ -37,6 +37,8 @@ func (r Run) Prompt() string {
 				instruction += "本次会替换报告正文。请保留已有结论中仍然有效的部分，逐条修正，交付完整新版，不能只给修改摘要。"
 			}
 		}
+	case ControlTest:
+		instruction = fmt.Sprintf(`这是隔离的旧实现，只有本次修改的测试文件从候选原样移入。本次归属的候选版本是 %s，对照目录自身的临时提交不同。只按本轮记录器给出的命令执行一次本地回归。核查实际失败是否由原需求描述的行为导致，按失败用例、输入、预期与实际差异举证。只输出一个 JSON 对象 {"status":"reproduced","version":%q,"evidence":"说明具体反例"}。仅在旧实现暴露原缺陷时返回 reproduced。旧版也过或断言未命中原问题返回 rework。环境、导入、依赖或编译问题、未运行或无法确认返回 blocked。不得改动代码或重复发起平台测试。`, r.Head, r.Head)
 	case Test, Review:
 		rule = r.Project.Rules.Test
 		instruction = "按验收标准执行实际测试并记录命令、结果与失败案例，不能改动交付文件。没有验证时必须返回 blocked。"
@@ -46,16 +48,22 @@ func (r Run) Prompt() string {
 		if s.Kind == Test && r.Project.Check != "" {
 			instruction += " 对于通过项目明确授权的内部测试，请按指定流程核对现有测试，使用本次测试操作编号防重。只在明确获准时发起，状态不明时禁止重复提交。确认已按当前版本启动后才可报告已受理，写明单号和依据。后续由平台接口独立核对最终结果。"
 		}
+		if s.Kind == Test && len(r.ControlFiles) > 0 {
+			instruction += " 本次需要在本地验证回归测试的有效性。选择包含新增断言的测试集，使用文末的测试记录器在当前候选执行一次。避免全局测试、缓存或只跑跳过项。旧版会由另一个步骤复用相同参数。"
+		}
 		if s.Kind == Review {
 			rule = r.Project.Rules.Review
 			instruction = "你是独立只读复核者。从原始需求出发，先独立推演会推翻通过结论的输入，再核对这一版产物。每项给出实际观察与反例检查，证据不足不得通过。不能替用户验收。"
 			if r.Project.Mode == Git {
-				instruction += "直接查看基线到交付版本的完整 git diff，核对实现调用链、新旧行为和断言能否检出原缺陷，不能以测试数量代替覆盖。"
+				instruction += "直接查看基线到交付版本的完整 git diff，核对实现调用链、新旧行为和断言能否检出原缺陷，不能以测试数量代替覆盖。你只负责只读审查和推演边界。测试运行由专门步骤核验，不启动需要写临时文件的命令，不声称自己已运行。验证用例是否充分时描述输入、断言和行为差异。"
 			}
 		}
 		instruction += fmt.Sprintf("只输出 JSON {\"status\":\"pass\",\"version\":%q,\"evidence\":\"具体操作、依据和结论\"}。status 仅限 pass（有完整依据）、rework（返工可修复，给出反例）或 blocked（缺少权限、条件或证据）。version 必须原样返回，evidence 不超过 4000 字，不能只写通过。", r.Head)
 		if count := len(requirements(r.Criteria)); count > 1 {
 			instruction += fmt.Sprintf("验收标准按非空行或分号后的显式编号计数，共 %d 项。pass 时 evidence 必须按原顺序逐项写实际操作与结果，每项一行，以 1. 、2. 等序号开头，JSON 字符串内用转义换行。缺项不得通过。", count)
+		}
+		if s.Kind == Review && r.Project.Mode == Git {
+			instruction += " 如有可复用的研发经验，pass 时在根对象增加可选字符串 lesson，用一句话写明组件、触发条件、容易犯的错误及防回归办法。只写经核实的项目事实，不写人名、路径、链接、凭据、临时结论或命令。没有则省略。"
 		}
 	default:
 		return ""
@@ -75,7 +83,10 @@ func (r Run) Prompt() string {
 		context["测试操作编号"] = s.Operation
 		context["测试单号"] = r.Reference
 	}
-	if s.Kind == Execute || s.Kind == Test && s.Instruction != "" {
+	if (s.Kind == ControlTest || s.Kind == Test) && len(r.ControlFiles) > 0 {
+		context["候选改动的测试文件"] = r.ControlFiles
+	}
+	if s.Kind == Execute || (s.Kind == Test || s.Kind == ControlTest) && s.Instruction != "" {
 		context["本次分工"] = s.Instruction
 	}
 	// A report is the artifact. In Git the artifact is the repository itself.

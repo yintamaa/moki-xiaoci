@@ -78,6 +78,10 @@ func TestTerminalReceiptOverridesPartialText(t *testing.T) {
 		{"no-terminal", "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n", false},
 		{"failed", "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n{\"type\":\"turn.failed\",\"error\":{\"message\":\"interrupted\"}}\n", false},
 		{"truncated", "{\"type\":\"turn.completed\"}\n{\"type\":", false},
+		{"late-message", "{\"type\":\"turn.completed\"}\n{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n", false},
+		{"empty-codex", "{\"type\":\"turn.completed\"}\n", false},
+		{"claude-empty", "{\"type\":\"result\",\"result\":\"\"}\n", false},
+		{"claude-double", "{\"type\":\"result\",\"is_error\":true,\"result\":\"error\"}\n{\"type\":\"result\",\"result\":\"done\"}\n", false},
 		{"claude-incomplete", "{\"type\":\"assistant\"}\n", false},
 		{"claude-failed", "{\"type\":\"result\",\"subtype\":\"error_max_turns\",\"result\":\"done\"}\n", false},
 	} {

@@ -201,6 +201,8 @@ func (r *Run) Result(text string, now time.Time) {
 			return
 		}
 		r.Complete(text, now)
+	case ControlTest:
+		r.controlResult(text, now)
 	case Test, Receipt, Review:
 		var operation string
 		if s.Kind == Receipt {
@@ -210,9 +212,23 @@ func (r *Run) Result(text string, now time.Time) {
 				return
 			}
 		}
+		var lesson string
+		if s.Kind == Review && r.Project.Mode == Git {
+			var reply struct {
+				Decision
+				Lesson string `json:"lesson,omitempty"`
+			}
+			if err := agentjson.DecodeReply(text, &reply); err != nil {
+				r.invalid(err, now)
+				return
+			}
+			lesson = strings.TrimSpace(reply.Lesson)
+			body, _ := json.Marshal(reply.Decision)
+			text = string(body)
+		}
 		d, err := ReadDecision(text, r.Head, operation)
 		if err == nil && d.Status == "pass" && s.Kind != Receipt {
-			err = checkCoverage(r.Criteria, d.Evidence)
+			err = r.coverage(s.Kind, d.Evidence)
 		}
 		if err != nil {
 			r.invalid(err, now)
@@ -224,18 +240,18 @@ func (r *Run) Result(text string, now time.Time) {
 			s.Next = now.Add(30 * time.Second).UnixMilli()
 			r.Waiting = "等待测试平台回执"
 		case "pass":
+			if s.Kind == Test && len(r.ControlFiles) > 0 && (s.Observation == nil || !s.Observation.Green()) {
+				r.Block("未取得可识别的候选测试通过记录，请核对本轮测试命令、退出码和实际执行数量", now)
+				return
+			}
+			if lesson != "" && clean(&lesson, "项目经验", 500, false) == nil {
+				s.Lesson = lesson
+			}
 			r.Complete(d.Evidence, now)
 		case "blocked":
 			r.Block(d.Evidence, now)
 		case "rework":
-			if r.Repairs >= MaxRepairs {
-				r.Block("已达到自动返工上限，请核对结果。"+d.Evidence, now)
-				return
-			}
-			s.State, s.Ended = "rejected", now.UnixMilli()
-			r.Current++
-			r.Repairs++
-			r.rework(d.Evidence)
+			r.reject(d.Evidence, now)
 		}
 	}
 }
@@ -250,6 +266,7 @@ func (r *Run) rework(reason string) {
 	r.Steps = append(r.Steps, s)
 	r.testStages()
 	r.Feedback = reason
+	r.ControlFiles = nil
 	r.Head, r.Changes, r.Waiting, r.Problem = "", "", "", ""
 	r.State, r.ReadyAt, r.FormatRetries = Running, 0, 0
 }
@@ -282,6 +299,12 @@ func (r *Run) Evidence() error {
 		return errors.New("缺少待验收的交付版本")
 	}
 	kinds := []string{Freeze, Test}
+	if len(r.ControlFiles) > 0 {
+		if err := r.CheckControl(); err != nil {
+			return err
+		}
+		kinds = append(kinds, ControlTest)
+	}
 	if r.Project.Check != "" {
 		kinds = append(kinds, Receipt)
 	}
@@ -302,7 +325,7 @@ func (r *Run) Evidence() error {
 			break
 		}
 		if s.Kind == Test || s.Kind == Review {
-			if err := checkCoverage(r.Criteria, s.Output); err != nil {
+			if err := r.coverage(s.Kind, s.Output); err != nil {
 				return err
 			}
 		}
@@ -354,13 +377,13 @@ func (r *Run) Control(q Command, now time.Time) error {
 		}
 		s := r.Step()
 		if s.State == "failed" {
-			if s.Task != "" && (s.Kind == Execute || s.Kind == Test && r.Project.Mode == Git) && q.Feedback == "" {
+			if s.Task != "" && (s.Kind == Execute || s.Kind == ControlTest || s.Kind == Test && r.Project.Mode == Git) && q.Feedback == "" {
 				return errors.New("请先查看已有产物，填写继续处理的要求，避免重复操作")
 			}
 			r.repeat()
 		}
 		if q.Feedback != "" {
-			if step := r.Step(); step.Kind == Test {
+			if step := r.Step(); step.Kind == Test || step.Kind == ControlTest {
 				step.Instruction = q.Feedback
 			} else {
 				r.Feedback = q.Feedback

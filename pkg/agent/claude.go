@@ -143,10 +143,14 @@ func (c *ClaudeCode) Run(ctx context.Context, spec Spec, emit func(Event)) error
 	cmd := toolcmd.CommandContext(ctx, c.path(), args...)
 	spec.configure(cmd)
 	var result *Event
+	var conflicting bool
 	consume := func(line []byte) {
 		for _, ev := range parseClaude(line) {
 			ev.At = time.Now()
 			if ev.Type == EvResult {
+				if result != nil && (!stream || result.IsError) {
+					conflicting = true
+				}
 				e := ev
 				result = &e
 				continue
@@ -165,6 +169,8 @@ func (c *ClaudeCode) Run(ctx context.Context, spec Spec, emit func(Event)) error
 		if err == nil {
 			err = errors.New("Claude Code 未返回本轮完成事件，请检查原会话")
 		}
+	} else if err == nil && (conflicting || strings.TrimSpace(result.Text) == "") {
+		err = errors.New("Claude Code 未返回唯一有效的完成结果，请检查原会话")
 	} else if err == nil && result.IsError {
 		err = errors.New("Claude Code 本轮未成功，请检查原会话")
 	}

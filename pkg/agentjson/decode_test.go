@@ -38,3 +38,14 @@ func TestModelFramingAndAtomicDecode(t *testing.T) {
 		}
 	}
 }
+
+func TestProtocolKeysCannotAliasViaCaseFolding(t *testing.T) {
+	var d struct {
+		Status string `json:"status"`
+	}
+	for _, s := range []string{`{"status":"block","ſtatus":"pass"}`, `{"\u017ftatus":"pass"}`} {
+		if DecodeReply(s, &d) == nil {
+			t.Fatal(s)
+		}
+	}
+}

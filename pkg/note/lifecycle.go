@@ -67,7 +67,14 @@ func (current Note) Resume() (Patch, error) {
 	if current.State == Closed {
 		return Patch{}, errors.New("便签已经关了")
 	}
-	return transition(Running, ""), nil
+	return current.clearPreviousChecks(transition(Running, "")), nil
+}
+
+func (current Note) clearPreviousChecks(p Patch) Patch {
+	if p.Checks == nil && len(current.Checks) > 0 {
+		p.Checks = &[]Check{}
+	}
+	return p
 }
 
 func (current Note) AfterTurn(status, failure string) (Patch, bool) {
@@ -82,7 +89,7 @@ func (current Note) AfterTurn(status, failure string) (Patch, bool) {
 	case "cancelled":
 		return transition(NeedsUser, "任务被停止了"), true
 	case "done":
-		return closeWith(Accepted, "用户在待办里关闭了它"), true
+		return current.clearPreviousChecks(closeWith(Accepted, "用户在待办里关闭了它")), true
 	default:
 		return Patch{}, false
 	}
@@ -175,5 +182,5 @@ func (current Note) Decide(decision Decision) (Patch, error) {
 	if checks != nil {
 		patch.Checks = &checks
 	}
-	return patch, nil
+	return current.clearPreviousChecks(patch), nil
 }

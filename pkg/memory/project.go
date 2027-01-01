@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yintamaa/life-agent/pkg/projectfiles"
 )
 
 var issueNumber = regexp.MustCompile(`^[0-9]+(?:[.)\]]?$|[。！？、，；：][^#]*$)`)
@@ -23,7 +25,37 @@ func ProjectPlan(ws Workspace, title, goal, criteria string) Query {
 	for _, field := range []string{goal, criteria, title} {
 		q.addProjectTerms(field)
 	}
+	q.components = projectfiles.Focus(text, ws.Name)
 	return q
+}
+
+// Focused results take precedence over repeated matches of incidental
+// words such as "admin" or "index" in a large manual. Never displace the
+// user's own rules or silently extend the caller's authorized result set.
+func (q Query) ProjectHits(hits []Hit) []Hit {
+	if len(q.components) == 0 {
+		return hits
+	}
+	var selected []Hit
+	matched := false
+	for _, h := range hits {
+		if h.State != "linked" {
+			selected = append(selected, h)
+			continue
+		}
+		text := strings.ToLower(h.Title + "\n" + h.Body)
+		for _, term := range q.components {
+			if strings.Contains(text, term) {
+				matched = true
+				selected = append(selected, h)
+				break
+			}
+		}
+	}
+	if matched {
+		return selected
+	}
+	return hits
 }
 
 // WorkspaceDefault recognizes explicit, broadly applicable conventions.
@@ -110,10 +142,19 @@ func (q Query) Passage(hit Hit) string {
 	if utf8.RuneCountInString(hit.Body) <= 650 {
 		return hit.Body
 	}
+	lower := strings.ToLower(hit.Body)
+	for _, term := range q.components {
+		if i := strings.Index(lower, term); i >= 0 {
+			at := utf8.RuneCountInString(lower[:i])
+			if at > 300 {
+				return "…" + string([]rune(hit.Body)[at-180:])
+			}
+			return hit.Body
+		}
+	}
 	if hit.Passage != "" && strings.HasPrefix(hit.Passage, "…") {
 		return hit.Passage
 	}
-	lower := strings.ToLower(hit.Body)
 	first := len(lower)
 	for _, term := range q.Trigrams {
 		if i := strings.Index(lower, strings.ToLower(term)); i >= 0 {

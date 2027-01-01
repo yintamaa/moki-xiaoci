@@ -1,0 +1,90 @@
+package node
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/yintamaa/life-agent/pkg/agent"
+	"github.com/yintamaa/life-agent/pkg/checkout"
+	"github.com/yintamaa/life-agent/pkg/managed"
+	"github.com/yintamaa/life-agent/pkg/regression/recorder"
+)
+
+const EvRegression = "regression"
+
+// Prepare a per-turn recorder. The worker invokes the visible test command
+// through its normal tool, with its native sandbox, permissions and approvals.
+// Neither the node nor the Hub launches any command from a reply.
+func (n *Node) runTrial(ctx context.Context, req TurnReq, rt agent.Runtime, spec agent.Spec, emit func(agent.Event)) error {
+	q := *req.Managed
+	ws, ok := n.workspace(q.Target.Workspace)
+	if !ok {
+		return errors.New("测试工作区已失效")
+	}
+	q.Action = "agent"
+	out, err := n.ManagedCheckout(ctx, q)
+	if err != nil {
+		return err
+	}
+	candidate := checkout.Candidate{Dir: out.Directory, Branch: "moki/" + q.ID}
+	var control *checkout.Control
+	if q.Trial == managed.ControlTest {
+		dir := filepath.Join(out.Directory+"-"+req.TaskID, "checkout")
+		if spec.Workdir != dir {
+			return errors.New("对照目录已变化")
+		}
+		control, err = candidate.Control(ctx, dir, q.Base, q.Head)
+		if err != nil {
+			return err
+		}
+		defer control.Close()
+	} else if spec.Workdir != candidate.Dir || ws.Path == candidate.Dir {
+		return errors.New("测试必须在候选副本进行")
+	}
+	r, err := recorder.Prepare(spec.Workdir, q.Expected)
+	if err != nil {
+		return errors.New("无法准备本次测试记录，请检查隔离目录的写权限")
+	}
+	defer r.Close()
+	exe := n.hookExe
+	if exe == "" {
+		exe, err = os.Executable()
+		if err != nil {
+			return err
+		}
+	}
+	prefix := []string{exe, "regression", filepath.Base(r.Dir), "--"}
+	args, _ := json.Marshal(append(prefix, q.Expected...))
+	instruction := "数组给出命令前缀，末尾 -- 后紧跟实际的本地测试程序和参数（含目标测试名或文件），一次运行含新增回归的测试集。Go 请用 go test -count=1 -v，pytest 请保留汇总行。"
+	if control != nil {
+		instruction = "数组已经包含完整测试命令。逐字使用相同参数，在当前对照目录直接执行。旧版返回非零可能是预期行为，核对失败用例和实际异常。"
+	}
+	spec.Prompt += fmt.Sprintf("\n\n本轮必须通过执行节点的测试记录器运行一次回归用例，命令参数数组为 %s。%s 同一命令中的环境赋值放在记录器前。记录器只把测试程序的原始输出显示给你，并记录命令参数、退出码和执行数量。保留原生审批，不得传入凭据、脚本片段或触发外部操作。禁止直接读写记录目录。缺少权限、工具不支持或未取得测试摘要时请返回 blocked。", args, instruction)
+	if err = rt.Run(ctx, spec, emit); err != nil {
+		return err
+	}
+	o, readErr := r.Read()
+	if err = r.Close(); err != nil {
+		return errors.New("测试记录清理失败，请核对隔离副本")
+	}
+	if err = candidate.Verify(ctx, q.Head); err != nil {
+		return err
+	}
+	if control != nil {
+		if err = control.Inspect(ctx, q.Base); err != nil {
+			return err
+		}
+		if err = control.Verify(ctx, control.Head); err != nil {
+			return err
+		}
+	}
+	if readErr == nil {
+		b, _ := json.Marshal(o)
+		emit(agent.Event{Type: EvRegression, Text: fmt.Sprintf("%s · exit %d · %d executed · %d failures", o.Suite, o.Exit, o.Total, o.Failed), Input: string(b)})
+	}
+	return nil
+}

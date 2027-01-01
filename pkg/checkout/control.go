@@ -1,0 +1,128 @@
+package checkout
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/yintamaa/life-agent/pkg/projectfiles"
+)
+
+// Delta is computed from two complete commits, never from a diffstat, message,
+// or a path supplied by a caller. Only regular, present tests can be replayed.
+type Delta struct {
+	Source bool     `json:"source"`
+	Tests  []string `json:"tests,omitempty"`
+}
+
+func (c Candidate) Delta(ctx context.Context, base, head string) (Delta, error) {
+	var d Delta
+	if !Version(base) || !Version(head) {
+		return d, errors.New("缺少回归对照版本")
+	}
+	raw, err := Git(ctx, c.Dir, "diff", "--raw", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", base, head, "--")
+	if err != nil {
+		return d, err
+	}
+	for raw != "" {
+		meta, rest, ok := strings.Cut(raw, "\x00")
+		file, remaining, ok2 := strings.Cut(rest, "\x00")
+		fields := strings.Fields(meta)
+		if !ok || !ok2 || len(fields) != 5 || file == "" {
+			return d, errors.New("无法完整核对改动文件")
+		}
+		raw = remaining
+		switch projectfiles.Class(file) {
+		case "source":
+			d.Source = true
+		case "test":
+			if fields[1] == "100644" || fields[1] == "100755" {
+				if len(d.Tests) >= 100 {
+					return d, errors.New("涉及超过 100 个测试文件，请按功能拆分后逐批验证")
+				}
+				d.Tests = append(d.Tests, file)
+			}
+		}
+	}
+	return d, nil
+}
+
+// Control creates a disposable repository containing exactly the base with
+// the changed tests from head. No remote, linked worktree, shared index,
+// uncommitted data or scripts from the host. dir must not exist. The caller
+// must close the control even if starting the test fails.
+type Control struct {
+	Candidate
+	Head string
+	root string
+}
+
+func (c *Control) Close() error {
+	if c.root == "" {
+		return nil
+	}
+	return os.RemoveAll(c.root)
+}
+
+func (c Candidate) Control(ctx context.Context, dir, base, head string) (*Control, error) {
+	if err := c.Inspect(ctx, base); err != nil {
+		return nil, err
+	}
+	if err := c.Verify(ctx, head); err != nil {
+		return nil, err
+	}
+	d, err := c.Delta(ctx, base, head)
+	if err != nil {
+		return nil, err
+	}
+	if !d.Source || len(d.Tests) == 0 {
+		return nil, errors.New("缺少可对照的实现与测试文件")
+	}
+	// Reserve a new parent exclusively. Never clear a pre-existing checkout.
+	root := filepath.Dir(dir)
+	if filepath.Base(dir) != "checkout" || filepath.Dir(root) != filepath.Dir(c.Dir) {
+		return nil, errors.New("对照目录不在隔离区")
+	}
+	if err = os.Mkdir(root, 0700); err != nil {
+		return nil, errors.New("无法创建独立对照目录，请检查磁盘和已有副本")
+	}
+	q := &Control{Candidate: Candidate{Dir: dir, Branch: "moki/control"}, root: root}
+	complete := false
+	defer func() {
+		if !complete {
+			_ = q.Close()
+		}
+	}()
+	cloned, err := q.Clone(ctx, c.Dir, "")
+	if err != nil {
+		return nil, err
+	}
+	if cloned != head {
+		return nil, errors.New("创建对照期间候选发生变化")
+	}
+	if _, err = Git(ctx, dir, "restore", "--source="+base, "--worktree", "--staged", "--", ":/"); err != nil {
+		return nil, err
+	}
+	restore := []string{"--literal-pathspecs", "restore", "--source=" + head, "--worktree", "--staged", "--"}
+	if _, err = Git(ctx, dir, append(restore, d.Tests...)...); err != nil {
+		return nil, err
+	}
+	q.Head, _, err = q.Seal(ctx, base)
+	if err != nil {
+		return nil, err
+	}
+	// Check both halves after clean/smudge and indexing, including file modes.
+	paths, err := Git(ctx, dir, "diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-only", "-z", base, q.Head, "--")
+	if err != nil || !slices.Equal(strings.Split(strings.TrimSuffix(paths, "\x00"), "\x00"), d.Tests) {
+		return nil, errors.New("对照副本含测试之外的变化")
+	}
+	diff := []string{"--literal-pathspecs", "diff", "--exit-code", "--no-renames", "--no-ext-diff", "--no-textconv", head, q.Head, "--"}
+	if _, err = Git(ctx, dir, append(diff, d.Tests...)...); err != nil {
+		return nil, errors.New("对照用例与候选内容不同")
+	}
+	complete = true
+	return q, nil
+}

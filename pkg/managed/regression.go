@@ -1,0 +1,151 @@
+package managed
+
+import (
+	"errors"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/yintamaa/life-agent/pkg/agentjson"
+	"github.com/yintamaa/life-agent/pkg/evidence"
+	"github.com/yintamaa/life-agent/pkg/regression"
+)
+
+// Delivery adapters can represent non-local or stateful tests and must
+// never be replayed automatically. Reports and unrelated refactors keep
+// their existing workflow.
+var bug = regexp.MustCompile(`(?i)修复|修正|解决.{0,15}(?:缺陷|错误|异常|漏判)|回归(?:测试|用例|断言)|\b(?:bug|fix(?:es|ing|ed)?|regression)\b`)
+var platformTest = regexp.MustCompile(`(?i)提测|测试平台|平台测试|平台回执|测试单号|触发流水线|远程(?:运行|执行|测试)|\b(?:remote|submit|deploy|pipeline|ci|webhook)\b`)
+
+var (
+	reviewScope    = regexp.MustCompile(`本(?:节点|次|轮|人|复核)|只读(?:审查|复核)|按(?:分工|职责)|(?i)\b(?:I|read.only reviewer)\b`)
+	noRerun        = regexp.MustCompile(`未(?:再|另行|重复|自行)?(?:执行|运行|重跑)测试|(?i)\bdid not (?:re)?run (?:the )?tests\b`)
+	oldFailure     = regexp.MustCompile(`(?i)(旧(?:版|代码|实现)|基线|原实现|\b(?:old|baseline)\b)([^。；，,;\n]{0,120}?)(测试失败|用例失败|\b(?:tests? failed|[1-9][0-9]* failed)\b)`)
+	currentFinding = regexp.MustCompile(`(?i)候选|交付|新版|新实现|当前|更新后|修复后|仍|还是|依然|但|而|复核|\b(?:new|current|candidate|still|but)\b`)
+)
+
+// A read-only review is not itself a test run. Ignore an explicit statement
+// of that scope only after checking both machine observations. Preserve all
+// actual findings (including any other negative statements) for validation.
+func (r *Run) coverage(kind, text string) error {
+	if kind == Review && len(r.ControlFiles) > 0 && r.CheckControl() == nil {
+		lines := strings.Split(text, "\n")
+		for i, line := range lines {
+			sentences := strings.Split(line, "。")
+			for j, sentence := range sentences {
+				// With a verified red control a failure on the baseline is
+				// expected. Never discount a failure on the candidate.
+				sentence = oldFailure.ReplaceAllStringFunc(sentence, func(clause string) string {
+					if currentFinding.MatchString(clause) {
+						return clause
+					}
+					return oldFailure.ReplaceAllString(clause, "$1$2")
+				})
+				sentences[j] = sentence
+				if noRerun.MatchString(sentence) && reviewScope.MatchString(sentence) {
+					residue := noRerun.ReplaceAllString(sentence, "")
+					if !evidence.Conflict(residue) {
+						sentences[j] = ""
+					}
+				}
+			}
+			lines[i] = strings.Join(sentences, "。")
+		}
+		text = strings.Join(lines, "\n")
+	}
+	return checkCoverage(r.Criteria, text)
+}
+
+func (r Run) WantsControl() bool {
+	return r.Project.Mode == Git && r.Project.Check == "" && r.Reference == "" &&
+		!platformTest.MatchString(r.Project.Rules.Test) && bug.MatchString(r.Title+"\n"+r.Goal+"\n"+r.Criteria)
+}
+
+// Called only on the frozen diff. Insert the comparison before review.
+// Unrecognized diffs are not evidence that a regression test was added.
+func (r *Run) SetControl(source bool, files []string, now time.Time) bool {
+	if !r.WantsControl() {
+		return true
+	}
+	if !source {
+		if len(files) > 0 {
+			r.Block("本次只识别到测试改动，无法证明旧实现与候选行为不同，请核对修复范围后退回修改", now)
+			return false
+		}
+		if r.Head == r.Base {
+			r.Block("本次修复没有交付改动，请确认复现条件和基线再退回修改", now)
+			return false
+		}
+		return true
+	}
+	if len(files) == 0 {
+		r.reject("实现有改动，但没有找到新增或更新的回归用例。请补充能在旧版检出缺陷的可运行测试。", now)
+		return false
+	}
+	r.ControlFiles = slices.Clone(files)
+	r.Steps = slices.Insert(r.Steps, r.Current+2, stage(ControlTest, "旧版回归对照"))
+	return true
+}
+
+func (r *Run) reject(reason string, now time.Time) {
+	s := r.Step()
+	if r.Repairs >= MaxRepairs {
+		r.Block("已达到自动返工上限，请核对结果。"+reason, now)
+		return
+	}
+	s.Output, s.State, s.Ended = reason, "rejected", now.UnixMilli()
+	r.Current++
+	r.Repairs++
+	r.rework(reason)
+}
+
+func (r *Run) CheckControl() error {
+	test, control := r.Previous(Test), r.Previous(ControlTest)
+	if test == nil || control == nil || test.Task == "" || control.Task == "" || test.Task == control.Task ||
+		test.Version != r.Head || control.Version != r.Head || test.Observation == nil || control.Observation == nil {
+		return errors.New("本次交付缺少候选和旧版的独立回归记录")
+	}
+	return regression.Compare(*test.Observation, *control.Observation)
+}
+
+func (r *Run) controlResult(text string, now time.Time) {
+	var d struct {
+		Status   string `json:"status"`
+		Version  string `json:"version"`
+		Evidence string `json:"evidence"`
+	}
+	if err := agentjson.DecodeReply(text, &d); err != nil {
+		r.Block(err.Error(), now)
+		return
+	}
+	if r.Head == "" || d.Version != r.Head || clean(&d.Evidence, "对照依据", 4000, true) != nil || agentjson.BareVerdict(d.Evidence) {
+		r.Block("对照版本或失败依据不完整，请核对原任务", now)
+		return
+	}
+	if d.Status == "blocked" {
+		r.Block(d.Evidence, now)
+		return
+	}
+	test, control := r.Previous(Test), r.Step()
+	if test == nil || test.Observation == nil || control.Observation == nil {
+		r.Block("缺少本次回归对照的测试记录", now)
+		return
+	}
+	if err := regression.Compare(*test.Observation, *control.Observation); err != nil {
+		if errors.Is(err, regression.ErrIneffective) {
+			r.reject(err.Error(), now)
+		} else {
+			r.Block(err.Error(), now)
+		}
+		return
+	}
+	switch d.Status {
+	case "reproduced":
+		r.Complete(d.Evidence, now)
+	case "rework":
+		r.reject(d.Evidence, now)
+	default:
+		r.Block("对照必须说明是否实际复现原缺陷", now)
+	}
+}

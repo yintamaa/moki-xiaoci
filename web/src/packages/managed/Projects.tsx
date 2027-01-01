@@ -196,6 +196,7 @@ export function ProjectEditor({initial, data, names, picker: Picker, source, ref
           onChange={e => update({rules:{...p.rules,test:e.target.value}})}/>
         {!p.rules.test.trim() && <TestExamples mode={p.mode} fill={test=>update({rules:{...p.rules,test}})}/>}
         <small>{tr("留空时由 Agent 按验收标准选择检查方式，必须记录依据。")}</small>
+        {p.mode==="git" && !p.check && <small>{tr("修复缺陷时，工作台会用同一组本地测试对照候选和旧实现。平台提测不会重复发起。")}</small>}
         {p.mode === "git" && <label>{tr("额外核对平台回执")}
           <select value={p.check || ""} onChange={e => update({check:e.target.value,binding:undefined})}>
             <option value="">{tr("仅使用 Agent 测试记录")}</option>

@@ -10,8 +10,36 @@ import (
 
 	"github.com/yintamaa/life-agent/internal/node"
 	"github.com/yintamaa/life-agent/internal/store"
+	"github.com/yintamaa/life-agent/pkg/managed"
 	"github.com/yintamaa/life-agent/pkg/memory"
 )
+
+// Only the latest independent review of the exact accepted Git candidate
+// can teach the project. No executor summaries or rejected drafts.
+func (m *Manager) learnManaged(ctx context.Context, r *managed.Run) {
+	if r.State != managed.Accepted || r.Project.Mode != managed.Git || r.Evidence() != nil {
+		return
+	}
+	s := r.Previous(managed.Review)
+	if s == nil || s.Lesson == "" || s.Task == "" || s.Version != r.Head || s.State != "passed" {
+		return
+	}
+	t, err := m.store.GetTask(ctx, s.Task)
+	if err != nil || !t.Automatic || t.Status != store.TaskIdle || t.Node != r.Project.Node || t.Workspace != r.Project.Workspace || t.Workdir != r.Directory || t.WorkspaceTarget == nil || !t.WorkspaceTarget.Matches(r.Project.Path, r.Project.Worktree) {
+		return
+	}
+	ws := memory.NewWorkspace(t.Node, t.Workspace, filepath.Clean(r.Project.Path))
+	if ws.Key == "" || ws != m.memoryWorkspace(ctx, t) {
+		return
+	}
+	c, ok := memory.ReviewedLesson(s.Lesson, ws)
+	if !ok {
+		return
+	}
+	if _, err = m.store.Learn(ctx, t.ID, c); err != nil {
+		slog.Warn("记录已验收项目经验失败", "err", err)
+	}
+}
 
 // Use the configured root, not the per-turn worktree or a directory mentioned
 // by a model. If the node cannot identify it, only private recall is possible.

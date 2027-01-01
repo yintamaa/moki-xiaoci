@@ -152,3 +152,73 @@ func Suggest(text string, files []string) []string {
 	}
 	return paths
 }
+
+// Focus selects a few named components mentioned in both the title and
+// description. Common words, the project label and numeric examples carry
+// little information in a large project's archive.
+func Focus(query, project string) []string {
+	title, body, hasBody := strings.Cut(query, "\n")
+	tokens := word.FindAllString(title, 24)
+	repeated := map[string]bool{}
+	for _, w := range word.FindAllString(body, 160) {
+		repeated[strings.ToLower(w)] = true
+	}
+	var ids []string
+	weights := keywords(title)
+	for _, w := range tokens {
+		k := strings.ToLower(w)
+		if k[0] < 'a' || k[0] > 'z' || len(k) < 4 || len(k) > 48 || weights[k] == 0 || strings.EqualFold(k, project) || slices.Contains(ids, k) {
+			continue
+		}
+		if hasBody && !repeated[k] {
+			continue
+		}
+		if !hasBody && !strings.ContainsAny(w, "_") && !strings.Contains(title, "."+w) && strings.ToLower(w) == w {
+			continue
+		}
+		switch k {
+		case "build", "failed", "version", "when", "only", "class", "method", "help", "function", "using", "about", "into", "after", "before", "support", "update", "would", "while", "need", "change", "file", "files", "missing", "failure", "request", "example", "setup", "ticket", "make", "create", "project", "will", "invalid", "data", "default", "please", "result", "debug":
+			continue
+		}
+		if strings.HasSuffix(k, "error") || strings.HasSuffix(k, "exception") {
+			continue
+		}
+		ids = append(ids, k)
+		if len(ids) == 3 {
+			break
+		}
+	}
+	return ids
+}
+
+// AddReferences fills only missing categories, and only from tracked regular
+// files the host already authorized. Prefer focused short paths.
+func AddReferences(paths, tracked, references []string) []string {
+	if len(references) == 0 {
+		return paths
+	}
+	allowed := make(map[string]bool, len(tracked))
+	for _, f := range tracked {
+		allowed[f] = true
+	}
+	byKind := map[string][]string{}
+	for _, f := range references {
+		if kind := Class(f); kind != "" && allowed[f] && !slices.Contains(paths, f) {
+			byKind[kind] = append(byKind[kind], f)
+		}
+	}
+	for _, kind := range []string{"source", "test"} {
+		if slices.ContainsFunc(paths, func(s string) bool { return Class(s) == kind }) {
+			continue
+		}
+		files := byKind[kind]
+		slices.SortFunc(files, func(a, b string) int {
+			if len(a) != len(b) {
+				return len(a) - len(b)
+			}
+			return strings.Compare(a, b)
+		})
+		paths = append(paths, files[:min(len(files), 3)]...)
+	}
+	return paths
+}
