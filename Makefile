@@ -70,7 +70,8 @@ test-packages:
 			evidence|autoreply) cp -R pkg/agentjson "$$root/$$name/pkg/" ;; \
 			checkout|memory) cp -R pkg/projectfiles "$$root/$$name/pkg/" ;; \
 			hubupdate|nodeupdate) cp -R pkg/localproc "$$root/$$name/pkg/" ;; \
-			agent|firststart|meegle|traediag|regression) cp -R pkg/toolcmd "$$root/$$name/pkg/" ;; \
+			regression) cp -R pkg/toolcmd pkg/agentjson "$$root/$$name/pkg/" ;; \
+			agent|firststart|meegle|traediag) cp -R pkg/toolcmd "$$root/$$name/pkg/" ;; \
 		esac; \
 		awk '$$1 == "module" || $$1 == "go"' go.mod > "$$root/$$name/go.mod"; \
 		if [ "$${GOOS:-}" = windows ]; then \

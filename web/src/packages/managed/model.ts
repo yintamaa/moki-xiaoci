@@ -29,7 +29,10 @@ export type Step = {
   kind: "prepare" | "plan" | "execute" | "freeze" | "test" | "control" | "receipt" | "review" | "verify";
   title: string; state: string; instruction?: string; output?: string; task?: string; runtime?: string;
   version?: string; started?: number; ended?: number; operation?: string; next?: number;
-  observation?: {args: string[]; exit: number; suite: string; total: number; failed: number; skipped?: number};
+  observation?: {
+    args: string[]; exit: number; suite: string; total: number; failed: number; skipped?: number;
+    case_set?: string; runtime_id?: string; environment?: string[];
+  };
   lesson?: string;
 };
 export type Run = Progress & Demand & {

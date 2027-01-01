@@ -41,6 +41,9 @@ func (r Run) Prompt() string {
 			}
 		}
 	case ControlTest:
+		// Only local test runs have a control. Reuse the user's test
+		// environment instructions, never a worker's prior conclusions.
+		rule = r.Project.Rules.Test
 		instruction = fmt.Sprintf(`这是隔离的旧实现，只有本次修改的测试文件从候选原样移入。本次归属的候选版本是 %s，对照目录自身的临时提交不同。只按本轮记录器给出的命令执行一次本地回归。核查实际失败是否由原需求描述的行为导致，按失败用例、输入、预期与实际差异举证。只输出一个 JSON 对象 {"status":"reproduced","version":%q,"evidence":"说明具体反例"}。仅在旧实现暴露原缺陷时返回 reproduced。旧版也过或断言未命中原问题返回 rework。环境、导入、依赖或编译问题、未运行或无法确认返回 blocked。不得改动代码或重复发起平台测试。`, r.Head, r.Head)
 	case Test, Review:
 		rule = r.Project.Rules.Test
@@ -58,6 +61,7 @@ func (r Run) Prompt() string {
 			rule = r.Project.Rules.Review
 			instruction = "你是独立只读复核者。从原始需求出发，先独立推演会推翻通过结论的输入，再核对这一版产物。每项给出实际观察与反例检查，证据不足不得通过。不能替用户验收。"
 			if r.Project.Mode == Git {
+				instruction += "先覆盖每个验收项再下结论。发现问题时一次列全相互独立的可复现反例、与需求或本次改动的关联及预期和实际差异。区分原有的题外限制和本次新引入的回归，未受影响的题外行为单独注明，不擅自扩大返工范围。"
 				instruction += "直接查看基线到交付版本的完整 git diff，核对实现调用链、新旧行为和断言能否检出原缺陷，不能以测试数量代替覆盖。你只负责只读审查和推演边界。测试运行由专门步骤核验，不启动需要写临时文件的命令，不声称自己已运行。验证用例是否充分时描述输入、断言和行为差异。"
 				if len(r.ControlFiles) > 0 && r.CheckControl() == nil {
 					instruction += "执行节点已记录本版与旧版的两次测试，实际运行和退出状态由系统另行验收，记录不在仓库里。此处不提供结果和前序意见。凡涉及测试的要求，你独立判断测试是否真的覆盖该行为及关键边界，找出即使现有断言通过仍会出错的输入。不得把执行记录的存在当成通过依据。"
@@ -91,6 +95,11 @@ func (r Run) Prompt() string {
 	}
 	if (s.Kind == ControlTest || s.Kind == Test) && len(r.ControlFiles) > 0 {
 		context["候选改动的测试文件"] = r.ControlFiles
+	}
+	if s.Kind == ControlTest {
+		if test := r.Previous(Test); test != nil && test.Observation != nil && len(test.Observation.Environment) > 0 {
+			context["候选使用的测试环境变量名（按本地约定保持一致，不输出变量值）"] = test.Observation.Environment
+		}
 	}
 	if s.Kind == Execute || (s.Kind == Test || s.Kind == ControlTest) && s.Instruction != "" {
 		context["本次分工"] = s.Instruction

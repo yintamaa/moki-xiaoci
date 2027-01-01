@@ -22,6 +22,7 @@ func TestProjectHistoryCompetesWithLongManual(t *testing.T) {
 		t.Fatal(err)
 	}
 	docs := []kb.Document{
+		{Path: "(history)/api", Title: "历史修复 · empty values", Text: "历史修复 · api\n涉及实现：cli/parse_args.ts\n同次修改的测试：cli/parse-args_test.ts"},
 		{Path: "(history)/abc", Title: "历史修复 · release stale callbacks", Text: "历史修复 · abc\n涉及实现：src/fixtures.py\n同次修改的测试：tests/test_fixtures.py"},
 		{Path: "(history)/def", Title: "历史修复 · hook", Text: "升级 hook 示例，回归测试完成"},
 	}
@@ -30,6 +31,10 @@ func TestProjectHistoryCompetesWithLongManual(t *testing.T) {
 	}
 	if err = s.PublishLink(ctx, src, kb.Snapshot{Documents: docs}, nil); err != nil {
 		t.Fatal(err)
+	}
+	apiRefs, err := s.ManagedKnowledge(ctx, p, managed.Demand{Title: "parseArgs 意外重复", Goal: "修复 parseArgs 参数处理", Criteria: "不重复"})
+	if err != nil || len(apiRefs) != 1 || !strings.Contains(apiRefs[0].Source, "(history)/api") {
+		t.Fatalf("missed alternate file spelling: %v %v", err, apiRefs)
 	}
 	d := managed.Demand{Title: "fixture hook 调用失败", Goal: "fixture hook 的测试和示例", Criteria: "原有行为保持不变"}
 	refs, err := s.ManagedKnowledge(ctx, p, d)

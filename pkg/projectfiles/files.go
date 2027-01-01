@@ -100,7 +100,7 @@ func Suggest(text string, files []string) []string {
 // Locate gives the named component priority over the values in the example.
 // If the names don't identify both halves, consult the host's index once.
 // Only names from files may be returned, never extra paths from the lookup.
-func Locate(text, project string, files []string, lookup func([]string) []string) []string {
+func Locate(text, project string, files []string, lookup func(terms, candidates []string) []string) []string {
 	text = issuePath.ReplaceAllString(text, "#$1")
 	terms := keywords(text)
 	delete(terms, strings.ToLower(project))
@@ -115,10 +115,18 @@ func Locate(text, project string, files []string, lookup func([]string) []string
 	}
 	strong := map[string]bool{}
 	buckets := map[string][]ranked{}
+	var sources, tests []string
 	for _, f := range files {
 		kind := Class(f)
 		if kind == "" {
 			continue
+		}
+		if lookup != nil {
+			if kind == "source" {
+				sources = append(sources, f)
+			} else {
+				tests = append(tests, f)
+			}
 		}
 		name := strings.ToLower(f)
 		base := path.Base(name)
@@ -161,8 +169,18 @@ func Locate(text, project string, files []string, lookup func([]string) []string
 		buckets[kind] = append(buckets[kind], ranked{f, score})
 	}
 	if lookup != nil && len(focus) > 0 && (!strong["source"] || !strong["test"]) {
+		if strong["source"] {
+			sources = nil
+		}
+		if strong["test"] {
+			tests = nil
+		}
+		candidates := append(sources, tests...)
+		if len(candidates) == 0 {
+			return shortlist(buckets)
+		}
 		refs := make(map[string]bool)
-		for _, f := range lookup(focus) {
+		for _, f := range lookup(focus, slices.Clone(candidates)) {
 			refs[f] = true
 		}
 		for _, kind := range []string{"source", "test"} {
@@ -176,7 +194,7 @@ func Locate(text, project string, files []string, lookup func([]string) []string
 				}
 			}
 		}
-		for _, f := range files {
+		for _, f := range candidates {
 			if !refs[f] {
 				continue
 			}
@@ -185,6 +203,10 @@ func Locate(text, project string, files []string, lookup func([]string) []string
 			}
 		}
 	}
+	return shortlist(buckets)
+}
+
+func shortlist(buckets map[string][]ranked) []string {
 	var paths []string
 	for _, key := range []string{"source", "test"} {
 		x := buckets[key]
@@ -245,6 +267,7 @@ func Focus(query, project string) []string {
 		repeated[strings.ToLower(w)] = true
 	}
 	var ids []string
+	var platform string
 	weights := keywords(title)
 	for _, w := range tokens {
 		k := strings.ToLower(w)
@@ -258,6 +281,12 @@ func Focus(query, project string) []string {
 			continue
 		}
 		switch k {
+		case "windows", "linux", "macos", "android", "darwin", "unix", "win32":
+			// A platform alone can be useful. Prefer a named component on it.
+			if platform == "" {
+				platform = k
+			}
+			continue
 		case "build", "failed", "version", "when", "only", "class", "method", "help", "function", "using", "about", "into", "after", "before", "support", "update", "would", "while", "need", "change", "file", "files", "missing", "failure", "request", "example", "setup", "ticket", "make", "create", "project", "will", "invalid", "data", "default", "please", "result", "debug":
 			continue
 		}
@@ -268,6 +297,9 @@ func Focus(query, project string) []string {
 		if pasted || len(ids) == 3 {
 			break
 		}
+	}
+	if len(ids) == 0 && platform != "" {
+		return []string{platform}
 	}
 	return ids
 }

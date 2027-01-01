@@ -37,8 +37,8 @@ type RuntimeCheck struct {
 
 // CheckRuntime performs the same checks as Verify. Callers that need a
 // catalog can reuse one obtained during verification without a second probe.
-func CheckRuntime(ctx context.Context, rt Runtime) (RuntimeCheck, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+func CheckRuntime(parent context.Context, rt Runtime) (RuntimeCheck, error) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	v, err := rt.Detect(ctx)
 	var path, configDir string
@@ -87,13 +87,18 @@ func CheckRuntime(ctx context.Context, rt Runtime) (RuntimeCheck, error) {
 		var status struct {
 			LoggedIn bool `json:"loggedIn"`
 		}
-		if !ok || json.Unmarshal([]byte(raw), &status) != nil || !status.LoggedIn {
+		data := eventLine([]byte(raw))
+		if !ok || !validEvent(data) || json.Unmarshal(data, &status) != nil || !status.LoggedIn {
 			issue = "无法确认 Claude Code 登录，请在执行电脑运行 claude auth login 后重新检测"
 		}
 	case "agy":
 		if _, ok := check(false, "login", "--status"); !ok {
 			issue = "无法确认 Antigravity CLI 登录，请在执行电脑运行 agy login 后重新检测"
 		} else {
+			// A cold login check can leave too little time for the model
+			// catalog. Give it a separate window within the parent deadline.
+			ctx, cancel = context.WithTimeout(parent, 10*time.Second)
+			defer cancel()
 			raw, ok := check(true, "models")
 			if ok {
 				result.Models = AgyModels(raw)
@@ -103,6 +108,9 @@ func CheckRuntime(ctx context.Context, rt Runtime) (RuntimeCheck, error) {
 			}
 		}
 	case "t3":
+		// T3 cold-starts a second process to inspect thread capability.
+		ctx, cancel = context.WithTimeout(parent, 10*time.Second)
+		defer cancel()
 		if raw, ok := check(true, "thread", "start", "--help"); !ok || !strings.Contains(raw, "--json") || !strings.Contains(raw, "--wait") {
 			issue = "请检查 T3 Code 是否支持 thread start --json --wait 后重新检测"
 		}

@@ -10,6 +10,18 @@ import (
 	"github.com/yintamaa/life-agent/pkg/checkout"
 )
 
+func TestHistoryKeepsShortPathsBeyondFirstThree(t *testing.T) {
+	files := []string{"test/run.mjs", "path/is_glob_test.ts", "path/join_test.ts", "path/relative_test.ts"}
+	if got := historyPaths(files); got != strings.Join(files, "、") {
+		t.Fatal(got)
+	}
+	large := strings.Repeat("a", 198) + ".ts"
+	files = append(files, large, "path/resolve_test.ts")
+	if got := historyPaths(files); strings.Contains(got, "aaaaa") || !strings.Contains(got, "resolve_test.ts") || !strings.Contains(got, "共 6") {
+		t.Fatal(got)
+	}
+}
+
 func TestGitHistoryIsOptInAndTraceable(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()

@@ -265,6 +265,16 @@ func (w *wsConn) sendRaw(b []byte) error {
 }
 
 func (c *Client) session(ctx context.Context) error {
+	// Cold tool detection can take longer than the Hub allows for the
+	// initial hello. Finish the local snapshot before opening the socket.
+	// The revision fence below still catches updates during the handshake.
+	c.mu.Lock()
+	revision := c.infoRevision
+	c.mu.Unlock()
+	info, readings, err := c.describe(ctx)
+	if err != nil {
+		return err
+	}
 	h := http.Header{}
 	if c.token != "" {
 		h.Set("Authorization", "Bearer "+c.token)
@@ -289,13 +299,6 @@ func (c *Client) session(ctx context.Context) error {
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 
-	c.mu.Lock()
-	revision := c.infoRevision
-	c.mu.Unlock()
-	info, readings, err := c.describe(ctx)
-	if err != nil {
-		return err
-	}
 	hello := Frame{Type: "hello", Node: c.node.Name(), Info: &info, Recovery: true, OutboxID: c.outboxID}
 	if c.local {
 		hello.LocalQuotas = readings

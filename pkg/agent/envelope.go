@@ -7,6 +7,8 @@ import (
 	"unicode/utf8"
 )
 
+const jsonSpace = " \t\r\n"
+
 // Native CLIs can add metadata, nulls and arbitrary payloads. Only check
 // their event envelopes. A tool's arguments, model names and business data
 // are not protocol fields and may legitimately have case-sensitive keys.
@@ -49,5 +51,5 @@ func validObject(data []byte, depth int) bool {
 		}
 	}
 	end, err := d.Token()
-	return err == nil && end == json.Delim('}') && len(bytes.TrimSpace(data[d.InputOffset():])) == 0
+	return err == nil && end == json.Delim('}') && len(bytes.Trim(data[d.InputOffset():], jsonSpace)) == 0
 }

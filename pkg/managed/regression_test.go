@@ -44,6 +44,26 @@ func sample(red bool) *regression.Observation {
 	return o
 }
 
+func TestControlUsesLocalTestSettingsOnly(t *testing.T) {
+	r := comparison(t)
+	const local = "使用项目专属解释器和测试数据库"
+	r.Project.Rules.Test = local
+	r.Step().Observation = sample(false)
+	r.Step().Observation.Environment = []string{"PYTHONPATH"}
+	r.Step().Observation.RuntimeID = strings.Repeat("a", 64)
+	result(&r, decision(&r, "pass"))
+	if p := r.Prompt(); !strings.Contains(p, local) || !strings.Contains(p, "PYTHONPATH") || strings.Contains(p, strings.Repeat("a", 64)) || strings.Contains(p, "三份文件内容均已核对") {
+		t.Fatal("control lost local test settings or received an earlier verdict")
+	}
+	r.Step().Observation = sample(true)
+	r.Step().Observation.Environment = []string{"PYTHONPATH"}
+	r.Step().Observation.RuntimeID = strings.Repeat("b", 64)
+	result(&r, `{"status":"reproduced","version":"candidate","evidence":"同名文件覆盖了目标文件，实际读取到不同的字节"}`)
+	if r.State != Blocked || !strings.Contains(r.Problem, "环境") || r.Repairs != 0 {
+		t.Fatal("drift misinterpreted as a product failure")
+	}
+}
+
 func TestControlBlocksVacuousAndMismatchedTests(t *testing.T) {
 	const counter = `{"status":"reproduced","version":"candidate","evidence":"test_files 同名输入覆盖原文件，内容与预期不同"}`
 	r := comparison(t)
@@ -288,7 +308,17 @@ func TestExpectedNestedSkipIsNotOmittedOuterTest(t *testing.T) {
 	if err := r.coverage(Test, named); err != nil {
 		t.Error("test parameter and expected diagnostic are not a skipped test", err)
 	}
+	asserted := "1. 新增 test_setup 通过，断言 1 skipped、2 passed，保留原始跳过原因，后续两个参数均通过。\n2. 首参数异常后，下一例返回 two。"
+	for _, expected := range []string{asserted, strings.Replace(asserted, "1 skipped、2 passed", "2 passed, 1 skipped", 1)} {
+		if err := r.coverage(Test, expected); err != nil {
+			t.Error("expected nested counts named in a passing assertion", err)
+		}
+	}
 	for _, other := range []string{
+		strings.Replace(asserted, "断言", "测试汇总", 1),
+		strings.Replace(asserted, "2 passed", "0 passed", 1),
+		asserted + " 1 skipped",
+		asserted + " 实际仍失败",
 		text + " 1 skipped", text + " 未执行测试。",
 		strings.Replace(named, "回归用例通过", "skipped", 1),
 		strings.Replace(named, "dependency", "2", 1),

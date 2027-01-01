@@ -73,6 +73,8 @@ func TestVerifyNativeTools(t *testing.T) {
 			case "claude-code":
 				t.Setenv("REPLY", `{"loggedIn":false}`)
 				reject()
+				t.Setenv("REPLY", `{"loggedIn":false,"LoggedIn":true}`)
+				reject()
 				t.Setenv("REPLY", "not-json")
 				reject()
 			case "agy":

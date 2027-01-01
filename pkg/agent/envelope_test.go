@@ -7,6 +7,14 @@ import (
 )
 
 func TestNativeEventEnvelopes(t *testing.T) {
+	for _, s := range []string{"{}\f", "{}\u00a0", "\v{}", "\ufeff\f{}"} {
+		if validEvent(eventLine([]byte(s))) {
+			t.Fatalf("discarded an invalid frame delimiter %q", s)
+		}
+	}
+	if !validEvent(eventLine([]byte(" \ufeff\t{}\r\n"))) {
+		t.Fatal("valid BOM or whitespace rejected")
+	}
 	for _, data := range []string{
 		`{"type":"item.completed","item":{"type":"mcp_tool_call","arguments":{"Owner":"A","owner":"B","status":null}}}`,
 		`{"id":2,"result":{"thread":{"id":"a"},"additional":null}}`,

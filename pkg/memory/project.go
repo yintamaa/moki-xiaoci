@@ -46,7 +46,13 @@ func (q Query) HistoryTerm() string {
 	if len(q.components) == 0 {
 		return ""
 	}
-	return q.components[0]
+	return historyKey(q.components[0])
+}
+
+// Match public API names to their common file spellings (parseArgs,
+// parse_args, parse-args). Keep directory separators and extension dots.
+func historyKey(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "_", ""), "-", "")
 }
 
 // Focused results take precedence over repeated matches of incidental
@@ -68,8 +74,9 @@ func (q Query) ProjectHits(hits []Hit) []Hit {
 		if h.Kind == "研发经验" {
 			// Reserve at most one place. Prefer a concrete file match to
 			// an incidental mention in a commit title.
-			if strings.Contains(text, primary) && (history == nil ||
-				strings.Contains(text, "/"+primary) && !strings.Contains(strings.ToLower(history.Body), "/"+primary)) {
+			text = historyKey(text)
+			if len(primary) >= 3 && strings.Contains(text, primary) && (history == nil ||
+				strings.Contains(text, "/"+primary) && !strings.Contains(historyKey(strings.ToLower(history.Body)), "/"+primary)) {
 				history = &h
 			}
 			continue

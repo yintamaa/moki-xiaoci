@@ -59,8 +59,26 @@ func recentChanges(ctx context.Context, dir, version string, tracked map[string]
 		if isFix {
 			label = "历史修复"
 		}
-		body := fmt.Sprintf("%s · %s · %s\n%s\n涉及实现：%s\n同次修改的测试：%s\n只说明这些文件一起改过，需核对当前实现和回归范围。", label, date, id, title, strings.Join(src[:min(3, len(src))], "、"), strings.Join(tests[:min(3, len(tests))], "、"))
+		body := fmt.Sprintf("%s · %s · %s\n%s\n涉及实现：%s\n同次修改的测试：%s\n只说明这些文件一起改过，需核对当前实现和回归范围。", label, date, id, title, historyPaths(src), historyPaths(tests))
 		docs = append(docs, Document{Path: "(history)/" + id, Title: label + " · " + title, Text: body})
 	}
 	return docs, nil
+}
+
+// A fixed file count loses short, relevant paths in cross-cutting changes.
+// Keep paths intact and mark omissions without crowding out the other list.
+func historyPaths(paths []string) string {
+	var selected []string
+	remaining := 200
+	for _, p := range paths {
+		cost := utf8.RuneCountInString(p) + 1
+		if remaining >= cost || len(selected) == 0 {
+			selected = append(selected, p)
+			remaining -= cost
+		}
+	}
+	if len(selected) < len(paths) {
+		return fmt.Sprintf("%s（共 %d 个文件）", strings.Join(selected, "、"), len(paths))
+	}
+	return strings.Join(selected, "、")
 }

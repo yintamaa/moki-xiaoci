@@ -52,6 +52,8 @@ func TestFocusComponent(t *testing.T) {
 		{"pytest.approx 比较报 OverflowError\n修复 pytest.approx 的 OverflowError", "pytest", "approx"},
 		{"pytest.RaisesGroup 检查\npytest.RaisesGroup(ValueError)", "pytest", "raisesgroup"},
 		{"FIX issue with report\nfix issue with xyz", "report", ""},
+		{"Windows relative 目录丢字\nWindows relative 截断目录", "std", "relative"},
+		{"Windows 文件路径\nWindows 出错", "std", "windows"},
 	} {
 		if got := strings.Join(Focus(tc.q, tc.project), ","); got != tc.want {
 			t.Errorf("%s: %s", tc.q, got)
@@ -65,7 +67,7 @@ func TestIssueOwnerAndTypeAreNotComponents(t *testing.T) {
 	for _, dir := range []string{"common/text/", "tpl/transform/", "misc/"} {
 		files = append(files, dir+"transform.go", dir+"transform_test.go", dir+"gohugoio.go", dir+"gohugoio_test.go")
 	}
-	got := Locate(query, "hugo", files, func(ids []string) []string {
+	got := Locate(query, "hugo", files, func(ids, candidates []string) []string {
 		if slices.Contains(ids, "gohugoio") {
 			t.Error("searched for the repository owner")
 		}
@@ -97,8 +99,11 @@ func TestSubjectOutranksInputsAndCoincidentalFileNames(t *testing.T) {
 		{"django", "listurls 绑定方法\n修复 Django ticket #37604 的 listurls 输出 admin 路径 django.contrib.admin.sites.index", files[10], files[11]},
 	} {
 		for _, query := range []string{tc.text, strings.Split(tc.text, "\n")[1]} {
-			got := Locate(query, tc.project, files, func(ids []string) []string {
+			got := Locate(query, tc.project, files, func(ids, candidates []string) []string {
 				if slices.Contains(ids, "listurls") {
+					if slices.Contains(candidates, tc.source) || !slices.Contains(candidates, tc.test) {
+						t.Fatalf("lookup should only search tests: %v", candidates)
+					}
 					return []string{"untracked.py", files[11], ".env"}
 				}
 				return nil

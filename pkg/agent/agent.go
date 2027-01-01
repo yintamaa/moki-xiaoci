@@ -127,7 +127,9 @@ func (s Spec) configure(cmd *exec.Cmd) {
 }
 
 func eventLine(line []byte) []byte {
-	return bytes.TrimSpace(bytes.TrimPrefix(bytes.TrimSpace(line), []byte("\xef\xbb\xbf")))
+	// A BOM before the first event is tolerated. Only strip JSON whitespace,
+	// so form feeds and non-breaking spaces cannot hide a broken frame.
+	return bytes.Trim(bytes.TrimPrefix(bytes.Trim(line, jsonSpace), []byte("\xef\xbb\xbf")), jsonSpace)
 }
 
 // runJSONL starts cmd, feeds every stdout line to onLine, and collects a

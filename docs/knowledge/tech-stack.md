@@ -124,11 +124,11 @@ if !immediate {
 
 **托管引用**沿用 `pkg/memory` 与 `pkg/managed`。用 `q := memory.ProjectPlan(ws, title, goal, criteria)` 取得查询范围，宿主在授权范围内查本地索引，按 `q.HistoryTerm()` 补查相关历史。用 `q.ProjectHits(hits)` 选择组件和历史线索，再用 `q.Passage(hit)` 取命中段，再交 `managed.References(background, candidates)` 去重、限长。预览后用 `managed.SelectReferences(offered, ids)` 取已核对的引用并赋给 `Run.Knowledge`。宿主核验版本、权限与幂等，复用原执行协议。前端用 `web/src/packages/memory/catalog.ts` 的 `noteFilters`、`noteQuery` 生成目录查询。宿主将已获准的工作区名交给 `projectTags`，用 `ProjectTags.Provider` 传给 `ProjectField`，缺少列表时仍能手写标签。`web/src/packages/managed` 接收预览、草稿、导航和可选 `knowledgeHref`，沿用 React、语言包和图标依赖。
 
-**代码定位**用标准库包 `pkg/projectfiles`。宿主从已授权副本读取跟踪路径，将相对路径和可选的符号查找回调交给 `projectfiles.Locate(query, project, files, lookup)`。包返回有限的实现与测试候选。宿主负责 Git 命令、限时、输入范围和提示展示。`Class(path)` 供变更分类和历史同步共用。
+**代码定位**用标准库包 `pkg/projectfiles`。宿主从已授权副本读取跟踪路径，将相对路径和可选的符号查找回调交给 `projectfiles.Locate(query, project, files, lookup)`。回调接收关键词和还需查找的候选路径。包最多返回各 3 条实现与测试路径。节点按目录、项目、查询和本次 Git 索引摘要短暂复用已找到的路径，每轮仍复查授权和索引。没有命中、搜索超时或索引变化都会重新查找。`Class(path)` 供变更分类和历史同步共用。
 
 **结构化回执**用标准库包 `pkg/agentjson`。`Block(text, label)` 识别唯一动作块，`DecodeReply(text, &reply)` 接受单值和完整 JSON 围栏。机器协议用 `Decode`。分项观察用 `pkg/evidence` 的 `Numbered(count, text)` 或 `Distinct(items)` 检查编号、重复和冲突。宿主仍须核验身份、内容、最新版本与执行记录。
 
-**回归对照**用标准库包 `pkg/regression`，`Inspect(output, code)` 识别运行摘要，附上实际参数后用 `Compare(candidate, control)` 比较。`pkg/regression/recorder` 另用同仓 `pkg/toolcmd`。节点调用 `Prepare(dir, expected)`，由原执行者在原生审批下显式运行宿主 CLI，CLI 将该次参数交给 `Run`。节点读取回执后清理临时记录。宿主校验两个步骤和提交，不能用摘要证明代码语义或绕过外部平台审批。
+**回归对照**用 `pkg/regression` 和同仓 `pkg/agentjson`。`Inspect(output, code)` 识别运行摘要，附上实际参数并用 `Runtime(program, dir, lookup)` 记录环境摘要。接收端通过 `ReadObservation` 校验必填字段和歧义，再用 `Compare(candidate, control)` 比较。`pkg/regression/recorder` 另用同仓 `pkg/toolcmd`。节点调用 `Prepare(dir, expected)`，由原执行者在原生审批下显式运行宿主 CLI，CLI 将该次参数交给 `Run`。节点读取回执后清理临时记录。宿主校验两个步骤和提交，不能用摘要证明代码语义或绕过外部平台审批。
 
 **项目托管**使用 `pkg/managed` 和同仓库的 `pkg/agentjson`、`pkg/evidence`、`pkg/regression`。先调用 `p.Normalize()` 和 `d.Normalize()`，再用 `r := managed.New(id,p,d,now)` 构建作业。宿主保存 `r.Begin(now,taskID)` 后按 `r.Role()`、`r.Prompt()` 派发，将结束结果交给 `r.Result(text,now)`。宿主负责持久化、锁、审批、计时、实际版本核对、平台查询和本人确认。`pkg/checkout` 依赖 `pkg/projectfiles`、标准库和本地 Git。以 `c := checkout.Candidate{Dir: dir, Branch: branch}` 配合 `c.Clone(ctx,src,"")`、`c.Seal(ctx,base)`、`c.Inspect(ctx,base)` 和 `c.Verify(ctx,head)` 隔离及核对候选。`c.Delta(ctx,base,head)` 识别变更，`c.Control(ctx,dir,base,head)` 创建旧实现加新测试的独立副本，用后调用 `Close()`。授权来源、独占目录、清理和部署归宿主。
 

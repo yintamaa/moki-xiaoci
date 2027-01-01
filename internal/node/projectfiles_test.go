@@ -11,6 +11,8 @@ import (
 )
 
 func TestProjectHintsStayInsideTrackedRoot(t *testing.T) {
+	var h hintCache
+	projectHints := h.projectHints
 	dir := t.TempDir()
 	ctx := t.Context()
 	if _, err := checkout.Git(ctx, dir, "init", "-q"); err != nil {
@@ -41,9 +43,28 @@ func TestProjectHintsStayInsideTrackedRoot(t *testing.T) {
 	if got := projectHints(ctx, dir, symptom, "proj"); !strings.Contains(got, "admin_test.go") || strings.Contains(got, "untracked_test") || strings.Contains(got, ".env") || strings.Contains(got, "never") {
 		t.Fatal("missing indexed references", got)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "admin_test.go"), []byte("no reference"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(projectHints(ctx, dir, symptom, "proj"), "admin_test.go") {
+		t.Fatal("used unstaged content")
+	}
+	if _, err := checkout.Git(ctx, dir, "add", "admin_test.go"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(projectHints(ctx, dir, symptom, "proj"), "admin_test.go") {
+		t.Fatal("reused results after index change")
+	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	if projectHints(ctx, sub, q, "proj") != "" || projectHints(ctx, dir, "", "proj") != "" || projectHints(cancelled, dir, q, "proj") != "" {
 		t.Fatal("must skip")
+	}
+}
+
+func TestSymbolPatternsLimitCommonTestTrees(t *testing.T) {
+	f := []string{"tests/foo/test_foo.py", "tests/app.py", "tests/page.spec.ts", "src/other.test.ts", "root_test.go"}
+	if got := strings.Join(symbolPatterns(f), " "); got != "tests/*.py *.ts *.go" {
+		t.Fatal(got)
 	}
 }

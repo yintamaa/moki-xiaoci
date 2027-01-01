@@ -229,7 +229,7 @@ func knowledgeHits(ctx context.Context, db recordReader, text string, plan memor
 			// Also admit matching history, under exactly the same scope and
 			// enabled-source filters. Avoid scanning every manual for generic
 			// two-character fragments when looking up a named component.
-			partial = "CASE WHEN k.state='linked' THEN k.kind='研发经验' AND instr(lower(k.body),?)>0 ELSE (" + partial + ") END"
+			partial = "CASE WHEN k.state='linked' THEN k.kind='研发经验' AND instr(replace(replace(lower(k.body),'_',''),'-',''),?)>0 ELSE (" + partial + ") END"
 			extras = append([]any{key}, extras...)
 			order += "state='active' DESC,kind='研发经验' DESC,"
 		}

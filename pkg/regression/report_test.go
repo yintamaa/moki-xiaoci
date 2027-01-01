@@ -2,6 +2,7 @@ package regression
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -108,5 +109,30 @@ func TestCompareChecksCaseIdentityAsWellAsCount(t *testing.T) {
 		if observed(invalid, 0).Green() {
 			t.Error("stale or incomplete test run", invalid)
 		}
+	}
+}
+
+func TestTAPPlanAndIndividualCases(t *testing.T) {
+	const green = "TAP version 14\n# ./unit_test.ts\nok 1 - smoke\nok 2 - empty value\nok 3 - optional # SKIP\n1..3\n"
+	const red = "TAP version 14\n# ./unit_test.ts\nnot ok 1 - empty value\n  ---\n  {\"message\":\"values differ\"}\n  ...\nok 2 - smoke\nok 3 - optional # SKIP\n1..3\nerror: Test failed\n"
+	a, b := observed(green, 0), observed(red, 1)
+	if err := Compare(a, b); err != nil || a.CaseSet == "" || b.Failed != 1 || a.Total != 2 || a.Skipped != 1 {
+		t.Error("valid TAP pair", a, b, err)
+	}
+	for _, bad := range []string{
+		strings.Replace(red, "smoke", "unrelated", 1),
+		strings.Replace(red, "1..3", "", 1),
+		strings.Replace(red, "1..3", "1..4", 1),
+		strings.Replace(red, "ok 2", "ok 1", 1),
+		strings.Replace(red, "values differ", "NotCapable: Requires net access", 1),
+		strings.Replace(red, "error: Test failed", "Bail out! lost worker", 1),
+		red + red,
+	} {
+		if Compare(a, observed(bad, 1)) == nil {
+			t.Errorf("invalid or different TAP run %q", bad)
+		}
+	}
+	if observed("TAP version 14\nok 1 - optional # SKIP\n1..1\n", 0).Green() {
+		t.Fatal("only skipped")
 	}
 }

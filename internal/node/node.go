@@ -219,6 +219,7 @@ type Node struct {
 	quotaReads sync.Map // deduplicate simultaneous requests for the same adapter
 	models     modelCache
 	agyModels  agyCache
+	hints      hintCache
 	infoMu     sync.Mutex
 	info       *Info
 	toolMu     sync.Mutex
@@ -805,10 +806,10 @@ func (n *Node) runTurn(ctx context.Context, req TurnReq, shared *sharedSlot) err
 		if req.CodeQuery != "" {
 			if spec.Chat != nil {
 				spec.NativeHints = func(ctx context.Context, dir string) string {
-					return projectHints(ctx, dir, req.CodeQuery, req.Workspace)
+					return n.hints.projectHints(ctx, dir, req.CodeQuery, req.Workspace)
 				}
 			} else {
-				spec.Prompt = projectHints(runCtx, spec.Workdir, req.CodeQuery, req.Workspace) + spec.Prompt
+				spec.Prompt = n.hints.projectHints(runCtx, spec.Workdir, req.CodeQuery, req.Workspace) + spec.Prompt
 			}
 		}
 		var err error

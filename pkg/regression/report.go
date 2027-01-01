@@ -17,6 +17,8 @@ import (
 // and exit status must agree. "Skipped" never counts as an executed case.
 type Observation struct {
 	Args        []string `json:"args"`
+	RuntimeID   string   `json:"runtime_id,omitempty"`
+	Environment []string `json:"environment,omitempty"`
 	Exit        int      `json:"exit"`
 	Suite       string   `json:"suite"`
 	Total       int      `json:"total"`
@@ -40,6 +42,8 @@ var (
 	pytestCases  = regexp.MustCompile(`(?m)^([^ \t\n]+\.py::[^\n]+?) (PASSED|FAILED|XFAIL|SKIPPED)(?: \([^\n]*\))?[ \t]*(?:\[[ \t]*[0-9]+%\])?[ \t]*$`)
 	tapPass      = regexp.MustCompile(`(?m)^# pass ([0-9]+)\s*$`)
 	tapFail      = regexp.MustCompile(`(?m)^# fail ([0-9]+)\s*$`)
+	tapResult    = regexp.MustCompile(`(?i)^(not ok|ok) ([0-9]+) - (.+?)(?: # (SKIP|TODO)(?: .*)?)?$`)
+	tapPlan      = regexp.MustCompile(`^1\.\.([0-9]+)$`)
 	cargo        = regexp.MustCompile(`(?m)^test result: (?:ok|FAILED)\. ([0-9]+) passed; ([0-9]+) failed;`)
 	jsTests      = regexp.MustCompile(`(?m)^\s*Tests:?\s+((?:[0-9]+ (?:failed|passed|skipped|todo|pending)(?:,? \|? ?)?)+)(?:\([0-9]+\)|[0-9]+ total)`)
 	setupFailure = regexp.MustCompile(`(?im)^(?:.*\b(?:ModuleNotFoundError|ImportError|SyntaxError|PermissionError|FileNotFoundError|NoClassDefFoundError):|.*\b(?:command not found|error collecting|setup failed|no tests (?:ran|found)|cannot find module|test suite failed to run)\b|ERROR:|ERROR at (?:setup|teardown))`)
@@ -58,6 +62,17 @@ func number(s string) int {
 func Inspect(log string, exit int) Observation {
 	out := Observation{Exit: exit}
 	text := strings.ReplaceAll(ansi.ReplaceAllString(log, ""), "\r", "")
+	if exit != 0 && exit != 1 {
+		return out
+	}
+	if before, lines, ok := strings.Cut(text, "TAP version 14\n"); ok && (before == "" || strings.HasSuffix(before, "\n")) {
+		// Deno prints this specific footer even on a normal failed assertion.
+		body := strings.TrimSuffix(strings.TrimSpace(lines), "\nerror: Test failed")
+		if setupFailure.MatchString(before+body) || strings.Contains(body, "NotCapable:") {
+			return out
+		}
+		return tap14(body, exit)
+	}
 	// pytest -rA emits arbitrary captured stdout for passing tests. Pytester
 	// in particular includes intentionally broken inner sessions here. Keep
 	// the outer failures, short summary and counts on either side intact.
@@ -67,7 +82,7 @@ func Inspect(log string, exit int) Observation {
 			text = text[:passes[0]] + text[summary:]
 		}
 	}
-	if exit < 0 || exit > 1 || setupFailure.MatchString(text) {
+	if setupFailure.MatchString(text) {
 		return out
 	}
 	// Framework self-tests often print a second, nested runner's output.
@@ -145,6 +160,53 @@ func Inspect(log string, exit int) Observation {
 	return out
 }
 
+// Deno's flat TAP stream has a trailing plan and no pass/fail counters.
+// Reject interrupted, nested or mixed streams instead of guessing a count.
+func tap14(body string, exit int) Observation {
+	empty := Observation{Exit: exit}
+	o := Observation{Exit: exit, Suite: "tap"}
+	var ids []string
+	var file string
+	i := strings.LastIndexByte(body, '\n')
+	if i < 0 {
+		return empty
+	}
+	plan := tapPlan.FindStringSubmatch(body[i+1:])
+	if plan == nil {
+		return empty
+	}
+	for line := range strings.SplitSeq(body[:i], "\n") {
+		if strings.HasPrefix(line, "# ./") {
+			file = line[2:]
+		}
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "  ") && !tapResult.MatchString(strings.TrimSpace(line)) {
+			continue
+		}
+		m := tapResult.FindStringSubmatch(line)
+		if m == nil || number(m[2]) != len(ids)+1 {
+			return empty
+		}
+		skip := m[4] != ""
+		ids = append(ids, caseID(file+"\x00"+m[3], skip))
+		if skip {
+			o.Skipped++
+		} else {
+			o.Total++
+			if strings.EqualFold(m[1], "not ok") {
+				o.Failed++
+			}
+		}
+	}
+	if len(ids) == 0 || number(plan[1]) != len(ids) {
+		return empty
+	}
+	o.CaseSet = caseSet(ids)
+	return o
+}
+
 func caseID(name string, skipped bool) string {
 	if skipped {
 		return "skip " + name
@@ -193,6 +255,9 @@ func Compare(candidate, control Observation) error {
 	}
 	if !slices.Equal(candidate.Args, control.Args) {
 		return errors.New("对照命令或参数与候选不一致，不能证明回归有效")
+	}
+	if !slices.Equal(candidate.Environment, control.Environment) || candidate.RuntimeID != control.RuntimeID {
+		return errors.New("候选和旧版的测试程序或环境不一致，请在项目测试约定中明确相同的本地程序和环境，再重新核对")
 	}
 	if control.Interrupted && candidate.Suite == "go" && control.Suite == "go" && control.Exit == 1 && control.Failed > 0 {
 		return ErrInterrupted

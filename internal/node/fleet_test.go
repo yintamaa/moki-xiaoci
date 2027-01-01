@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -14,6 +16,38 @@ import (
 	"github.com/yintamaa/life-agent/pkg/nodeupdate"
 	"github.com/yintamaa/life-agent/pkg/scheduler"
 )
+
+type warmRuntime struct {
+	fakeRuntime
+	calls atomic.Int32
+}
+
+func (r *warmRuntime) Detect(context.Context) (string, error) {
+	r.calls.Add(1)
+	return "1.0", nil
+}
+
+func TestColdDiscoveryBeforeHandshake(t *testing.T) {
+	client := testFleet(t).client
+	rt := new(warmRuntime)
+	client.node.RegisterRuntime(rt)
+	var connects atomic.Int32
+	client.Tunnel = func(context.Context) (net.Conn, error) {
+		if n := rt.calls.Load(); n != 1 {
+			t.Errorf("handshake started with %d tool checks", n)
+		}
+		connects.Add(1)
+		return nil, errors.New("offline fixture")
+	}
+	for range 2 {
+		if err := client.session(t.Context()); err == nil {
+			t.Fatal("connected to offline fixture")
+		}
+	}
+	if connects.Load() != 2 || rt.calls.Load() != 1 {
+		t.Fatal("reconnect must reuse tool discovery")
+	}
+}
 
 func testFleet(t *testing.T) *Fleet {
 	t.Helper()

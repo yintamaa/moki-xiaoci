@@ -23,6 +23,7 @@ var platformTest = regexp.MustCompile(`(?i)提测|测试平台|平台测试|平�
 var (
 	skipScenario   = regexp.MustCompile(`(?i)(?:发生|调用|触发|遇到|模拟|预期|保留|抛出|产生|执行).{0,16}(?:跳过|\bskip(?:ped)?\b)|\bpytest\.skip\b`)
 	nestedSkip     = regexp.MustCompile(`(?i)(内层|嵌套|子进程|inner (?:test|suite))([^。；;\n]{0,28}?\b[1-9][0-9]* passed[、,， ]+)([1-9][0-9]*) skipped\b`)
+	assertedCounts = regexp.MustCompile(`(?i)断言[ \t]*(?:[1-9][0-9]* skipped[、,， ]+[1-9][0-9]* passed|[1-9][0-9]* passed[、,， ]+[1-9][0-9]* skipped)\b`)
 	skipType       = regexp.MustCompile(`(?:捕获|包含|抛出|继承|except|raise|pytest\.)[ \t]*Skipped\b`)
 	skipParameter  = regexp.MustCompile(`(?i)\btest_[a-z0-9_]+\[[a-z_-]*\bskipped\b[a-z_-]*\]`)
 	skipMessage    = regexp.MustCompile(`(?i)((?:保留|显示|断言|核对)[ \t]*[a-z_][a-z_ -]{0,50} )skipped([ \t]*(?:的)?(?:跳过原因|消息|提示|信息))`)
@@ -50,6 +51,7 @@ func (r *Run) coverage(kind, text string) error {
 		for i, line := range lines {
 			if i < len(criteria) && skipScenario.MatchString(criteria[i]) {
 				line = nestedSkip.ReplaceAllString(line, "$1$2$3")
+				line = assertedCounts.ReplaceAllString(line, "断言内层通过和预期跳过数")
 				line = skipType.ReplaceAllString(line, "异常类型")
 				// An explicit test ID or expected skip message describes
 				// the behavior under test. Keep adjacent counts and findings.

@@ -61,23 +61,20 @@ func (r *Recorder) Close() error {
 }
 
 func (r *Recorder) Read() (regression.Observation, error) {
-	var o regression.Observation
-	if err := read(r.root, "result.json", &o); err != nil || validate(o.Args) != nil {
+	data, err := read(r.root, "result.json")
+	o, parseErr := regression.ReadObservation(data)
+	if err != nil || parseErr != nil || o.RuntimeID == "" || validate(o.Args) != nil {
 		return regression.Observation{}, errors.New("没有取得本次测试命令的有效回执，请用当前节点给出的记录命令运行用例")
 	}
 	return o, nil
 }
 
-func read(root *os.Root, file string, out any) error {
+func read(root *os.Root, file string) ([]byte, error) {
 	info, err := root.Lstat(file)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 16384 {
-		return errors.New("缺少有效的测试记录")
+		return nil, errors.New("缺少有效的测试记录")
 	}
-	b, err := root.ReadFile(file)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(b, out)
+	return root.ReadFile(file)
 }
 
 func validate(args []string) error {
@@ -117,8 +114,9 @@ func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 	}
 	defer root.Close()
 	var expected []string
-	if err = read(root, "request.json", &expected); err != nil {
-		return 2, err
+	data, err := read(root, "request.json")
+	if err != nil || json.Unmarshal(data, &expected) != nil {
+		return 2, errors.New("缺少有效的测试请求")
 	}
 	if len(expected) > 0 && !slices.Equal(argv, expected) {
 		return 2, errors.New("请原样使用候选测试的程序和参数")
@@ -130,6 +128,10 @@ func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 	defer f.Close()
 	var log tail
 	cmd := toolcmd.CommandContext(ctx, argv[0], argv[1:]...)
+	wd, err := os.Getwd()
+	if err != nil {
+		return 2, errors.New("无法确认当前测试目录")
+	}
 	cmd.Stdout = io.MultiWriter(output, &log)
 	cmd.Stderr = cmd.Stdout
 	cmd.WaitDelay = 3 * time.Second
@@ -140,6 +142,7 @@ func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 	code := cmd.ProcessState.ExitCode()
 	o := regression.Inspect(string(log), code)
 	o.Args = argv
+	o.Runtime(cmd.Path, wd, os.LookupEnv)
 	if err = json.NewEncoder(f).Encode(o); err != nil {
 		return 2, err
 	}

@@ -2,11 +2,106 @@ package recorder
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yintamaa/life-agent/pkg/regression"
 )
+
+func TestControlRuntimeDrift(t *testing.T) {
+	if os.PathSeparator != '/' {
+		t.Skip("POSIX fixture")
+	}
+	t.Setenv("LIFEAGENT_TASK_ID", "task-A")
+	t.Setenv("PRIVATE_TOKEN", "never-store-this")
+	t.Setenv("PYTHONPATH", "private-input")
+	dir := t.TempDir()
+	t.Chdir(dir)
+	// The same arguments, exit codes and totals can hide a changed
+	// import path, or even a different test runner on PATH.
+	run := func(name, path string, fail bool) regression.Observation {
+		t.Helper()
+		here := filepath.Join(dir, name)
+		if err := os.Mkdir(here, 0700); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(here)
+		switch path {
+		case "":
+			if err := os.Unsetenv("PYTHONPATH"); err != nil {
+				t.Fatal(err)
+			}
+		case ".":
+			t.Setenv("PYTHONPATH", here)
+		default:
+			t.Setenv("PYTHONPATH", path)
+		}
+		summary := "echo '2 passed in 0.01s'"
+		if fail {
+			summary = "echo '1 failed, 1 passed in 0.01s'\nexit 1"
+		}
+		if err := os.WriteFile("tests", []byte("#!/bin/sh\n"+summary+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		r, err := Prepare(".", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		if _, err = Run(t.Context(), []string{filepath.Base(r.Dir), "--", "./tests"}, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		b, err := r.root.ReadFile("result.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, private := range []string{"PRIVATE_TOKEN", "never-store-this", "task-A", "private-input", dir} {
+			if bytes.Contains(b, []byte(private)) {
+				t.Fatal("included environment value")
+			}
+		}
+		o, err := r.Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	candidate := run("candidate", "private-input", false)
+	t.Setenv("LIFEAGENT_TASK_ID", "task-B")
+	for _, path := range []string{"", "other"} {
+		if err := regression.Compare(candidate, run("drift"+path, path, true)); err == nil {
+			t.Error("different or missing import path counted as a red control")
+		}
+	}
+	if err := regression.Compare(candidate, run("control", "private-input", true)); err != nil {
+		t.Fatal(err)
+	}
+	if err := regression.Compare(run("here1", ".", false), run("here2", ".", true)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAmbiguousReceipt(t *testing.T) {
+	r, err := Prepare(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for _, b := range []string{
+		`{"args":["test"],"exit":1,"exit":0,"suite":"pytest","total":1,"failed":0}`,
+		`{"args":["test"],"suite":"pytest","total":1,"failed":0}`,
+	} {
+		if err := r.root.WriteFile("result.json", []byte(b), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Read(); err == nil {
+			t.Errorf("accepted %s", b)
+		}
+	}
+}
 
 func TestRecorderIsolationAndOnceOnly(t *testing.T) {
 	if os.PathSeparator != '/' {

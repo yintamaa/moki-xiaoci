@@ -337,9 +337,12 @@ func (m *Manager) trialObservation(ctx context.Context, task string) (*regressio
 		return nil, err
 	}
 	var ev agent.Event
-	var o regression.Observation
-	if len(events) != 1 || events[0].Type != node.EvRegression || json.Unmarshal(events[0].Payload, &ev) != nil || json.Unmarshal([]byte(ev.Input), &o) != nil {
+	if len(events) != 1 || events[0].Type != node.EvRegression || json.Unmarshal(events[0].Payload, &ev) != nil {
 		return nil, errors.New("缺少执行节点的本次回归记录")
+	}
+	o, err := regression.ReadObservation([]byte(ev.Input))
+	if err != nil {
+		return nil, err
 	}
 	return &o, nil
 }

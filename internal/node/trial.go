@@ -63,7 +63,7 @@ func (n *Node) runTrial(ctx context.Context, req TurnReq, rt agent.Runtime, spec
 	if control != nil {
 		instruction = "数组已经包含完整测试命令。逐字使用相同参数，在当前对照目录直接执行。旧版返回非零可能是预期行为，核对失败用例和实际异常。"
 	}
-	spec.Prompt += fmt.Sprintf("\n\n本轮必须通过执行节点的测试记录器运行一次回归用例，命令参数数组为 %s。%s 同一命令中的环境赋值放在记录器前。记录器只把测试程序的原始输出显示给你，并记录命令参数、退出码和执行数量。保留原生审批，不得传入凭据、脚本片段或触发外部操作。禁止直接读写记录目录。缺少权限、工具不支持或未取得测试摘要时请返回 blocked。", args, instruction)
+	spec.Prompt += fmt.Sprintf("\n\n本轮必须通过执行节点的测试记录器运行一次回归用例，命令参数数组为 %s。%s 使用项目指定的本地环境。环境赋值放在记录器前，不临时切换解释器或测试选项。记录器向你显示测试输出，并记录命令参数、退出码、执行数量和部分测试设置的变量名与合并摘要，不记录变量值。保留原生审批，不得传入凭据、脚本片段或触发外部操作。禁止直接读写记录目录。缺少权限、工具不支持或未取得测试摘要时请返回 blocked。", args, instruction)
 	if err = rt.Run(ctx, spec, emit); err != nil {
 		return err
 	}

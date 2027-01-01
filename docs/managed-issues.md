@@ -23,6 +23,8 @@
 | [Django #37578](https://code.djangoproject.com/ticket/37578) | `27c5302811c4141416842c28ab675a35681187b4` | 2024 年 1 月 29 日至 3 月 13 日应相差一个月又十三天。另从 2023 年 1 月 29 日起计算，检验两个方向、指定深度和非闰年行为。 |
 | [Django #37604](https://code.djangoproject.com/ticket/37604) | `7045038d1c888baf7efa694770e04b04fbfbce6b` | `listurls` 输出管理站点和普通实例绑定方法时保留类名，普通函数和类视图仍符合原有路径规则。 |
 | [Hugo #15499](https://github.com/gohugoio/hugo/issues/15499) | `78400b4de8adc99273d3e674ed6c4d14c3bdf669` | CSV 解码的两行字典使用 `merge` 时不能因反射异常退出。重名取第二行，保留单侧键，检查嵌套和原通用字典。 |
+| [Deno 标准库 #7351](https://github.com/denoland/std/issues/7351) | `2958335e7ebdb031cec7e04b364b5ee5dd5f35e7` | 声明字符串选项后，长短选项跟随的独立空字符串应成为选项值。位置参数不应额外多一项。 |
+| [Deno 标准库 #7336](https://github.com/denoland/std/issues/7336) | `2958335e7ebdb031cec7e04b364b5ee5dd5f35e7` | Windows 路径共同目录包含一个或多个 `İ` 时，`relative` 应完整保留目标路径首字符和大小写。 |
 
 可先跑既有套件，核对确实在执行对应版本。pytest 必须从当前检出目录的 `src` 导入，Django 从当前项目导入并用本地 SQLite，Go 使用本机已准备的模块缓存。典型命令如下，具体范围需包含候选新增的测试。
 
@@ -33,6 +35,8 @@ python -m pytest -q testing/python/fixtures.py
 PYTHONPATH=. python -B tests/runtests.py --parallel=1 utils_tests.test_timesince
 PYTHONPATH=. python -B tests/runtests.py --parallel=1 admin_scripts.tests.Listurls
 go test -count=1 -v -run 'Merge|CaseInsensitiveMapLookup' ./tpl/collections
+deno test --cached-only --no-lock --no-prompt --reporter=tap cli/parse_args_test.ts
+deno test --cached-only --no-lock --no-prompt --reporter=tap path/relative_test.ts
 ```
 
 ## 额外检查怎样判断
@@ -45,5 +49,7 @@ go test -count=1 -v -run 'Merge|CaseInsensitiveMapLookup' ./tpl/collections
 | 日期 | 用日历确定目标年月的有效月末。包括 1900、2000、2100 和 2400 年，改变起始日、跨年数、终点和计算方向。 |
 | 绑定方法 | 检查装饰器、类方法、普通闭包、嵌套类、类视图和实例路径。逐条核对显示名。 |
 | 字典 | 验证空值、不同标量、大小写、嵌套、命名类型、原输入是否被改变。单列同一层有多个大小写变体时是否丢键。 |
+| 命令行 | 长短选项、别名、收集重复值和分隔符分别配合空值，断言参数对象的字段和位置数组。保留独立空位置参数和布尔值行为。 |
+| 路径 | 组合普通路径、混合大小写、多处 `İ`、非拉丁字符、共享路径和补充平面字符。逐条比对完整输出。直接在 macOS 导入 Windows 路径函数的结果不能替代原生 Windows 运行。 |
 
 这些检查用于找出测试不足或范围歧义。额外挑战失败应单独报告。只有旧版和候选在同一输入下的结果不同，才有依据判断修复或回归。若两边都失败，先确认预期和原问题的范围。具体运行轮次和结果见任务记录。
