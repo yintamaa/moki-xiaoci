@@ -36,6 +36,7 @@ func (o Observation) ScopeError() error {
 // may provide evidence when the runner explicitly lists tests there.
 type fileScope struct {
 	targets     map[string]bool
+	methods     map[string]map[string]bool
 	ran, failed bool
 }
 
@@ -65,24 +66,53 @@ func changedTests(files []string, suite string) fileScope {
 	return s
 }
 
+// A named method, when known, is stronger than a matching filename.
+func pythonScope(files []string, suite string, edits PythonTests) fileScope {
+	s := changedTests(files, suite)
+	for file, names := range edits {
+		if len(names) == 0 {
+			continue
+		}
+		if s.methods == nil {
+			s.methods = make(map[string]map[string]bool)
+		}
+		s.targets[file] = true
+		s.methods[file] = make(map[string]bool, len(names))
+		for _, name := range names {
+			s.methods[file][name] = true
+		}
+	}
+	return s
+}
+
 func (s *fileScope) unit(name string, skipped, failed bool) {
-	file := unitFile(name)
+	file, method := unitName(name)
 	// Django usually places the tests/ directory on the import path.
 	if _, ok := s.targets[file]; !ok {
 		file = "tests/" + file
 	}
-	s.record(file, skipped, failed)
+	s.record(file, method, skipped, failed)
 }
 
-func (s *fileScope) record(file string, skipped, failed bool) {
+func (s *fileScope) record(file, name string, skipped, failed bool) {
 	file = strings.TrimPrefix(strings.ReplaceAll(file, "\\", "/"), "./")
 	if _, ok := s.targets[file]; !ok {
 		return
 	}
-	if !skipped {
-		s.targets[file] = false
-		s.ran = true
-		s.failed = s.failed || failed
+	if skipped {
+		return
+	}
+	methods := s.methods[file]
+	if len(methods) > 0 {
+		if _, edited := methods[name]; !edited {
+			return
+		}
+		methods[name] = false
+	}
+	s.targets[file] = false
+	s.ran = true
+	if failed && (len(s.methods) == 0 || len(methods) > 0) {
+		s.failed = true
 	}
 }
 
@@ -93,6 +123,13 @@ func (s fileScope) verdict(o Observation) string {
 				return scopeUnnamed
 			}
 			return scopeMissing
+		}
+	}
+	for _, methods := range s.methods {
+		for _, pending := range methods {
+			if pending {
+				return scopeMissing
+			}
 		}
 	}
 	if !s.ran {
@@ -106,19 +143,19 @@ func (s fileScope) verdict(o Observation) string {
 
 // The default TestCase id is module.Class.method. Some runners omit
 // the final .method. Only strip the exact method preceding the id.
-func unitFile(name string) string {
+func unitName(name string) (string, string) {
 	method, id, ok := strings.Cut(name, " (")
 	if !ok {
-		return ""
+		return "", ""
 	}
 	id, _, ok = strings.Cut(id, ")")
 	if !ok {
-		return ""
+		return "", ""
 	}
 	id = strings.TrimSuffix(id, "."+method)
 	end := strings.LastIndexByte(id, '.')
 	if end <= 0 {
-		return ""
+		return "", ""
 	}
-	return strings.ReplaceAll(id[:end], ".", "/") + ".py"
+	return strings.ReplaceAll(id[:end], ".", "/") + ".py", id[end+1:] + "." + method
 }

@@ -37,12 +37,15 @@ func TestRecorderBindsGoCasesToBothGitVersions(t *testing.T) {
 	write("main.go", "package example\nfunc sample() int{return 0}\n")
 	const first = "package example\nimport \"testing\"\nfunc TestOriginal(t *testing.T){}\n"
 	write("main_test.go", first)
+	const original = "def test_same(): pass\n"
+	write("test_sample.py", original)
 	git("add", ".")
 	git("-c", "user.name=Test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-m", "test base")
 	q := ManagedRequest{Base: git("rev-parse", "HEAD"), TrialFiles: []string{"main_test.go", "extra_test.go"}}
 	write("main.go", "package example\nfunc sample() int{return 42}\n")
 	write("main_test.go", first+"func TestNew(t *testing.T){if sample()!=42{t.Fatal()}}\n")
 	write("extra_test.go", "package example\nimport \"testing\"\nfunc TestMore(t *testing.T){if sample()==0{t.Fatal()}}\n")
+	write("test_sample.py", original+"def test_new(): pass\n")
 	head, _, err := c.Seal(ctx, q.Base)
 	if err != nil {
 		t.Fatal(err)
@@ -50,13 +53,20 @@ func TestRecorderBindsGoCasesToBothGitVersions(t *testing.T) {
 	q.Head = head
 	// An edit after the seal cannot change the expected list.
 	write("extra_test.go", "package example\n")
-	tests, err := trialGoTests(ctx, c, q)
-	if err != nil || strings.Join(tests["example.org/sample"], ",") != "TestMore,TestNew" {
+	write("test_sample.py", original+"def test_later(): pass\n")
+	py := q
+	py.TrialFiles = []string{"test_sample.py"}
+	python, err := trialTests(ctx, c, py)
+	if err != nil || strings.Join(python.PythonTests["test_sample.py"], ",") != "test_new" {
+		t.Fatal(python, err)
+	}
+	tests, err := trialTests(ctx, c, q)
+	if err != nil || strings.Join(tests.GoTests["example.org/sample"], ",") != "TestMore,TestNew" {
 		t.Fatal(tests, err)
 	}
 	bad := q
 	bad.TrialFiles = []string{"not_changed_test.go"}
-	if _, err := trialGoTests(ctx, c, bad); err == nil {
+	if _, err := trialTests(ctx, c, bad); err == nil {
 		t.Fatal("untracked name accepted")
 	}
 	// Real foreground recorder with a deterministic Go runner transcript.
@@ -69,7 +79,7 @@ func TestRecorderBindsGoCasesToBothGitVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	if err = r.RequireGoTests(tests); err != nil {
+	if err = r.RequireTests(tests); err != nil {
 		t.Fatal(err)
 	}
 	var log strings.Builder

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/yintamaa/life-agent/pkg/agent"
 	"github.com/yintamaa/life-agent/pkg/checkout"
@@ -17,22 +16,23 @@ import (
 
 const EvRegression = "regression"
 
-func trialGoTests(ctx context.Context, c checkout.Candidate, q ManagedRequest) (regression.GoTests, error) {
+func trialTests(ctx context.Context, c checkout.Candidate, q ManagedRequest) (regression.TestChanges, error) {
+	var tests regression.TestChanges
 	var files []string
 	for _, f := range q.TrialFiles {
-		if strings.HasSuffix(f, "_test.go") {
+		if regression.TracksTestCases(f) {
 			files = append(files, f)
 		}
 	}
 	if len(files) == 0 {
-		return nil, nil
+		return tests, nil
 	}
 	repo, err := os.OpenRoot(c.Dir)
 	if err != nil {
-		return nil, errors.New("无法读取候选的 Go 模块")
+		return tests, errors.New("无法读取候选测试目录")
 	}
 	defer repo.Close()
-	tests := make(regression.GoTests)
+
 	err = c.TestEdits(ctx, q.Base, q.Head, files, func(file, before, after string) error {
 		return tests.Add(repo.FS(), file, before, after)
 	})
@@ -73,11 +73,11 @@ func (n *Node) runTrial(ctx context.Context, req TurnReq, rt agent.Runtime, spec
 		return errors.New("无法准备本次测试记录，请检查隔离目录的写权限")
 	}
 	defer r.Close()
-	tests, err := trialGoTests(ctx, candidate, q)
+	tests, err := trialTests(ctx, candidate, q)
 	if err != nil {
 		return err
 	}
-	if err = r.RequireGoTests(tests); err != nil {
+	if err = r.RequireTests(tests); err != nil {
 		return err
 	}
 	exe := n.hookExe
@@ -89,7 +89,7 @@ func (n *Node) runTrial(ctx context.Context, req TurnReq, rt agent.Runtime, spec
 	}
 	prefix := []string{exe, "regression", filepath.Base(r.Dir), "--"}
 	args, _ := json.Marshal(append(prefix, q.Expected...))
-	instruction := "数组给出命令前缀，末尾 -- 后紧跟实际的本地测试程序和参数（含目标测试名或文件），一次运行含新增回归的测试集。每个有改动的测试文件都要实际执行用例，旧版对照须在有改动的测试文件中出现真实失败。请在项目约定允许范围内显示每条用例的名字和最终汇总，便于逐个核对。Go 在模块内按包运行 go test -count=1 -v，选中本次新增或改动的每个顶层测试函数和它的子用例，pytest 用 -v --tb=short（已含 -q 时追加 -vv），unittest 用 -v，Django 用 --verbosity=2，Deno 用 --reporter=tap。保留测试范围，精简无关日志，记录上限 512 KiB。"
+	instruction := "数组给出命令前缀，末尾 -- 后紧跟实际的本地测试程序和参数（含目标测试名或文件），一次运行含新增回归的测试集。每个有改动的测试文件都要实际执行用例，旧版对照须在有改动的测试文件中出现真实失败。请在项目约定允许范围内显示每条用例的名字和最终汇总，便于逐个核对。Go 在模块内按包运行 go test -count=1 -v，选中本次新增或改动的每个顶层测试函数和它的子用例。Python 要选中本次新增或修改的测试函数和方法，pytest 用 -v --tb=short（已含 -q 时追加 -vv），unittest 用 -v，Django 用 --verbosity=2，Deno 用 --reporter=tap。保留测试范围，精简无关日志，记录上限 512 KiB。"
 	if control != nil {
 		instruction = "数组已经包含完整测试命令。逐字使用相同参数，在当前对照目录直接执行。记录器会为本次测试进程沿用候选的常用 LANG 预设。候选指定 PYTHONDONTWRITEBYTECODE=1 且本轮缺失时也会补齐。其他设置和自定义值仍需按约定保持一致。旧版返回非零可能是预期行为，核对失败用例和实际异常。"
 	}

@@ -64,6 +64,33 @@ func Inspect(log string, exit int) Observation {
 // InspectTests checks named results against frozen repository-relative
 // test paths. Files are identifiers, never opened or used as arguments.
 func InspectTests(log string, exit int, files []string) Observation {
+	return TestChanges{}.Inspect(log, exit, files)
+}
+
+// Inspect checks the same frozen declarations on both revisions.
+func (c TestChanges) Inspect(log string, exit int, files []string) Observation {
+	o := inspectTests(log, exit, files, c.PythonTests)
+	if len(c.GoTests)+len(c.PythonTests) == 0 {
+		return o
+	}
+	// Unknown or unrelated runners cannot provide a matching receipt.
+	// Do not attach a scope flag that the wire format cannot represent.
+	switch o.Suite {
+	case "go", "pytest", "unittest", "tap":
+	default:
+		return Observation{Exit: exit, Interrupted: o.Interrupted}
+	}
+	c.GoTests.Check(&o, log)
+	if len(c.PythonTests) > 0 && o.Suite != "pytest" && o.Suite != "unittest" {
+		o.TestScope = scopeMissing
+		if o.CaseSet == "" {
+			o.TestScope = scopeUnnamed
+		}
+	}
+	return o
+}
+
+func inspectTests(log string, exit int, files []string, edits PythonTests) Observation {
 	out := Observation{Exit: exit}
 	text := strings.ReplaceAll(ansi.ReplaceAllString(log, ""), "\r", "")
 	if exit != 0 && exit != 1 {
@@ -89,7 +116,7 @@ func InspectTests(log string, exit int, files []string) Observation {
 	if setupFailure.MatchString(text) && (exit != 1 || !nestedSetupOnly(text)) {
 		return out
 	}
-	if result, ok := inspectPython(text, exit, files); ok {
+	if result, ok := inspectPython(text, exit, files, edits); ok {
 		return result
 	}
 	if ms := jsTests.FindAllStringSubmatch(text, -1); len(ms) > 0 {
@@ -161,7 +188,7 @@ func tap14(body string, exit int, files []string) Observation {
 			return empty
 		}
 		skip := m[4] != ""
-		scope.record(file, skip, strings.EqualFold(m[1], "not ok"))
+		scope.record(file, "", skip, strings.EqualFold(m[1], "not ok"))
 		ids = append(ids, caseID(file+"\x00"+m[3], skip))
 		if skip {
 			o.Skipped++

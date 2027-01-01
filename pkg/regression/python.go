@@ -51,7 +51,7 @@ func nestedSetupOnly(text string) bool {
 
 // A framework's own tests can print the output of another runner.
 // Only the final summary describes the command we started.
-func inspectPython(text string, exit int, files []string) (Observation, bool) {
+func inspectPython(text string, exit int, files []string, edits PythonTests) (Observation, bool) {
 	py := pytest.FindAllStringIndex(text, -1)
 	unit := unittest.FindAllStringIndex(text, -1)
 	if len(py) == 0 && len(unit) == 0 {
@@ -83,7 +83,7 @@ func inspectPython(text string, exit int, files []string) (Observation, bool) {
 		body, _, _ := strings.Cut(text[:pos[0]], "\n======================================================================")
 		cases = unitCases.FindAllStringSubmatch(body, -1)
 		// subTest failures count separately but their parent runs once.
-		scope = changedTests(files, out.Suite)
+		scope = pythonScope(files, out.Suite, edits)
 		for _, sub := range subFailures.FindAllString(body, -1) {
 			failed++
 			scope.unit(strings.TrimSpace(sub), false, true)
@@ -91,7 +91,7 @@ func inspectPython(text string, exit int, files []string) (Observation, bool) {
 	} else {
 		pos := py[len(py)-1]
 		out.Suite = "pytest"
-		scope = changedTests(files, out.Suite)
+		scope = pythonScope(files, out.Suite, edits)
 		out = pythonOrJS(out, pytest.FindStringSubmatch(text[pos[0]:pos[1]])[1])
 		body := text[:pos[0]]
 		if section := pyFailures.FindStringIndex(body); section != nil {
@@ -117,8 +117,9 @@ func inspectPython(text string, exit int, files []string) (Observation, bool) {
 		if out.Suite == "unittest" {
 			scope.unit(c[1], skip, isFailure)
 		} else {
-			file, _, _ := strings.Cut(c[1], "::")
-			scope.record(file, skip, isFailure)
+			file, node, _ := strings.Cut(c[1], "::")
+			node, _, _ = strings.Cut(node, "[")
+			scope.record(file, strings.ReplaceAll(node, "::", "."), skip, isFailure)
 		}
 		if isFailure {
 			failed++

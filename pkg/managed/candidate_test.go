@@ -10,6 +10,8 @@ import (
 func TestControlDisclosureDoesNotExcuseOmissions(t *testing.T) {
 	const proof = "三份同名文件各自保留了原始字节。"
 	const scope = "旧版实际对照按节点分工由后续步骤执行，本轮未运行旧版。"
+	const assigned = "旧版执行由独立步骤验证，本轮未运行旧版。"
+	const deferred = "旧版实测留给指定对照步骤，本轮未运行旧版。"
 	const answer = proof + scope
 	r := comparison(t)
 	if r.coverage(Test, answer) == nil {
@@ -17,7 +19,20 @@ func TestControlDisclosureDoesNotExcuseOmissions(t *testing.T) {
 	}
 	r.Step().Observation = sample(false)
 	for _, bad := range []string{
-		scope, "1. " + scope, "全部通过。" + scope, proof + "本轮未运行旧版兼容测试。",
+		scope, "1. " + scope,
+		assigned, deferred, "1. " + deferred, "全部通过。" + scope,
+		"未修改交付文件，未执行旧版对照。", "未执行旧版对照，未修改项目文件。",
+		proof + "本轮未运行旧版兼容测试。",
+		proof + "旧版执行由独立步骤验证，本轮未运行候选。",
+		proof + "旧版执行由独立步骤验证，本轮未运行旧版或本版。",
+		proof + assigned + "缺少测试。",
+		proof + deferred + "候选未通过。",
+		proof + "旧版实测留给指定对照步骤，本轮未运行候选。",
+		proof + "未修改交付文件，未执行候选测试。",
+		proof + "未运行旧版对照及新增用例。",
+		proof + "未执行旧版对照，尚未验证本版。",
+		proof + "未执行旧版对照。测试仍然失败。",
+		proof + "未修改交付文件，未实际执行基线对照。关键测试跳过。",
 		proof + "本轮未运行候选。" + scope, proof + scope + "必测用例未执行。",
 		proof + "测试失败，" + scope, proof + "旧版对照由后续步骤执行，本轮未运行旧版和本版。",
 		proof + "本轮未运行旧版。候选未通过。", proof + "未执行测试，未运行旧版。",
@@ -26,7 +41,14 @@ func TestControlDisclosureDoesNotExcuseOmissions(t *testing.T) {
 			t.Error("omission passed", bad)
 		}
 	}
-	for _, valid := range []string{answer, proof + "本节点未执行基线对照。", proof + "本次未实际运行旧版。"} {
+	for _, valid := range []string{
+		answer, proof + assigned, proof + deferred,
+		proof + "未修改交付文件，未执行旧版对照。",
+		proof + "未运行旧版对照，未修改项目文件。",
+		proof + "未实际执行基线对照。",
+		proof + "本节点未执行基线对照。",
+		proof + "本次未实际运行旧版。",
+	} {
 		if err := r.coverage(Test, valid); err != nil {
 			t.Error(valid, err)
 		}
@@ -103,6 +125,8 @@ func TestTestOnlyScopeRequiresCandidateAndDoesNotClaimControl(t *testing.T) {
 	for _, bad := range []string{
 		scope, "1. " + scope, "全部通过。" + scope,
 		actual + "旧版对照由下一步执行，本轮未运行旧版。",
+		actual + "旧版执行由独立步骤验证，本轮未运行旧版。",
+		actual + "旧版实测留给指定对照步骤，本轮未运行旧版。",
 		actual + "本版未运行。" + scope, actual + scope + "必测用例未通过。",
 		actual + "按本节点要求未运行旧版兼容用例。", actual + "本次未执行旧版和候选。",
 		actual + "按本节点要求未运行旧版对照，新用例未执行。",

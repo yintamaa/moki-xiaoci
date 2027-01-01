@@ -32,9 +32,9 @@ var secret = regexp.MustCompile(`(?i)(?:password|access[_-]?key|secret|token|aut
 // The request lives in the one-use recording directory. Tests are only
 // compared as names. They must never be appended to the command line.
 type request struct {
-	Expected []string           `json:"expected"`
-	Tests    []string           `json:"tests,omitempty"`
-	GoTests  regression.GoTests `json:"go_tests,omitempty"`
+	Expected []string `json:"expected"`
+	Tests    []string `json:"tests,omitempty"`
+	regression.TestChanges
 }
 
 func decodeRequest(data []byte) (request, error) {
@@ -79,7 +79,13 @@ func Prepare(workdir string, expected []string, files ...string) (*Recorder, err
 // RequireGoTests binds the expected cases to this one invocation before
 // dispatch. These names are never appended to the command line or receipt.
 func (r *Recorder) RequireGoTests(tests regression.GoTests) error {
-	if len(tests) == 0 {
+	return r.RequireTests(regression.TestChanges{GoTests: tests})
+}
+
+// RequireTests adds test names only to the private request. The list is
+// derived from the two commits, never from the editing agent's answer.
+func (r *Recorder) RequireTests(tests regression.TestChanges) error {
+	if len(tests.GoTests) == 0 && len(tests.PythonTests) == 0 {
 		return nil
 	}
 	data, err := read(r.root, "request.json")
@@ -90,7 +96,7 @@ func (r *Recorder) RequireGoTests(tests regression.GoTests) error {
 	if err != nil {
 		return err
 	}
-	q.GoTests = tests
+	q.TestChanges = tests
 	b, err := json.Marshal(q)
 	if err != nil || len(b) > requestLimit {
 		return errors.New("本次改动的测试清单过长，请拆分后验证")
@@ -125,7 +131,7 @@ const requestLimit = 64 << 10
 func read(root *os.Root, file string) ([]byte, error) {
 	limit := int64(16384)
 	if file == "request.json" {
-		// Bounded command, tracked test paths and local Go case names.
+		// Bounded command, tracked test paths and local case names.
 		limit = requestLimit
 	}
 	info, err := root.Lstat(file)
@@ -218,8 +224,7 @@ func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 	o := regression.Observation{Exit: code, Interrupted: log.overflow}
 	if !log.overflow {
 		text := string(log.data)
-		o = regression.InspectTests(text, code, q.Tests)
-		q.GoTests.Check(&o, text)
+		o = q.TestChanges.Inspect(text, code, q.Tests)
 	}
 	o.Args = argv
 	if marks := o.RuntimeMarks(cmd.Path, wd, lookup, key); len(marks) > 0 {

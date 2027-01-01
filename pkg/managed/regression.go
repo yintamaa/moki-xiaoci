@@ -90,13 +90,23 @@ func verifiedFooter(text string, o *regression.Observation) string {
 // Ignore only a complete statement about the candidate tester's remit.
 // This never waives the red comparison or removes findings about this run.
 const (
-	scopeStart     = `(?m)(^|[。；;]|^[ \t]*[0-9]+[.、][ \t]*)[ \t]*`
-	notRunBaseline = `(?:本(?:节点|轮|次)|按(?:本节点要求|分工))未(?:实际)?(?:执行|运行)(?:旧版|基线)(?:对照)?`
-	scopeEnd       = `[ \t]*(?:[。；;]|$)`
+	scopeStart = `(?m)(^|[。；;]|^[ \t]*[0-9]+[.、][ \t]*)[ \t]*`
+	// An optional no-edit notice in the same sentence supplies no
+	// evidence on its own. Keep the object explicit for an implicit subject.
+	noEdit         = `未修改(?:交付|项目)?文件`
+	separator      = `[，,][ \t]*`
+	noControl      = `未(?:实际)?(?:执行|运行)(?:旧版|基线)`
+	withSubject    = `(?:本(?:节点|轮|次)|按(?:本节点要求|分工))` + noControl + `(?:对照)?`
+	notRunBaseline = `(?:` + noEdit + separator + `)?(?:` + withSubject + `|` + noControl + `对照)(?:` + separator + noEdit + `)?`
+	// Only a future control step may own the comparison. Match the complete
+	// role statement so that it cannot itself count as a test observation.
+	controlOwner    = `(?:后续步骤|下一步|独立步骤|指定对照步骤)`
+	assignedControl = `(?:旧版|基线)(?:(?:实际)?(?:对照|执行)|实测)(?:按节点分工)?(?:由` + controlOwner + `(?:执行|验证)|留给` + controlOwner + `)`
+	scopeEnd        = `[ \t]*(?:[。；;]|$)`
 )
 
 var (
-	deferredControl = regexp.MustCompile(scopeStart + `(?:(?:旧版|基线)(?:实际)?对照(?:按节点分工)?由(?:后续步骤|下一步)执行[，,])?` + notRunBaseline + scopeEnd)
+	deferredControl = regexp.MustCompile(scopeStart + `(?:` + assignedControl + separator + `)?` + notRunBaseline + scopeEnd)
 	testsOnlyScope  = regexp.MustCompile(scopeStart + notRunBaseline + `(?:[，,]不(?:推断|假设)(?:旧版|旧实现|基线)会失败)?` + scopeEnd)
 )
 
