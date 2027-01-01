@@ -4,6 +4,7 @@
 package regression
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"regexp"
@@ -15,12 +16,14 @@ import (
 // Observation contains test counts, not a transcript. The test framework
 // and exit status must agree. "Skipped" never counts as an executed case.
 type Observation struct {
-	Args    []string `json:"args"`
-	Exit    int      `json:"exit"`
-	Suite   string   `json:"suite"`
-	Total   int      `json:"total"`
-	Failed  int      `json:"failed"`
-	Skipped int      `json:"skipped,omitempty"`
+	Args        []string `json:"args"`
+	Exit        int      `json:"exit"`
+	Suite       string   `json:"suite"`
+	Total       int      `json:"total"`
+	Failed      int      `json:"failed"`
+	Skipped     int      `json:"skipped,omitempty"`
+	CaseSet     string   `json:"case_set,omitempty"`
+	Interrupted bool     `json:"interrupted,omitempty"`
 }
 
 var (
@@ -30,9 +33,11 @@ var (
 	pytestPasses = regexp.MustCompile(`(?m)^={3,} PASSES ={3,}[ \t]*$`)
 	unittest     = regexp.MustCompile(`(?m)^Ran ([0-9]+) tests? in [0-9.]+s\s+(OK|FAILED)(?: \(([^)\n]+)\))?\s*$`)
 	pythonCount  = regexp.MustCompile(`([a-zA-Z ]+)=([0-9]+)`)
-	goTests      = regexp.MustCompile(`(?m)^\s*--- (PASS|FAIL): .+ \([0-9.]+s\)\s*$`)
-	goSkip       = regexp.MustCompile(`(?m)^\s*--- SKIP: .+ \([0-9.]+s\)\s*$`)
-	goFail       = regexp.MustCompile(`(?im)^(?:# |\?|FAIL\s+.+\[(?:setup|build) failed\]|.*\[no tests to run\])`)
+	goTests      = regexp.MustCompile(`(?m)^[ \t]*--- (PASS|FAIL|SKIP): (.+) \([0-9.]+s\)[ \t]*$`)
+	goFail       = regexp.MustCompile(`(?im)^(?:# |\?|FAIL\s+.+\[(?:setup|build) failed\]|.*\[no tests to run\]|ok\s+.*\(cached\))`)
+	goComplete   = regexp.MustCompile(`(?m)^(?:ok[ \t]+.+|FAIL(?:[ \t]+.+)?|PASS)\s*\z`)
+	goPanic      = regexp.MustCompile(`(?m)^panic: `)
+	pytestCases  = regexp.MustCompile(`(?m)^([^ \t\n]+\.py::[^\n]+?) (PASSED|FAILED|XFAIL|SKIPPED)(?: \([^\n]*\))?[ \t]*(?:\[[ \t]*[0-9]+%\])?[ \t]*$`)
 	tapPass      = regexp.MustCompile(`(?m)^# pass ([0-9]+)\s*$`)
 	tapFail      = regexp.MustCompile(`(?m)^# fail ([0-9]+)\s*$`)
 	cargo        = regexp.MustCompile(`(?m)^test result: (?:ok|FAILED)\. ([0-9]+) passed; ([0-9]+) failed;`)
@@ -89,7 +94,18 @@ func Inspect(log string, exit int) Observation {
 	}
 	if ms := pytest.FindAllStringSubmatch(text, -1); len(ms) > 0 {
 		out.Suite = "pytest"
-		return pythonOrJS(out, ms[len(ms)-1][1])
+		out = pythonOrJS(out, ms[len(ms)-1][1])
+		// Quiet mode has no stable node IDs. Do not treat an incomplete
+		// list from nested sessions or a bounded tail as a complete list.
+		ids := pytestCases.FindAllStringSubmatch(text, -1)
+		if len(ids) > 0 && len(ids) == out.Total+out.Skipped {
+			names := make([]string, 0, len(ids))
+			for _, id := range ids {
+				names = append(names, caseID(id[1], id[2] == "SKIPPED" || id[2] == "XFAIL"))
+			}
+			out.CaseSet = caseSet(names)
+		}
+		return out
 	}
 	if ms := jsTests.FindAllStringSubmatch(text, -1); len(ms) > 0 {
 		out.Suite = "js"
@@ -109,17 +125,38 @@ func Inspect(log string, exit int) Observation {
 		}
 		return out
 	}
-	if ms := goTests.FindAllStringSubmatch(text, -1); len(ms) > 0 && !goFail.MatchString(text) {
+	if ms := goTests.FindAllStringSubmatch(text, -1); len(ms) > 0 && !goFail.MatchString(text) && goComplete.MatchString(text) {
 		out.Suite = "go"
-		out.Total = len(ms)
-		out.Skipped = len(goSkip.FindAllStringIndex(text, -1))
+		out.Interrupted = goPanic.MatchString(text)
+		names := make([]string, 0, len(ms))
 		for _, m := range ms {
+			names = append(names, caseID(m[2], m[1] == "SKIP"))
+			if m[1] == "SKIP" {
+				out.Skipped++
+				continue
+			}
+			out.Total++
 			if m[1] == "FAIL" {
 				out.Failed++
 			}
 		}
+		out.CaseSet = caseSet(names)
 	}
 	return out
+}
+
+func caseID(name string, skipped bool) string {
+	if skipped {
+		return "skip " + name
+	}
+	return "run " + name
+}
+
+// Preserve duplicates and skips, not parameter values or other test output.
+// A concurrent runner can finish the tests in any order.
+func caseSet(ids []string) string {
+	slices.Sort(ids)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(ids, "\n"))))
 }
 
 func pythonOrJS(out Observation, summary string) Observation {
@@ -140,7 +177,7 @@ func pythonOrJS(out Observation, summary string) Observation {
 }
 
 func (o Observation) Green() bool {
-	return o.Exit == 0 && o.Suite != "" && o.Total > 0 && o.Failed == 0 && len(o.Args) > 0
+	return o.Exit == 0 && !o.Interrupted && o.Suite != "" && o.Total > 0 && o.Failed == 0 && len(o.Args) > 0
 }
 
 func (o Observation) Summary() string {
@@ -157,8 +194,14 @@ func Compare(candidate, control Observation) error {
 	if !slices.Equal(candidate.Args, control.Args) {
 		return errors.New("对照命令或参数与候选不一致，不能证明回归有效")
 	}
+	if control.Interrupted && candidate.Suite == "go" && control.Suite == "go" && control.Exit == 1 && control.Failed > 0 {
+		return ErrInterrupted
+	}
 	if control.Suite == "" || control.Suite != candidate.Suite || control.Total != candidate.Total || control.Skipped != candidate.Skipped {
 		return errors.New("对照测试未执行完整、环境异常或测试数量不一致，请核对原日志")
+	}
+	if control.Interrupted || candidate.CaseSet != control.CaseSet {
+		return errors.New("对照未完整执行相同的测试用例，请核对用例名、跳过项和执行条件")
 	}
 	if control.Green() {
 		return ErrIneffective
@@ -170,3 +213,5 @@ func Compare(candidate, control Observation) error {
 }
 
 var ErrIneffective = errors.New("相同用例在旧实现上也通过，请补充能检出原问题的断言")
+
+var ErrInterrupted = errors.New("旧版触发 panic 中断了对照，请在回归测试中把意外 panic 记为该用例失败并保留诊断，确保其余用例继续。保留原有断言和测试范围")

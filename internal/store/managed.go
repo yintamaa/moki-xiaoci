@@ -47,6 +47,7 @@ func managedKnowledge(ctx context.Context, db recordReader, p managed.Project, d
 	var candidates []managed.Reference
 	for _, h := range plan.ProjectHits(hits) {
 		item := managed.Reference{ID: h.ID, Updated: h.Updated, Origin: "saved", Title: h.Title, Source: h.Source, Text: plan.Passage(h)}
+		item.DevelopmentOnly = p.Mode == managed.Git && (h.Kind == "经验" || h.Kind == "研发经验")
 		if h.Binding != "" {
 			// A workspace rule may contain a private task ID in its provenance.
 			item.Origin, item.Source = "workspace", "项目约定"

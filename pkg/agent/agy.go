@@ -66,11 +66,16 @@ func (a *Agy) Run(ctx context.Context, s Spec, emit func(Event)) error {
 			}
 		}
 		if invalid || json.Unmarshal(line, &v) != nil {
+			invalid = true
 			return
 		}
 		sid := v.ConversationID
 		if v.Event == "result" {
 			sid = v.Result.ID
+			if v.Result.Status == "" || sid == "" || (v.ConversationID != "" && v.ConversationID != sid) {
+				invalid = true
+				return
+			}
 		}
 		if sid != "" {
 			if !ValidAgyID(sid) || (id != "" && id != sid) || (s.SessionID != "" && s.SessionID != sid) {
@@ -112,7 +117,7 @@ func (a *Agy) Run(ctx context.Context, s Spec, emit func(Event)) error {
 			err = errors.New("agy 未返回本轮回复，请检查原会话")
 		}
 	}
-	if err != nil && answer == "" {
+	if err != nil && (answer == "" || invalid || status == "SUCCESS") {
 		answer = err.Error()
 	}
 	if invalid || id == "" {

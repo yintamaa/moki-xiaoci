@@ -148,15 +148,16 @@ func runJSONL(ctx context.Context, cmd *exec.Cmd, onLine func([]byte)) error {
 	for sc.Scan() {
 		line := eventLine(sc.Bytes())
 		if len(line) > 0 && line[0] == '{' {
-			if !json.Valid(line) {
+			if !validEvent(line) {
 				broken = true
-				continue
+				break
 			}
 			onLine(line)
 		}
 	}
-	if sc.Err() != nil {
-		// A writer may still be blocked on a full pipe after an oversized line.
+	if sc.Err() != nil || broken {
+		// A writer may still be blocked on a full pipe after an oversized line
+		// or waiting for a reply to an ambiguous control request.
 		_ = stdout.Close()
 		_ = cmd.Process.Kill()
 	}

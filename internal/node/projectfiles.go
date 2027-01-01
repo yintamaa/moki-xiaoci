@@ -49,7 +49,9 @@ func projectHints(ctx context.Context, dir, query, project string) string {
 	if err != nil || (!st.IsDir() && !st.Mode().IsRegular()) {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
+	// Bound the whole lookup, including the one optional symbol search.
+	// A cold index on an external drive can consume the first 400 ms.
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	if _, err = checkout.Root(ctx, dir); err != nil {
 		return ""

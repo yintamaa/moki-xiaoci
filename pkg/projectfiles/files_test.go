@@ -59,6 +59,28 @@ func TestFocusComponent(t *testing.T) {
 	}
 }
 
+func TestIssueOwnerAndTypeAreNotComponents(t *testing.T) {
+	query := "修复 gohugoio/hugo #15499。Hugo 中用 transform.Unmarshal 指定 targetType 为 map，把两列 CSV 解析为 map[string]string。模板 merge 时发生异常。"
+	files := []string{"tpl/transform/unmarshal.go", "tpl/transform/unmarshal_test.go", "resources/transform.go", "resources/transform_test.go", "tpl/collections/merge.go", "tpl/collections/merge_test.go", "common/hmaps/maps.go", "common/hmaps/maps_test.go", "tpl/strings/strings.go", "tpl/strings/strings_test.go"}
+	for _, dir := range []string{"common/text/", "tpl/transform/", "misc/"} {
+		files = append(files, dir+"transform.go", dir+"transform_test.go", dir+"gohugoio.go", dir+"gohugoio_test.go")
+	}
+	got := Locate(query, "hugo", files, func(ids []string) []string {
+		if slices.Contains(ids, "gohugoio") {
+			t.Error("searched for the repository owner")
+		}
+		return files
+	})
+	for _, file := range []string{"tpl/collections/merge.go", "tpl/collections/merge_test.go"} {
+		if !slices.Contains(got, file) {
+			t.Errorf("lost %s in %s", file, got)
+		}
+	}
+	if len(got) != 6 || strings.Contains(strings.Join(got, " "), "gohugoio") {
+		t.Fatalf("redundant names crowded out issue components: %s", got)
+	}
+}
+
 func TestSubjectOutranksInputsAndCoincidentalFileNames(t *testing.T) {
 	files := []string{
 		"src/_pytest/raises.py", "testing/python/raises_group.py",

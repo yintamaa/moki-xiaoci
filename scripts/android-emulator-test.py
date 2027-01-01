@@ -328,11 +328,17 @@ def verify_public_entries():
     # These pages are served by the paired Hub. Check them on both the
     # signed release and debug build without requiring a project account.
     find("更多页面", tap=True)
-    find("记忆", tap=True)
+    find("记忆", tap=True, clickable=True)
+    find("知识库", clickable=True)
     find("挂链接", tap=True)
     find("当前文档", match="contains")
     find("当前目录", tap=True, match="contains")
     find("飞书 Wiki 节点或云盘文件夹", match="contains")
+    find("Git 仓库", tap=True, match="contains")
+    find("整理近期修复和测试记录", match="contains")
+    find("最近 100 次非合并提交", match="contains")
+    find("当前文档", tap=True, match="contains")
+    find("飞书文档链接", match="contains")
     find("关闭", tap=True)
     find("更多页面", tap=True)
     find("研发", tap=True)

@@ -26,7 +26,27 @@ func ProjectPlan(ws Workspace, title, goal, criteria string) Query {
 		q.addProjectTerms(field)
 	}
 	q.components = projectfiles.Focus(text, ws.Name)
+	// A title derived from the start of a pasted issue repeats incidental
+	// identifiers (paths, example values) by construction.
+	if strings.HasPrefix(goal, strings.TrimSuffix(title, "…")) && strings.Contains(goal, "#") {
+		ids := projectfiles.Focus(goal+"\n"+criteria, ws.Name)
+		if len(ids) == 0 {
+			ids = projectfiles.Focus(goal, ws.Name)
+		}
+		if len(ids) > 0 {
+			q.components = ids[:1]
+		}
+	}
 	return q
+}
+
+// HistoryTerm is a leading component, not every keyword in an example.
+// A matching change in the same repository is a lead for investigation.
+func (q Query) HistoryTerm() string {
+	if len(q.components) == 0 {
+		return ""
+	}
+	return q.components[0]
 }
 
 // Focused results take precedence over repeated matches of incidental
@@ -36,26 +56,39 @@ func (q Query) ProjectHits(hits []Hit) []Hit {
 	if len(q.components) == 0 {
 		return hits
 	}
-	var selected []Hit
-	matched := false
+	var saved, selected, others []Hit
+	var history *Hit
+	primary := q.HistoryTerm()
 	for _, h := range hits {
 		if h.State != "linked" {
-			selected = append(selected, h)
+			saved = append(saved, h)
 			continue
 		}
 		text := strings.ToLower(h.Title + "\n" + h.Body)
+		if h.Kind == "研发经验" {
+			// Reserve at most one place. Prefer a concrete file match to
+			// an incidental mention in a commit title.
+			if strings.Contains(text, primary) && (history == nil ||
+				strings.Contains(text, "/"+primary) && !strings.Contains(strings.ToLower(history.Body), "/"+primary)) {
+				history = &h
+			}
+			continue
+		}
+		others = append(others, h)
 		for _, term := range q.components {
 			if strings.Contains(text, term) {
-				matched = true
 				selected = append(selected, h)
 				break
 			}
 		}
 	}
-	if matched {
-		return selected
+	if history != nil {
+		saved = append(saved, *history)
 	}
-	return hits
+	if len(selected) == 0 && history == nil {
+		return append(saved, others...)
+	}
+	return append(saved, selected...)
 }
 
 // WorkspaceDefault recognizes explicit, broadly applicable conventions.

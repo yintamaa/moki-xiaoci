@@ -16,12 +16,16 @@ import (
 // never be replayed automatically. Reports and unrelated refactors keep
 // their existing workflow.
 var bug = regexp.MustCompile(`(?i)修复|修正|解决.{0,15}(?:缺陷|错误|异常|漏判)|回归(?:测试|用例|断言)|\b(?:bug|fix(?:es|ing|ed)?|regression)\b`)
+var issue = regexp.MustCompile(`(?i)(?:#|(?:issue|ticket)[ \t]+|/issues/)[0-9]+(?:\b|$)`)
+var symptom = regexp.MustCompile(`(?i)报错|崩溃|失败|错误|异常|丢失|漏判|不生效|无法|不符合预期|\b(?:[a-z]*error|[a-z]*exception|panic|crash(?:es)?|fail(?:s|ed|ure)?|broken|incorrect|unexpected|wrong|missing)\b`)
 var platformTest = regexp.MustCompile(`(?i)提测|测试平台|平台测试|平台回执|测试单号|触发流水线|远程(?:运行|执行|测试)|\b(?:remote|submit|deploy|pipeline|ci|webhook)\b`)
 
 var (
 	skipScenario   = regexp.MustCompile(`(?i)(?:发生|调用|触发|遇到|模拟|预期|保留|抛出|产生|执行).{0,16}(?:跳过|\bskip(?:ped)?\b)|\bpytest\.skip\b`)
 	nestedSkip     = regexp.MustCompile(`(?i)(内层|嵌套|子进程|inner (?:test|suite))([^。；;\n]{0,28}?\b[1-9][0-9]* passed[、,， ]+)([1-9][0-9]*) skipped\b`)
 	skipType       = regexp.MustCompile(`(?:捕获|包含|抛出|继承|except|raise|pytest\.)[ \t]*Skipped\b`)
+	skipParameter  = regexp.MustCompile(`(?i)\btest_[a-z0-9_]+\[[a-z_-]*\bskipped\b[a-z_-]*\]`)
+	skipMessage    = regexp.MustCompile(`(?i)((?:保留|显示|断言|核对)[ \t]*[a-z_][a-z_ -]{0,50} )skipped([ \t]*(?:的)?(?:跳过原因|消息|提示|信息))`)
 	unreproduced   = regexp.MustCompile(`(?i)(?:未|没(?:有)?|无法|不能)(?:能|实际|成功)?(?:复现|重现|确认|证明|执行|运行)|证据不足|无关(?:失败|错误)|\b(?:unrelated failure|not (?:reproduced|confirmed|run)|inconclusive|could not reproduce)\b`)
 	reviewScope    = regexp.MustCompile(`本(?:节点|次|轮|人|复核)|只读(?:代码|审查|复核)|按(?:分工|职责|复核节点限制)|由专门步骤核验|(?i)\b(?:I|read.only reviewer)\b`)
 	noRerun        = regexp.MustCompile(`未(?:再|另行|重复|自行)?(?:执行|运行|重跑)测试|(?i)\bdid not (?:re)?run (?:the )?tests\b`)
@@ -46,7 +50,13 @@ func (r *Run) coverage(kind, text string) error {
 		for i, line := range lines {
 			if i < len(criteria) && skipScenario.MatchString(criteria[i]) {
 				line = nestedSkip.ReplaceAllString(line, "$1$2$3")
-				lines[i] = skipType.ReplaceAllString(line, "异常类型")
+				line = skipType.ReplaceAllString(line, "异常类型")
+				// An explicit test ID or expected skip message describes
+				// the behavior under test. Keep adjacent counts and findings.
+				line = skipParameter.ReplaceAllStringFunc(line, func(id string) string {
+					return strings.ReplaceAll(strings.ToLower(id), "skipped", "跳过参数")
+				})
+				lines[i] = skipMessage.ReplaceAllString(line, "$1$2")
 			}
 		}
 		text = strings.Join(lines, "\n")
@@ -80,8 +90,9 @@ func (r *Run) coverage(kind, text string) error {
 }
 
 func (r Run) WantsControl() bool {
+	text := r.Title + "\n" + r.Goal + "\n" + r.Criteria
 	return r.Project.Mode == Git && r.Project.Check == "" && r.Reference == "" &&
-		!platformTest.MatchString(r.Project.Rules.Test) && bug.MatchString(r.Title+"\n"+r.Goal+"\n"+r.Criteria)
+		!platformTest.MatchString(r.Project.Rules.Test) && (bug.MatchString(text) || issue.MatchString(text) && symptom.MatchString(text))
 }
 
 // Called only on the frozen diff. Insert the comparison before review.
@@ -157,6 +168,10 @@ func (r *Run) controlResult(text string, now time.Time) {
 	if err := regression.Compare(*test.Observation, *control.Observation); err != nil {
 		if errors.Is(err, regression.ErrIneffective) {
 			r.reject(err.Error(), now)
+		} else if errors.Is(err, regression.ErrInterrupted) && d.Status == "reproduced" && !unreproduced.MatchString(d.Evidence) {
+			// Only return a diagnosed local test failure to the implementer.
+			// Never accept a partial run or retry a mere infrastructure error.
+			r.reject(err.Error()+"\n"+d.Evidence, now)
 		} else {
 			r.Block(err.Error(), now)
 		}

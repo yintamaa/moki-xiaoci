@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,50 @@ import (
 	"github.com/yintamaa/life-agent/pkg/managed"
 	"github.com/yintamaa/life-agent/pkg/memory"
 )
+
+func TestProjectHistoryCompetesWithLongManual(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	p := managed.Project{Target: managed.Target{Node: "mac", Workspace: "repo", Path: "/a/repo"}, Mode: managed.Git}
+	src := LibrarySource{Project: p.Workspace, Kind: kb.GitHistory, Link: "https://github.com/example/repo"}
+	var err error
+	src.ID, err = s.AddLink(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs := []kb.Document{
+		{Path: "(history)/abc", Title: "历史修复 · release stale callbacks", Text: "历史修复 · abc\n涉及实现：src/fixtures.py\n同次修改的测试：tests/test_fixtures.py"},
+		{Path: "(history)/def", Title: "历史修复 · hook", Text: "升级 hook 示例，回归测试完成"},
+	}
+	for i := range 120 {
+		docs = append(docs, kb.Document{Path: fmt.Sprintf("doc/%d", i), Title: "Fixture hook", Text: fmt.Sprintf("fixture hook 的测试和示例，编号 %d。", i)})
+	}
+	if err = s.PublishLink(ctx, src, kb.Snapshot{Documents: docs}, nil); err != nil {
+		t.Fatal(err)
+	}
+	d := managed.Demand{Title: "fixture hook 调用失败", Goal: "fixture hook 的测试和示例", Criteria: "原有行为保持不变"}
+	refs, err := s.ManagedKnowledge(ctx, p, d)
+	if err != nil || len(refs) < 2 {
+		t.Fatal(err, refs)
+	}
+	history := 0
+	for i, ref := range refs {
+		if strings.Contains(ref.Source, "(history)/") {
+			if i > 1 || !strings.Contains(ref.Source, "(history)/abc") || !ref.DevelopmentOnly {
+				t.Errorf("wrong lead %d %v", i, ref)
+			}
+			history++
+		}
+	}
+	if history != 1 {
+		t.Error("lost the related history in a large manual", history)
+	}
+	if err = s.LinkAction(ctx, src.ID, "pause"); err != nil {
+		t.Fatal(err)
+	}
+	if refs, err = s.ManagedKnowledge(ctx, p, d); err != nil || len(refs) > 0 {
+		t.Fatal("recalled a paused history", err, refs)
+	}
+}
 
 func TestManagedKnowledgeScopeAndSource(t *testing.T) {
 	s, ctx := newStore(t), t.Context()

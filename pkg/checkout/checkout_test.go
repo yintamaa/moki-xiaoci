@@ -84,10 +84,14 @@ func TestCandidateOnlySealsItsOwnWork(t *testing.T) {
 	}
 	run(c.Dir, "remote", "remove", "origin")
 	run(c.Dir, "switch", "--detach")
-	if c.Inspect(ctx, base) == nil {
+	if c.Inspect(ctx, base) == nil || c.Verify(ctx, got) == nil {
 		t.Fatal("accepted detached candidate")
 	}
 	run(c.Dir, "switch", c.Branch)
+	write(c.Dir, "# branch.oid "+got, "untracked\n")
+	if c.Verify(ctx, got) == nil {
+		t.Fatal("untracked file mistaken for a header")
+	}
 	if c.Inspect(ctx, "HEAD") == nil {
 		t.Fatal("accepted symbolic base")
 	}

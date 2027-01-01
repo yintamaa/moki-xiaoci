@@ -78,3 +78,35 @@ func TestCompareRequiresExecutableControls(t *testing.T) {
 		}
 	}
 }
+
+func TestCompareChecksCaseIdentityAsWellAsCount(t *testing.T) {
+	for _, tc := range []struct{ good, bad, swapped string }{
+		{
+			"--- PASS: TestMerge (0.02s)\n    --- PASS: TestMerge/x (0.01s)\n    --- SKIP: TestMerge/y (0.00s)\nPASS\nok pkg",
+			"--- FAIL: TestMerge (0.01s)\n    --- SKIP: TestMerge/y (0.00s)\n    --- FAIL: TestMerge/x (0.01s)\nFAIL\nFAIL pkg",
+			"--- FAIL: TestMerge (0.01s)\n    --- SKIP: TestMerge/x (0.00s)\n    --- FAIL: TestMerge/y (0.01s)\nFAIL\nFAIL pkg",
+		},
+		{
+			"test_merge.py::test_x[a b] PASSED [ 50%]\ntest_merge.py::test_y PASSED [100%]\n2 passed in 0.05s",
+			"test_merge.py::test_y PASSED [ 50%]\ntest_merge.py::test_x[a b] FAILED [100%]\n1 failed, 1 passed in 0.03s",
+			"test_merge.py::test_y PASSED [ 50%]\ntest_merge.py::test_z FAILED [100%]\n1 failed, 1 passed in 0.03s",
+		},
+	} {
+		candidate := observed(tc.good, 0)
+		if err := Compare(candidate, observed(tc.bad, 1)); err != nil {
+			t.Error("order of parallel tests should not matter", err)
+		}
+		if Compare(candidate, observed(tc.swapped, 1)) == nil {
+			t.Error("a different failing test set was accepted")
+		}
+	}
+	for _, invalid := range []string{
+		"--- PASS: TestX (0.02s)\nPASS\nok pkg (cached)",
+		"--- PASS: TestX (0.02s)\n=== RUN   TestY",
+		"--- PASS: TestX (0.02s)\nPASS\nok pkg\npanic: after test",
+	} {
+		if observed(invalid, 0).Green() {
+			t.Error("stale or incomplete test run", invalid)
+		}
+	}
+}

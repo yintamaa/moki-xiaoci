@@ -62,17 +62,31 @@ func Git(ctx context.Context, dir string, args ...string) (string, error) {
 // Root rejects subdirectories and repositories found by walking up from an
 // uninitialized workspace. They are not grants to read an enclosing project.
 func Root(ctx context.Context, path string) (string, error) {
-	top, err := Git(ctx, path, "rev-parse", "--show-toplevel")
-	a, ae := os.Stat(path)
-	b, be := os.Stat(top)
-	if err != nil || ae != nil || be != nil || !os.SameFile(a, b) {
-		return "", errors.New("请选择 Git 仓库根目录，或改用只读报告")
+	head, err := rootRef(ctx, path, "--verify")
+	if err != nil {
+		return "", err
 	}
-	head, err := Git(ctx, path, "rev-parse", "HEAD")
-	if err != nil || !Version(head) {
+	if !Version(head) {
 		return "", errors.New("无法确认基线，请先为项目创建首次提交")
 	}
 	return head, nil
+}
+
+// Resolve the root and the requested form of HEAD in one Git invocation.
+// Split at the last line so a newline in a local path cannot shift the ref.
+func rootRef(ctx context.Context, path, form string) (string, error) {
+	raw, err := Git(ctx, path, "rev-parse", "--show-toplevel", form, "HEAD")
+	n := strings.LastIndexByte(raw, '\n')
+	if err != nil || n < 1 {
+		return "", errors.New("无法确认 Git 仓库根目录及基线，请先选择已提交的仓库")
+	}
+	top := strings.TrimSuffix(raw[:n], "\r")
+	a, ae := os.Stat(path)
+	b, be := os.Stat(top)
+	if ae != nil || be != nil || !os.SameFile(a, b) {
+		return "", errors.New("请选择 Git 仓库根目录，或改用只读报告")
+	}
+	return raw[n+1:], nil
 }
 
 func (c Candidate) Clone(ctx context.Context, src, target string) (string, error) {
@@ -113,13 +127,28 @@ func (c Candidate) Clone(ctx context.Context, src, target string) (string, error
 }
 
 func (c Candidate) Verify(ctx context.Context, want string) error {
-	head, err := Git(ctx, c.Dir, "rev-parse", "HEAD")
-	if err != nil || head != want || !Version(want) {
+	// Porcelain v2 reports HEAD, the branch and tree state together. A
+	// detached checkout of the correct commit is not the assigned branch.
+	raw, err := Git(ctx, c.Dir, "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z")
+	if err != nil || !strings.HasSuffix(raw, "\x00") {
+		return errors.New("无法核对交付版本和工作目录，请重新验证")
+	}
+	var head, branch string
+	for line := range strings.SplitSeq(strings.TrimSuffix(raw, "\x00"), "\x00") {
+		switch {
+		case strings.HasPrefix(line, "# branch.oid "):
+			head = strings.TrimPrefix(line, "# branch.oid ")
+		case strings.HasPrefix(line, "# branch.head "):
+			branch = strings.TrimPrefix(line, "# branch.head ")
+		case !strings.HasPrefix(line, "# "):
+			return errors.New("交付目录存在未提交的改动，请重新验证")
+		}
+	}
+	if head != want || !Version(want) {
 		return errors.New("交付版本发生变化，请重新开发和验证")
 	}
-	out, err := Git(ctx, c.Dir, "status", "--porcelain", "--untracked-files=all")
-	if err != nil || out != "" {
-		return errors.New("交付目录存在未提交的改动，请重新验证")
+	if c.Branch != "" && c.Branch != branch {
+		return errors.New("交付分支被改动")
 	}
 	return nil
 }
@@ -139,11 +168,8 @@ func (c Candidate) Inspect(ctx context.Context, base string) error {
 			return errors.New("隔离副本缺失或被替换，请核对后重试")
 		}
 	}
-	if _, err := Root(ctx, c.Dir); err != nil {
-		return err
-	}
-	branch, err := Git(ctx, c.Dir, "branch", "--show-current")
-	if err != nil || branch != c.Branch {
+	branch, err := rootRef(ctx, c.Dir, "--symbolic-full-name")
+	if err != nil || branch != "refs/heads/"+c.Branch {
 		return errors.New("交付分支被改动")
 	}
 	if !Version(base) {

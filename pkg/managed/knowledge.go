@@ -10,12 +10,13 @@ import (
 // assignment. The host owns retrieval and provenance. Nothing is fetched
 // from a URL or expanded from model output during a run.
 type Reference struct {
-	ID      string `json:"id"`
-	Updated int64  `json:"updated"`
-	Origin  string `json:"origin"` // workspace, saved, linked
-	Title   string `json:"title"`
-	Source  string `json:"source"`
-	Text    string `json:"text"`
+	ID              string `json:"id"`
+	Updated         int64  `json:"updated"`
+	Origin          string `json:"origin"` // workspace, saved, linked
+	DevelopmentOnly bool   `json:"development_only,omitempty"`
+	Title           string `json:"title"`
+	Source          string `json:"source"`
+	Text            string `json:"text"`
 }
 
 var ErrKnowledgeChanged = errors.New("需求、项目、知识或基线已变化，请重新预览并确认引用")

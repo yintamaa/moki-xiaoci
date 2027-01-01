@@ -203,6 +203,7 @@ func knowledgeHits(ctx context.Context, db recordReader, text string, plan memor
 		extras = append(extras, pair.Text)
 	}
 	short = append(short, "0")
+	partial := strings.Join(short, " OR ")
 	filter := `k.project IN (` + marks + `) AND k.state IN ('active','linked') AND (coalesce(r.binding,'')='' OR r.binding=?)`
 	if plan.ImplicitWorkspace {
 		filter = `k.project IN (` + marks + `) AND ((k.project='' AND k.state IN ('active','linked') AND coalesce(r.binding,'')='') OR (k.state='active' AND r.binding=?))`
@@ -223,6 +224,15 @@ func knowledgeHits(ctx context.Context, db recordReader, text string, plan memor
 				WHERE l.item=k.id AND ` + enabled + ` AND s.project=k.project)))))`
 		include = "exact OR matched OR (binding<>'' AND kind='偏好')"
 		order = "(exact OR matched) DESC,binding<>'' DESC,"
+		if key := plan.HistoryTerm(); key != "" {
+			// A common word can fill the entire FTS window with manual pages.
+			// Also admit matching history, under exactly the same scope and
+			// enabled-source filters. Avoid scanning every manual for generic
+			// two-character fragments when looking up a named component.
+			partial = "CASE WHEN k.state='linked' THEN k.kind='研发经验' AND instr(lower(k.body),?)>0 ELSE (" + partial + ") END"
+			extras = append([]any{key}, extras...)
+			order += "state='active' DESC,kind='研发经验' DESC,"
+		}
 		limit = "100"
 		sourceFilter = " AND " + enabled + " AND s.project=c.project"
 	}
@@ -235,7 +245,7 @@ func knowledgeHits(ctx context.Context, db recordReader, text string, plan memor
 	SELECT k.*,k.rowid AS sequence,coalesce(h.passage,'') AS passage, h.relevance AS rank,
 	coalesce(r.binding,'') AS binding,coalesce(r.slot,'') AS slot,coalesce(r.automatic,0) AS automatic,
 	instr(lower(?),lower(k.title))>0 AS exact,
-	(h.rid IS NOT NULL OR ` + strings.Join(short, " OR ") + `) AS matched
+	(h.rid IS NOT NULL OR ` + partial + `) AS matched
 	FROM knowledge k LEFT JOIN hits h ON h.rid=k.rowid LEFT JOIN memory_rules r ON r.item=k.id
 	WHERE ` + filter + `)
 	SELECT id,updated,title,body,kind,project,passage,state,binding,slot,automatic,exact,matched,sequence,

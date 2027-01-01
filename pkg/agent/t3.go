@@ -49,23 +49,34 @@ func (t *T3) project(ctx context.Context, s Spec) error {
 	cmd := toolcmd.CommandContext(ctx, t.path(), "thread", "list", "--project", s.Workdir, "--json")
 	s.configure(cmd)
 	out, err := cmd.Output()
-	var list []struct {
-		ID     string `json:"threadId"`
-		Status string
-	}
-	if err != nil || json.Unmarshal(out, &list) != nil {
+	var list []json.RawMessage
+	if err != nil || json.Unmarshal(eventLine(out), &list) != nil {
 		return errors.New("不能确认 T3 Code 项目，请先检查服务和项目路径")
 	}
-	for _, item := range list {
+	found := false
+	for _, data := range list {
+		var item struct {
+			ID     string `json:"threadId"`
+			Status string
+		}
+		if !validEvent(data) || json.Unmarshal(data, &item) != nil || item.ID == "" {
+			return errors.New("不能确认 T3 Code 线程列表，请在原项目核对，未发送")
+		}
 		if item.ID != s.SessionID {
 			continue
 		}
+		if found {
+			return errors.New("T3 Code 返回了重复的线程记录，请在原项目核对，未发送")
+		}
 		switch item.Status {
 		case "completed", "idle", "interrupted", "failed", "cancelled", "rolled_back":
-			return nil
+			found = true
 		default:
 			return errors.New("T3 线程仍在运行或等待处理，请在 T3 Code 检查后继续")
 		}
+	}
+	if found {
+		return nil
 	}
 	return errors.New("此 T3 线程不在当前项目中，未发送")
 }
@@ -118,7 +129,8 @@ func t3Result(out []byte, runErr error, expected string, emit func(Event)) error
 		Status, Reply, Error string
 		Usage                json.RawMessage
 	}
-	if json.Unmarshal(out, &result) != nil || result.ThreadID == "" || result.RunID == "" || strings.HasPrefix(result.ThreadID, "-") || (expected != "" && result.ThreadID != expected) {
+	out = eventLine(out)
+	if !validEvent(out) || json.Unmarshal(out, &result) != nil || result.ThreadID == "" || result.RunID == "" || strings.HasPrefix(result.ThreadID, "-") || (expected != "" && result.ThreadID != expected) {
 		return errors.New("未收到匹配的 T3 线程回执，请先在 T3 Code 核对，避免重复提交")
 	}
 	emit(Event{Type: EvSession, SessionID: result.ThreadID, At: time.Now()})

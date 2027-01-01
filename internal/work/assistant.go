@@ -683,7 +683,7 @@ type action struct {
 
 // parseActions accepts either an array or a single actions wrapper.
 func parseActions(result string) ([]action, bool, error) {
-	raw, _, _, found, err := agentjson.Block(result, "xiaoci")
+	raw, start, end, found, err := agentjson.Block(result, "xiaoci")
 	if !found || err != nil {
 		return nil, found, err
 	}
@@ -699,6 +699,11 @@ func parseActions(result string) ([]action, bool, error) {
 		acts = wrapped.Actions
 	}
 	if len(acts) == 0 {
+		// Older prompts allow a no-op block after a normal answer. Retrying
+		// those turns would replay a completed conversation on its own.
+		if strings.TrimSpace(result[:start]+result[end:]) != "" {
+			return nil, false, nil
+		}
 		return nil, true, errors.New("xiaoci 动作不能为空")
 	}
 	for _, a := range acts {

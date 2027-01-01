@@ -92,7 +92,12 @@ func (f *fakeRT) Run(ctx context.Context, spec agent.Spec, emit func(agent.Event
 
 func waitStatus(t *testing.T, st *store.Store, id, want string) store.Task {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	return waitStatusFor(t, st, id, want, 5*time.Second)
+}
+
+func waitStatusFor(t *testing.T, st *store.Store, id, want string, timeout time.Duration) store.Task {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
 	for {
 		tk, err := st.GetTask(context.Background(), id)
 		if err == nil && tk.Status == want {

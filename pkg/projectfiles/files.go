@@ -54,9 +54,10 @@ func Class(file string) string {
 }
 
 var (
-	word   = regexp.MustCompile(`[A-Za-z][A-Za-z0-9_]{2,63}|[\p{Han}]{2,16}`)
-	piece  = regexp.MustCompile(`[A-Z]?[a-z]+|[A-Z]+[0-9]*`)
-	coding = regexp.MustCompile(`(?i)代码|修复|排查|实现|仓库|回归|单测|报错|重构|函数|接口|#[0-9]+|\b(?:bug|issue|fix|test|class|method|regression|refactor)\b|\.(?:go|tsx?|jsx?|py|java|kt|swift|rs|cpp|cs|rb|vue)\b`)
+	word      = regexp.MustCompile(`[A-Za-z][A-Za-z0-9_]{2,63}|[\p{Han}]{2,16}`)
+	piece     = regexp.MustCompile(`[A-Z]?[a-z]+|[A-Z]+[0-9]*`)
+	issuePath = regexp.MustCompile(`(?i)(?:https?://[a-z0-9.-]+/)?[a-z0-9_.-]+/[a-z0-9_.-]+(?:[ \t]*#|/issues/)([0-9]+)`)
+	coding    = regexp.MustCompile(`(?i)代码|修复|排查|实现|仓库|回归|单测|报错|重构|函数|接口|#[0-9]+|\b(?:bug|issue|fix|test|class|method|regression|refactor)\b|\.(?:go|tsx?|jsx?|py|java|kt|swift|rs|cpp|cs|rb|vue)\b`)
 )
 
 func Coding(text string) bool { return coding.MatchString(text) }
@@ -66,6 +67,8 @@ func keywords(text string) map[string]int {
 	add := func(k string, weight int) {
 		k = strings.ToLower(k)
 		switch k {
+		case "map", "string", "bool", "boolean", "float", "int64", "uint64", "object", "none", "null":
+			weight = 1
 		case "test", "tests", "testing", "src", "app", "lib", "internal", "main", "index", "source", "code", "project",
 			"fix", "issue", "bug", "the", "for", "and", "with", "that", "this", "from", "does", "not", "use", "all", "false", "true", "should", "please", "error", "check", "return":
 			return
@@ -98,6 +101,7 @@ func Suggest(text string, files []string) []string {
 // If the names don't identify both halves, consult the host's index once.
 // Only names from files may be returned, never extra paths from the lookup.
 func Locate(text, project string, files []string, lookup func([]string) []string) []string {
+	text = issuePath.ReplaceAllString(text, "#$1")
 	terms := keywords(text)
 	delete(terms, strings.ToLower(project))
 	if len(terms) == 0 {
@@ -193,9 +197,26 @@ func Locate(text, project string, files []string, lookup func([]string) []string
 			}
 			return strings.Compare(a.file, b.file)
 		})
-		for _, v := range x[:min(len(x), 3)] {
+		// A common filename in several packages shouldn't crowd all the
+		// other components out of a three-path shortlist.
+		seen := map[string]bool{}
+		start := len(paths)
+		var extra []string
+		for _, v := range x {
+			name := strings.ToLower(path.Base(v.file))
+			if seen[name] {
+				if len(extra) < 2 {
+					extra = append(extra, v.file)
+				}
+				continue
+			}
+			seen[name] = true
 			paths = append(paths, v.file)
+			if len(paths)-start == 3 {
+				break
+			}
 		}
+		paths = append(paths, extra[:min(len(extra), 3-(len(paths)-start))]...)
 	}
 	return paths
 }
@@ -213,6 +234,9 @@ func compactName(s string) string {
 // description. Common words, the project label and numeric examples carry
 // little information in a large project's archive.
 func Focus(query, project string) []string {
+	// In a pasted issue the owner often occurs in every import. Never
+	// grep all source files for an owner or hosting domain.
+	query = issuePath.ReplaceAllString(query, "#$1")
 	title, body, hasBody := strings.Cut(query, "\n")
 	pasted := !hasBody && strings.Contains(title, "#")
 	tokens := word.FindAllString(title, 24)
@@ -224,7 +248,7 @@ func Focus(query, project string) []string {
 	weights := keywords(title)
 	for _, w := range tokens {
 		k := strings.ToLower(w)
-		if k[0] < 'a' || k[0] > 'z' || len(k) < 4 || len(k) > 48 || weights[k] == 0 || strings.EqualFold(k, project) || slices.Contains(ids, k) {
+		if k[0] < 'a' || k[0] > 'z' || len(k) < 4 || len(k) > 48 || weights[k] <= 1 || strings.EqualFold(k, project) || slices.Contains(ids, k) {
 			continue
 		}
 		if hasBody && !repeated[k] {

@@ -208,7 +208,7 @@ func (c *Codex) interactiveTurn(ctx context.Context, s Spec, emit func(Event)) (
 			if len(line) == 0 || line[0] != '{' {
 				continue
 			}
-			if json.Unmarshal(line, &m) != nil {
+			if !validEvent(line) || json.Unmarshal(line, &m) != nil {
 				return
 			}
 			select {

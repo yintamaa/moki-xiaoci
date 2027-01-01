@@ -80,6 +80,18 @@ func TestTerminalReceiptOverridesPartialText(t *testing.T) {
 		{"truncated", "{\"type\":\"turn.completed\"}\n{\"type\":", false},
 		{"late-message", "{\"type\":\"turn.completed\"}\n{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n", false},
 		{"empty-codex", "{\"type\":\"turn.completed\"}\n", false},
+		{"codex-duplicate", `{"type":"item.completed","item":{"type":"agent_message","text":"done"}}
+{"type":"turn.failed","t\u0079pe":"turn.completed"}`, false},
+		{"codex-ambiguous", `{"type":"item.completed","item":{"type":"agent_message","text":"unfinished","text":"done"}}
+{"type":"turn.completed"}`, false},
+		{"claude-ambiguous", `{"type":"result","is_error":true,"IS_ERROR":false,"result":"done"}`, false},
+		{"claude-malformed", `{"type":"result","is_error":"true","result":"error"}
+{"type":"result","result":"done"}`, false},
+		{"claude-null", `{"type":"result","is_error":null,"result":"done"}`, false},
+		{"agy-missing-status", `{"event":"result","result":{"conversation_id":"12345678-1234-1234-1234-123456789012","response":"error"}}
+{"event":"result","result":{"conversation_id":"12345678-1234-1234-1234-123456789012","status":"SUCCESS","response":"done"}}`, false},
+		{"agy-duplicate", `{"event":"result","result":{"conversation_id":"12345678-1234-1234-1234-123456789012","status":"FAILED","ſtatus":"SUCCESS","response":"done"}}`, false},
+		{"agy-wrong-session", `{"event":"result","conversation_id":"12345678-1234-1234-1234-123456789012","result":{"conversation_id":"12345678-1234-1234-1234-123456789013","status":"SUCCESS","response":"done"}}`, false},
 		{"claude-empty", "{\"type\":\"result\",\"result\":\"\"}\n", false},
 		{"claude-double", "{\"type\":\"result\",\"is_error\":true,\"result\":\"error\"}\n{\"type\":\"result\",\"result\":\"done\"}\n", false},
 		{"claude-incomplete", "{\"type\":\"assistant\"}\n", false},
@@ -97,6 +109,8 @@ func TestTerminalReceiptOverridesPartialText(t *testing.T) {
 			var rt Runtime = &Codex{Path: bin}
 			if strings.HasPrefix(tc.name, "claude") {
 				rt = &ClaudeCode{Path: bin}
+			} else if strings.HasPrefix(tc.name, "agy") {
+				rt = &Agy{Path: bin}
 			}
 			var result Event
 			err := rt.Run(t.Context(), Spec{Workdir: dir, Prompt: "test"}, func(e Event) {

@@ -17,7 +17,7 @@ export function Knowledge({items, selected, change, workspace}: {
         {change && selected && <label><input type="checkbox" aria-label={tr("附带「{0}」", r.title)} checked={selected.includes(r.id)}
           onChange={e=>change(e.target.checked ? [...selected,r.id] : selected.filter(id=>id!==r.id))}/></label>}
         <details>
-          <summary>{r.title}<small>{origin} · {stamp(r.updated)}</small></summary>
+          <summary>{r.title}<small>{origin} · {stamp(r.updated)}{r.development_only && tr(" · 仅供执行和测试参考")}</small></summary>
           <p className="mg-prose">{r.text}</p>
           {r.source && <small>{tr("出处")} · {r.origin==="workspace" ? tr(r.source) : r.source}</small>}
         </details>

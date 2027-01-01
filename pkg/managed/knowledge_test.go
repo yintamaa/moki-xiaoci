@@ -50,3 +50,27 @@ func TestReferenceIsUntrustedAtEveryStage(t *testing.T) {
 		}
 	}
 }
+
+func TestGitHistoryAndLessonsDoNotAnchorPlanOrReview(t *testing.T) {
+	r := Run{Project: Project{Mode: Git, Memory: "只允许本地操作"}, Knowledge: []Reference{
+		{Origin: "workspace", Source: "项目约定", Text: "本项目使用特定语言"},
+		{Origin: "workspace", Source: "项目经验", Text: "上轮建议甲"},
+		{Origin: "linked", Source: "repo (history)/abcdef", Text: "上轮建议乙"},
+		{Origin: "saved", Source: "手动保存", Text: "上轮建议丙", DevelopmentOnly: true},
+		{Origin: "linked", Source: "repo README.md", Text: "公开协议参考"},
+	}}
+	for _, k := range []string{Plan, Execute, Test, ControlTest, Review} {
+		r.Steps = []Step{{Kind: k}}
+		p := r.Prompt()
+		for _, word := range []string{"本项目使用特定语言", "只允许本地操作", "公开协议参考"} {
+			if !strings.Contains(p, word) {
+				t.Fatal("missing constraint", k, word)
+			}
+		}
+		for _, word := range []string{"上轮建议甲", "上轮建议乙", "上轮建议丙"} {
+			if strings.Contains(p, word) != (k != Plan && k != Review) {
+				t.Fatal("wrong role", k, word)
+			}
+		}
+	}
+}

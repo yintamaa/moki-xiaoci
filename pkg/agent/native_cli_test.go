@@ -31,6 +31,31 @@ func TestT3ReenterRegisteredProject(t *testing.T) {
 	}
 }
 
+func TestT3ResumeChecksWholeThreadList(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "t3")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\ncat threads\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		list string
+		ok   bool
+	}{
+		{"\xef\xbb\xbf" + `[{"threadId":"a","status":"idle"}]`, true},
+		{`[{"threadId":"a","status":"busy","status":"idle"}]`, false},
+		{`[{"threadId":"a","status":"completed"},{"threadId":"a","status":"running"}]`, false},
+		{`[{"threadId":"a","status":"completed"},{"threadId":"b","status":"running"}]`, true},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "threads"), []byte(tc.list), 0600); err != nil {
+			t.Fatal(err)
+		}
+		err := (&T3{Path: bin}).project(t.Context(), Spec{Workdir: dir, SessionID: "a"})
+		if (err == nil) != tc.ok {
+			t.Errorf("list %q err %v", tc.list, err)
+		}
+	}
+}
+
 func TestT3ModelFailureBeforeThreadCreation(t *testing.T) {
 	diagnostic := "Model private-id is not advertised by provider private-provider. Advertised models: private-list"
 	for _, tc := range []struct {
@@ -61,6 +86,7 @@ func TestT3NeedsMatchingCompletion(t *testing.T) {
 		{[]byte(`{"threadId":"mcp:a","runId":"r","status":"waiting"}`), nil, ""},
 		{[]byte(`{"threadId":"mcp:a","runId":"r","status":"failed","error":"401"}`), nil, ""},
 		{[]byte(`{"threadId":"mcp:a","runId":"r","status":"completed","reply":""}`), nil, ""},
+		{[]byte(`{"threadId":"mcp:a","runId":"r","status":"failed","Status":"completed","reply":"answer"}`), nil, ""},
 		{[]byte("not-json"), nil, ""},
 	} {
 		if err := t3Result(tc.json, tc.err, tc.want, func(e Event) {
@@ -74,6 +100,9 @@ func TestT3NeedsMatchingCompletion(t *testing.T) {
 	var got []Event
 	if err := t3Result(ok, nil, "mcp:a", func(e Event) { got = append(got, e) }); err != nil || len(got) != 3 || got[0].SessionID != "mcp:a" || got[2].Text != "answer" {
 		t.Fatal(got, err)
+	}
+	if err := t3Result(append([]byte(" \xef\xbb\xbf\n"), ok...), nil, "mcp:a", func(e Event) {}); err != nil {
+		t.Error(err)
 	}
 }
 func TestTraeNativePermissions(t *testing.T) {

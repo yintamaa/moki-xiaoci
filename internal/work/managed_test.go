@@ -94,7 +94,15 @@ func managedTick(t *testing.T, m *Manager, id string) managed.Run {
 	if s := r.Step(); s != nil && s.State == managed.Running && s.Task != "" && r.Waiting == "" {
 		task, err := m.store.GetTask(ctx, s.Task)
 		if err == nil && busyStatus(task.Status) {
-			waitStatus(t, m.store, s.Task, store.TaskIdle)
+			if len(r.ControlFiles) > 0 && (s.Kind == managed.Test || s.Kind == managed.ControlTest) {
+				// These turns spawn the recorder, a real test process and
+				// (for the control) a separate Git checkout on local disk.
+				start := time.Now()
+				waitStatusFor(t, m.store, s.Task, store.TaskIdle, time.Minute)
+				t.Logf("%s: recorded trial completed in %s", s.Kind, time.Since(start).Round(time.Millisecond))
+			} else {
+				waitStatus(t, m.store, s.Task, store.TaskIdle)
+			}
 		}
 	}
 	return r

@@ -84,3 +84,17 @@ func TestPreferComponentWithinAuthorizedProjectHits(t *testing.T) {
 		t.Error("no exact component, lost fallback")
 	}
 }
+
+func TestPastedIssuePrioritizesComponentOverIncidentalTypes(t *testing.T) {
+	goals := []struct{ project, goal, criteria, component string }{
+		{"hugo", "修复 gohugoio/hugo #15499。transform.Unmarshal 产生 map[string]string，merge 时反射报错", "同名键的 map[string]string 在 merge 时应覆盖", "merge"},
+		{"pytest", "修复 pytest-dev/pytest #14800。pytest_fixture_setup 钩子调用 fixture 报错", "fixture 的跳过不影响其他参数", "fixture"},
+		{"django", "修复 Django ticket #37604。listurls 的 admin 路径和普通函数", "管理站点和普通实例的路径都应含类名", "listurls"},
+	}
+	for _, tc := range goals {
+		q := ProjectPlan(NewWorkspace("node", tc.project, "/repo"), tc.goal, tc.goal, tc.criteria)
+		if q.HistoryTerm() != tc.component {
+			t.Errorf("got %q, want %q", q.HistoryTerm(), tc.component)
+		}
+	}
+}

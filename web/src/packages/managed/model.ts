@@ -40,7 +40,7 @@ export type Run = Progress & Demand & {
   control_files?: string[];
   predecessor?: string; retries: number;
 };
-export type Reference = {id: string; updated: number; origin: "workspace" | "saved" | "linked"; title: string; source: string; text: string};
+export type Reference = {id: string; updated: number; origin: "workspace" | "saved" | "linked"; development_only?: boolean; title: string; source: string; text: string};
 export type Batch = {project_id: string; revision: number; demands: Demand[]; fingerprint?: string; with_knowledge?: boolean; selected?: string[][]};
 export type Preview = {project: Project; demands: Demand[]; base: string; max_items: number; max_repairs: number; fingerprint: string; knowledge?: Reference[][]};
 export type Dashboard = {as_of: number; projects: Project[]; runs: Card[]; targets: Choice[]; can_manage: boolean; knowledge_preview?: boolean};

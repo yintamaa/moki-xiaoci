@@ -124,6 +124,37 @@ func TestRegressionMissingReworkIsBounded(t *testing.T) {
 	}
 }
 
+func TestInterruptedControlNeedsNewCompleteRun(t *testing.T) {
+	for _, tc := range []struct {
+		status, evidence string
+		repair           bool
+	}{
+		{"reproduced", "TestMerge 同名键应该保留后值，旧代码访问字符串触发 panic", true},
+		{"blocked", "TestMerge 运行环境中断", false},
+		{"reproduced", "未确认是否触发 TestMerge 原问题", false},
+	} {
+		r := comparison(t)
+		post := regression.Inspect("--- PASS: TestMerge (0.0s)\n--- PASS: TestNext (0.0s)\nPASS\nok pkg", 0)
+		post.Args = []string{"go", "test", "-v"}
+		r.Step().Observation = &post
+		result(&r, decision(&r, "pass"))
+		pre := regression.Inspect("--- FAIL: TestMerge (0.0s)\npanic: reflect\nFAIL pkg\nFAIL", 1)
+		pre.Args = post.Args
+		r.Step().Observation = &pre
+		result(&r, fmt.Sprintf(`{"status":%q,"version":"candidate","evidence":%q}`, tc.status, tc.evidence))
+		if tc.repair {
+			if r.Repairs != 1 || r.Step().Kind != Execute || !strings.Contains(r.Prompt(), "TestMerge") || !strings.Contains(r.Prompt(), "保留诊断") {
+				t.Fatal("missing targeted rework", r.Problem)
+			}
+		} else if r.State != Blocked || r.Repairs != 0 {
+			t.Error("replayed unconfirmed failure", r.State, r.Problem)
+		}
+		if r.Evidence() == nil {
+			t.Error("accepted partial run")
+		}
+	}
+}
+
 func TestExternalTasksAreNeverReplayed(t *testing.T) {
 	r := fixed(t)
 	r.Project.Check = "platform@1"
@@ -143,6 +174,27 @@ func TestExternalTasksAreNeverReplayed(t *testing.T) {
 	r.Project.Mode = Report
 	if r.WantsControl() {
 		t.Fatal("report")
+	}
+}
+
+func TestIssueSymptomsRequestAControlWithoutAPrescribedFix(t *testing.T) {
+	r := fixed(t)
+	r.Title, r.Criteria = "", "行为符合预期"
+	for _, tc := range []struct {
+		goal  string
+		needs bool
+	}{
+		{"pytest #15605。大整数比较抛出 OverflowError", true},
+		{"Ticket 37578 date math is incorrect", true},
+		{"https://github.com/example/demo/issues/1234 参数丢失", true},
+		{"#12 支持另一个主题", false},
+		{"为 #123tools 增加错误说明", false},
+		{"更新错误说明", false},
+	} {
+		r.Goal = tc.goal
+		if r.WantsControl() != tc.needs {
+			t.Error(tc)
+		}
 	}
 }
 
@@ -232,8 +284,16 @@ func TestExpectedNestedSkipIsNotOmittedOuterTest(t *testing.T) {
 	if err := r.coverage(Test, text); err != nil {
 		t.Error(err)
 	}
+	named := "1. 新增 test_hook_failure[skipped] 回归用例通过，首参数保留 dependency skipped 跳过原因，后续两个参数通过。\n2. 首参数异常后，下一例返回 two。"
+	if err := r.coverage(Test, named); err != nil {
+		t.Error("test parameter and expected diagnostic are not a skipped test", err)
+	}
 	for _, other := range []string{
 		text + " 1 skipped", text + " 未执行测试。",
+		strings.Replace(named, "回归用例通过", "skipped", 1),
+		strings.Replace(named, "dependency", "2", 1),
+		strings.Replace(named, "跳过原因", "实际缺少证据", 1),
+		strings.Replace(named, "skipped]", "skipped]，结果未验证", 1),
 		strings.Replace(text, "内层", "最终", 1),
 		strings.Replace(text, "内层", "", 1),
 	} {
