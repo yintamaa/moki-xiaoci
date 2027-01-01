@@ -28,14 +28,15 @@ var managedID = regexp.MustCompile("^mj-[a-z0-9]{20,48}$")
 // The sender can name an authorized workspace and an opaque run, never a
 // destination. Path, Worktree, Base and Head are equality preconditions.
 type ManagedRequest struct {
-	Target   managed.Target `json:"target"`
-	Mode     string         `json:"mode"`
-	Action   string         `json:"action"`
-	ID       string         `json:"id"`
-	Base     string         `json:"base,omitempty"`
-	Head     string         `json:"head,omitempty"`
-	Trial    string         `json:"trial,omitempty"`
-	Expected []string       `json:"expected,omitempty"`
+	Target          managed.Target `json:"target"`
+	Mode            string         `json:"mode"`
+	Action          string         `json:"action"`
+	ID              string         `json:"id"`
+	Base            string         `json:"base,omitempty"`
+	Head            string         `json:"head,omitempty"`
+	Trial           string         `json:"trial,omitempty"`
+	Expected        []string       `json:"expected,omitempty"`
+	ExpectedRuntime string         `json:"expected_runtime,omitempty"`
 }
 type ManagedReceipt struct {
 	ID            string          `json:"id"`

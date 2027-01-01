@@ -2,11 +2,14 @@ package recorder
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yintamaa/life-agent/pkg/regression"
 )
@@ -163,5 +166,105 @@ func TestRecorderIsolationAndOnceOnly(t *testing.T) {
 	}
 	if _, err = r.Read(); err == nil {
 		t.Fatal("stale receipt")
+	}
+}
+func TestRuntimeDifferencesAreLocalAndSpecific(t *testing.T) {
+	if os.PathSeparator != '/' {
+		t.Skip("POSIX fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("LANG", "private-language")
+	t.Setenv("PYTHONPATH", "private-input")
+	t.Setenv("TZ", "first-private-zone")
+	t.Setenv("UNRELATED_TOKEN", "not-in-record")
+	const job = "same-release"
+	var cache Comparisons
+	run := func(id, base string) regression.Observation {
+		t.Helper()
+		summary := "echo '2 passed in 0.01s'"
+		var argv []string
+		if base != "" {
+			summary = "echo '1 failed, 1 passed in 0.01s'\nexit 1"
+			argv = []string{"./test"}
+		}
+		if err := os.WriteFile("test", []byte("#!/bin/sh\n"+summary+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		r, err := cache.Prepare(dir, argv, id, base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		folder := r.Dir
+		defer func() {
+			if err := r.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(folder); !os.IsNotExist(err) {
+				t.Fatal("diagnostic files kept")
+			}
+		}()
+		if _, err := Run(t.Context(), []string{filepath.Base(folder), "--", "./test"}, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.root.Lstat("local.key"); !os.IsNotExist(err) {
+			t.Fatal("key left in directory")
+		}
+		o, err := r.Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(o)
+		for _, s := range []string{"private", "not-in-record", "UNRELATED_TOKEN", "local.key"} {
+			if bytes.Contains(b, []byte(s)) {
+				t.Fatal("exposed local data")
+			}
+		}
+		for _, v := range cache.recent {
+			for _, m := range v.marks {
+				if bytes.Contains(b, []byte(m)) {
+					t.Fatal("exposed per-setting mark")
+				}
+			}
+		}
+		p, e := regression.ReadObservation(b)
+		if e != nil || !slices.Equal(p.RuntimeDelta, o.RuntimeDelta) {
+			t.Fatal(e)
+		}
+		return o
+	}
+	a := run(job, "")
+	t.Setenv("TZ", "other-private-zone")
+	t.Setenv("UNRELATED_TOKEN", "changed")
+	b := run(job, a.RuntimeID)
+	if !slices.Equal(b.RuntimeDelta, []string{"TZ"}) {
+		t.Fatal(b.RuntimeDelta)
+	}
+	err := regression.Compare(a, b)
+	if err == nil || !strings.Contains(err.Error(), "TZ") || strings.Contains(err.Error(), "LANG") || strings.Contains(err.Error(), "private") {
+		t.Fatal(err)
+	}
+	t.Setenv("PYTHONPATH", "other-input")
+	if d := run(job, a.RuntimeID).RuntimeDelta; !slices.Equal(d, []string{"PYTHONPATH", "TZ"}) {
+		t.Fatal(d)
+	}
+	for _, x := range []struct{ id, base string }{{"different-job", a.RuntimeID}, {job, "wrong-candidate"}} {
+		c := run(x.id, x.base)
+		if len(c.RuntimeDelta) > 0 || regression.Compare(a, c) == nil {
+			t.Fatal("mixed two runs")
+		}
+	}
+	v := cache.recent[job]
+	v.at = time.Now().Add(-2 * time.Hour)
+	cache.recent[job] = v
+	if c := run(job, a.RuntimeID); len(c.RuntimeDelta) > 0 || regression.Compare(a, c) == nil {
+		t.Fatal("stale evidence")
+	}
+	if len(cache.recent) != 0 {
+		t.Fatal("stale entries retained")
+	}
+	a = run(job, "")
+	if err := regression.Compare(a, run(job, a.RuntimeID)); err != nil || len(cache.recent) != 0 {
+		t.Fatal(err)
 	}
 }

@@ -11,7 +11,6 @@ import (
 	"github.com/yintamaa/life-agent/pkg/agent"
 	"github.com/yintamaa/life-agent/pkg/checkout"
 	"github.com/yintamaa/life-agent/pkg/managed"
-	"github.com/yintamaa/life-agent/pkg/regression/recorder"
 )
 
 const EvRegression = "regression"
@@ -45,7 +44,7 @@ func (n *Node) runTrial(ctx context.Context, req TurnReq, rt agent.Runtime, spec
 	} else if spec.Workdir != candidate.Dir || ws.Path == candidate.Dir {
 		return errors.New("测试必须在候选副本进行")
 	}
-	r, err := recorder.Prepare(spec.Workdir, q.Expected)
+	r, err := n.trials.Prepare(spec.Workdir, q.Expected, q.ID+"\x00"+q.Head, q.ExpectedRuntime)
 	if err != nil {
 		return errors.New("无法准备本次测试记录，请检查隔离目录的写权限")
 	}
@@ -63,7 +62,7 @@ func (n *Node) runTrial(ctx context.Context, req TurnReq, rt agent.Runtime, spec
 	if control != nil {
 		instruction = "数组已经包含完整测试命令。逐字使用相同参数，在当前对照目录直接执行。旧版返回非零可能是预期行为，核对失败用例和实际异常。"
 	}
-	spec.Prompt += fmt.Sprintf("\n\n本轮必须通过执行节点的测试记录器运行一次回归用例，命令参数数组为 %s。%s 使用项目指定的本地环境。环境赋值放在记录器前，不临时切换解释器或测试选项。记录器向你显示测试输出，并记录命令参数、退出码、执行数量和部分测试设置的变量名与合并摘要，不记录变量值。保留原生审批，不得传入凭据、脚本片段或触发外部操作。禁止直接读写记录目录。缺少权限、工具不支持或未取得测试摘要时请返回 blocked。", args, instruction)
+	spec.Prompt += fmt.Sprintf("\n\n本轮必须通过执行节点的测试记录器运行一次回归用例，命令参数数组为 %s。%s 使用项目指定的本地环境。涉及安装包、源码目录或子进程时，请核对实际加载的实现来自当前副本。导入了其他版本或因运行器超时缺少结果时，说明原因并返回 blocked，不算作复现。环境赋值放在记录器前，不临时切换解释器或测试选项。记录器向你显示测试输出，并记录命令参数、退出码、执行数量和部分测试设置的变量名与合并摘要，不记录变量值。节点可在本机临时比对差异项，只向工作台报告名称。保留原生审批，不得传入凭据、脚本片段或触发外部操作。禁止直接读写记录目录。缺少权限、工具不支持或未取得测试摘要时请返回 blocked。", args, instruction)
 	if err = rt.Run(ctx, spec, emit); err != nil {
 		return err
 	}

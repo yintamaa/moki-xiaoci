@@ -8,7 +8,7 @@ import (
 )
 
 func TestRecordedDependencyRootsAndTestSettings(t *testing.T) {
-	for _, key := range []string{"DENO_DIR", "DENO_NO_UPDATE_CHECK", "NO_COLOR", "PYTHONHASHSEED", "GOMODCACHE"} {
+	for _, key := range []string{"DENO_DIR", "DENO_NO_UPDATE_CHECK", "NO_COLOR", "PYTHONHASHSEED", "GOMODCACHE", "PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX"} {
 		build := func(dir, value string) Observation {
 			o := Observation{Args: []string{"tester"}, Suite: "tap", Total: 1}
 			o.Runtime("tester", dir, func(name string) (string, bool) { return value, name == key })
@@ -24,7 +24,7 @@ func TestRecordedDependencyRootsAndTestSettings(t *testing.T) {
 		if _, err := ReadObservation(body); err != nil || strings.Contains(string(body), "first") {
 			t.Error(key, err)
 		}
-		if key == "DENO_DIR" || key == "GOMODCACHE" {
+		if key == "DENO_DIR" || key == "GOMODCACHE" || key == "PYTHONPYCACHEPREFIX" {
 			other := t.TempDir()
 			a, b = build(root, filepath.Join(root, "deps")), build(other, filepath.Join(other, "deps"))
 			if a.RuntimeID != b.RuntimeID {
@@ -81,6 +81,23 @@ func TestObservationWireCompatibility(t *testing.T) {
 	}
 }
 
+func TestSameNameMismatchListsOnlyRecordedSettings(t *testing.T) {
+	a := Observation{Args: []string{"tests"}, Suite: "pytest", Total: 1}
+	dir := t.TempDir()
+	get := func(v string) func(string) (string, bool) {
+		return func(k string) (string, bool) { return v, k == "LANG" || k == "PYTHONPATH" }
+	}
+	a.Runtime("tests", dir, get("private-left"))
+	b := a
+	b.Exit = 1
+	b.Failed = 1
+	b.Runtime("tests", dir, get("private-right"))
+	err := Compare(a, b)
+	if err == nil || !strings.Contains(err.Error(), "PYTHONPATH") || !strings.Contains(err.Error(), "LANG") || strings.Contains(err.Error(), "private-") || strings.Contains(err.Error(), "TZ") {
+		t.Fatalf("not actionable: %v", err)
+	}
+}
+
 func TestRuntimeDriftDiagnostics(t *testing.T) {
 	base := Observation{Args: []string{"tester"}, Suite: "pytest", Total: 2}
 	candidate, control := base, base
@@ -106,5 +123,32 @@ func TestRuntimeDriftDiagnostics(t *testing.T) {
 	control.Environment = []string{"unexpected-name"}
 	if err := Compare(candidate, control); err == nil || strings.Contains(err.Error(), "unexpected-name") {
 		t.Errorf("only list known environment keys: %v", err)
+	}
+}
+func TestRuntimeDiagnosticsCannotWeakenComparison(t *testing.T) {
+	a := Observation{Args: []string{"runner"}, Suite: "pytest", Total: 1}
+	a.Runtime("runner", t.TempDir(), func(k string) (string, bool) { return "fixture", k == "LANG" || k == "TZ" })
+	b := a
+	b.Exit = 1
+	b.Failed = 1
+	for _, d := range [][]string{{"LANG", "TZ"}, {"LANG", "extra-field"}, {"LANG", "LANG"}, {"another/private/program"}, {"TZ", "program"}} {
+		b.RuntimeDelta = d
+		raw, _ := json.Marshal(b)
+		if _, err := ReadObservation(raw); err == nil {
+			t.Error("unexpected diagnostic accepted", d)
+		}
+	}
+	b.RuntimeDelta = []string{"TZ"}
+	if Compare(a, b) == nil {
+		t.Fatal("inconsistent receipt ignored")
+	}
+	b.RuntimeID = strings.Repeat("8", 64)
+	b.RuntimeDelta = []string{"program"}
+	if err := Compare(a, b); err == nil || !strings.Contains(err.Error(), "程序路径") || strings.Contains(err.Error(), "TZ") {
+		t.Error(err)
+	}
+	a.RuntimeDelta = []string{"program"}
+	if a.Green() {
+		t.Fatal("candidate with control-only details")
 	}
 }

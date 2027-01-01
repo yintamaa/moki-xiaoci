@@ -32,6 +32,7 @@ import (
 	"github.com/yintamaa/life-agent/pkg/agent"
 	"github.com/yintamaa/life-agent/pkg/approval"
 	"github.com/yintamaa/life-agent/pkg/localproc"
+	"github.com/yintamaa/life-agent/pkg/regression/recorder"
 	"github.com/yintamaa/life-agent/pkg/scheduler"
 	"github.com/yintamaa/life-agent/pkg/sessionproject"
 	"github.com/yintamaa/life-agent/pkg/workspace"
@@ -220,6 +221,7 @@ type Node struct {
 	models     modelCache
 	agyModels  agyCache
 	hints      hintCache
+	trials     recorder.Comparisons
 	infoMu     sync.Mutex
 	info       *Info
 	toolMu     sync.Mutex

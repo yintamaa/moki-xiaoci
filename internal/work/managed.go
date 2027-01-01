@@ -99,6 +99,7 @@ func managedRequest(r *managed.Run, action string) node.ManagedRequest {
 			q.Trial = managed.ControlTest
 			if step := r.Previous(managed.Test); step != nil && step.Observation != nil {
 				q.Expected = step.Observation.Args
+				q.ExpectedRuntime = step.Observation.RuntimeID
 			}
 		}
 	}

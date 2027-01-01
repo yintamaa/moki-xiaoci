@@ -16,16 +16,17 @@ import (
 // Observation contains test counts, not a transcript. The test framework
 // and exit status must agree. "Skipped" never counts as an executed case.
 type Observation struct {
-	Args        []string `json:"args"`
-	RuntimeID   string   `json:"runtime_id,omitempty"`
-	Environment []string `json:"environment,omitempty"`
-	Exit        int      `json:"exit"`
-	Suite       string   `json:"suite"`
-	Total       int      `json:"total"`
-	Failed      int      `json:"failed"`
-	Skipped     int      `json:"skipped,omitempty"`
-	CaseSet     string   `json:"case_set,omitempty"`
-	Interrupted bool     `json:"interrupted,omitempty"`
+	Args         []string `json:"args"`
+	RuntimeID    string   `json:"runtime_id,omitempty"`
+	Environment  []string `json:"environment,omitempty"`
+	RuntimeDelta []string `json:"runtime_delta,omitempty"` // Diagnostic names only, never evidence of a match.
+	Exit         int      `json:"exit"`
+	Suite        string   `json:"suite"`
+	Total        int      `json:"total"`
+	Failed       int      `json:"failed"`
+	Skipped      int      `json:"skipped,omitempty"`
+	CaseSet      string   `json:"case_set,omitempty"`
+	Interrupted  bool     `json:"interrupted,omitempty"`
 }
 
 var (
@@ -201,7 +202,7 @@ func pythonOrJS(out Observation, summary string) Observation {
 }
 
 func (o Observation) Green() bool {
-	return o.Exit == 0 && !o.Interrupted && o.Suite != "" && o.Total > 0 && o.Failed == 0 && len(o.Args) > 0
+	return o.Exit == 0 && len(o.RuntimeDelta) == 0 && !o.Interrupted && o.Suite != "" && o.Total > 0 && o.Failed == 0 && len(o.Args) > 0
 }
 
 func (o Observation) Summary() string {
@@ -223,6 +224,9 @@ func Compare(candidate, control Observation) error {
 	}
 	if !slices.Equal(candidate.Environment, control.Environment) || candidate.RuntimeID != control.RuntimeID {
 		return runtimeMismatch(candidate, control)
+	}
+	if len(control.RuntimeDelta) != 0 {
+		return errors.New("环境差异明细和摘要不一致，请重新核对两次测试")
 	}
 	if control.Interrupted && candidate.Suite == "go" && control.Suite == "go" && control.Exit == 1 && control.Failed > 0 {
 		return ErrInterrupted

@@ -112,6 +112,30 @@ func TestGenericOutcomesKeepTheSubject(t *testing.T) {
 	}
 }
 
+func TestPreserveSpecificSubjectsInManagedIssues(t *testing.T) {
+	ws := NewWorkspace("node", "repo", "/repo")
+	q := ProjectPlan(ws, "", "自定义头像或 custom badge，并添加回归用例", "边界值和异常组，保留 customFlag")
+	for _, s := range []string{"边界值", "异常组", "badge", "customflag"} {
+		if !slices.Contains(q.Trigrams, s) {
+			t.Errorf("lost %s", s)
+		}
+	}
+	for _, s := range []string{"自定义", "归用例", "custom"} {
+		if slices.Contains(q.Trigrams, s) {
+			t.Errorf("generic modifier matched %s", s)
+		}
+	}
+	if !slices.Contains(q.Pairs, Pair{"头像", true}) {
+		t.Fatal(q)
+	}
+	for _, s := range []string{"异常", "边界", "返回"} {
+		q := ProjectPlan(ws, "", s, "")
+		if !slices.Contains(q.Pairs, Pair{s, true}) {
+			t.Errorf("explicit topic %s", s)
+		}
+	}
+}
+
 func TestIssueDatesArentSearchTerms(t *testing.T) {
 	q := ProjectPlan(NewWorkspace("node", "django", "/repo"), "timesince", "Django ticket #37578 2023-01-29 到 2024-03-13", "timeuntil depth=3")
 	if !slices.Contains(q.Trigrams, "timesince") || !slices.Contains(q.Trigrams, "timeuntil") {
@@ -142,6 +166,23 @@ func TestPreferComponentWithinAuthorizedProjectHits(t *testing.T) {
 	}
 	if got := q.ProjectHits([]Hit{incidental, rule}); len(got) != 2 {
 		t.Error("no exact component, lost fallback")
+	}
+}
+
+func TestSpecificAPISubjectBeforeWeakLinks(t *testing.T) {
+	ws := NewWorkspace("node", "repo", "/repo")
+	q := ProjectPlan(ws, "encodeVarint 边界", "修复 encodeVarint 的写入", "覆盖非零偏移")
+	noise := Hit{Knowledge: Knowledge{Title: "下载", State: "linked", Body: "repo 配置和默认值"}}
+	part := Hit{Knowledge: Knowledge{Title: "索引", State: "linked", Body: strings.Repeat("repo default ", 72) + "encoding/varint.ts"}, Passage: "…repo"}
+	full := Hit{Knowledge: Knowledge{Title: "接口", State: "linked", Body: "encodeVarint"}}
+	if got := q.ProjectHits([]Hit{noise, part}); !slices.Contains(q.Trigrams, "varint") || !slices.Equal(got, []Hit{part}) || !strings.Contains(q.Passage(part), "varint.ts") {
+		t.Errorf("fallback %v %v", q.Trigrams, got)
+	}
+	if got := q.ProjectHits([]Hit{noise, part, full}); !slices.Equal(got, []Hit{full}) {
+		t.Errorf("exact API first: %v", got)
+	}
+	if got := q.ProjectHits([]Hit{noise, noise, noise}); len(got) > 1 {
+		t.Error("weak references filled the prompt")
 	}
 }
 

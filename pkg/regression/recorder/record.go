@@ -21,8 +21,9 @@ import (
 // A recorder exists only for the duration of one worker turn in its
 // authorized checkout. The Hub has no endpoint for launching a command.
 type Recorder struct {
-	Dir  string
-	root *os.Root
+	Dir     string
+	root    *os.Root
+	compare func(*regression.Observation)
 }
 
 var name = regexp.MustCompile(`^\.moki-check-[0-9]+$`)
@@ -63,8 +64,11 @@ func (r *Recorder) Close() error {
 func (r *Recorder) Read() (regression.Observation, error) {
 	data, err := read(r.root, "result.json")
 	o, parseErr := regression.ReadObservation(data)
-	if err != nil || parseErr != nil || o.RuntimeID == "" || validate(o.Args) != nil {
+	if err != nil || parseErr != nil || len(o.RuntimeDelta) != 0 || o.RuntimeID == "" || validate(o.Args) != nil {
 		return regression.Observation{}, errors.New("没有取得本次测试命令的有效回执，请用当前节点给出的记录命令运行用例")
+	}
+	if r.compare != nil {
+		r.compare(&o)
 	}
 	return o, nil
 }
@@ -126,6 +130,7 @@ func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 		return 2, errors.New("本次测试已经启动或无法保存回执，请勿重复执行")
 	}
 	defer f.Close()
+	key := takeLocalKey(root)
 	var log capture
 	cmd := toolcmd.CommandContext(ctx, argv[0], argv[1:]...)
 	wd, err := os.Getwd()
@@ -145,7 +150,10 @@ func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 		o = regression.Inspect(string(log.data), code)
 	}
 	o.Args = argv
-	o.Runtime(cmd.Path, wd, os.LookupEnv)
+	if marks := o.RuntimeMarks(cmd.Path, wd, os.LookupEnv, key); len(marks) > 0 {
+		local, _ := json.Marshal(marks)
+		_ = root.WriteFile("local.json", local, 0600)
+	}
 	if err = json.NewEncoder(f).Encode(o); err != nil {
 		return 2, err
 	}

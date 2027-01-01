@@ -1,6 +1,7 @@
 package regression
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -20,10 +21,11 @@ var testSettings = []string{
 	"GOWORK", "GOFLAGS", "GOOS", "GOARCH", "CGO_ENABLED",
 	"NODE_ENV", "NODE_PATH", "RUSTFLAGS", "TZ", "LANG", "LC_ALL",
 	"DENO_DIR", "DENO_NO_UPDATE_CHECK", "NO_COLOR", "PYTHONHASHSEED", "GOMODCACHE",
+	"PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX",
 }
 
-// Name only settings whose presence differs. A matching key set and a
-// different combined digest do not identify which value or executable changed.
+// Prefer differences in presence, then the local recorder's comparison.
+// The combined ID alone can only suggest which settings to check.
 func runtimeMismatch(candidate, control Observation) error {
 	if candidate.RuntimeID == "" || control.RuntimeID == "" {
 		return errors.New("测试环境记录版本不一致，请更新执行节点并在同一版本重新运行候选和旧版测试")
@@ -40,13 +42,48 @@ func runtimeMismatch(candidate, control Observation) error {
 	if len(changes) != 0 {
 		return fmt.Errorf("候选和旧版的测试环境不一致，%s。请在项目测试约定中统一设置后重新核对", strings.Join(changes, "，"))
 	}
-	return errors.New("候选和旧版的测试程序或环境不一致，已记录的变量名相同。请核对实际程序路径、变量值和项目测试约定后重试")
+	var keys, diff []string
+	if slices.Contains(control.RuntimeDelta, "program") {
+		diff = append(diff, "程序路径")
+	}
+	for _, key := range testSettings {
+		if slices.Contains(candidate.Environment, key) && slices.Contains(control.Environment, key) {
+			keys = append(keys, key)
+			if slices.Contains(control.RuntimeDelta, key) {
+				diff = append(diff, key)
+			}
+		}
+	}
+	if len(diff) > 0 {
+		return fmt.Errorf("候选和旧版的测试环境不一致。执行节点发现 %s 不同，请统一设置后重新对照，不要填写凭据", strings.Join(diff, "、"))
+	}
+	check := "实际程序路径"
+	if len(keys) > 0 {
+		check += "及 " + strings.Join(keys, "、")
+	}
+	return fmt.Errorf("候选和旧版的测试程序或环境不一致，已记录的变量名相同。无法确定具体差异项，请核对%s，统一测试约定后重新对照", check)
 }
 
 // Runtime records which settings were present, plus a single digest of
 // their values and the selected executable path. This detects drift, not
 // a proof of identical binaries, dependencies or runtime behavior.
 func (o *Observation) Runtime(program, dir string, lookup func(string) (string, bool)) {
+	o.RuntimeMarks(program, dir, lookup, nil)
+}
+
+// RuntimeMarks optionally makes short-lived, keyed comparison marks for
+// the recorder on this machine. Mark zero covers the executable. Remaining
+// marks correspond to Environment, in order. Do not send them to the Hub.
+func (o *Observation) RuntimeMarks(program, dir string, lookup func(string) (string, bool), localKey []byte) []string {
+	var marks []string
+	mark := func(k, v string) {
+		if len(localKey) == 0 {
+			return
+		}
+		m := hmac.New(sha256.New, localKey)
+		fmt.Fprintf(m, "%s\x00%s", k, v)
+		marks = append(marks, hex.EncodeToString(m.Sum(nil)))
+	}
 	relative := func(p string) string {
 		if filepath.IsAbs(p) {
 			if r, err := filepath.Rel(dir, p); err == nil && filepath.IsLocal(r) {
@@ -56,7 +93,10 @@ func (o *Observation) Runtime(program, dir string, lookup func(string) (string, 
 		return p
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "1\x00%s\x00", relative(program))
+	program = relative(program)
+	fmt.Fprintf(h, "1\x00%s\x00", program)
+	mark("program", program)
+	o.RuntimeDelta = nil
 	o.Environment = nil
 	for _, key := range testSettings {
 		value, set := lookup(key)
@@ -65,7 +105,7 @@ func (o *Observation) Runtime(program, dir string, lookup func(string) (string, 
 		}
 		o.Environment = append(o.Environment, key)
 		switch key {
-		case "DENO_DIR", "GOMODCACHE":
+		case "DENO_DIR", "GOMODCACHE", "PYTHONPYCACHEPREFIX":
 			value = relative(value)
 		case "PYTHONPATH", "NODE_PATH", "VIRTUAL_ENV", "GOWORK":
 			// Both isolated checkouts are the same logical project root.
@@ -75,9 +115,11 @@ func (o *Observation) Runtime(program, dir string, lookup func(string) (string, 
 			}
 			value = strings.Join(list, string(filepath.ListSeparator))
 		}
+		mark(key, value)
 		fmt.Fprintf(h, "%s=%s\x00", key, value)
 	}
 	o.RuntimeID = hex.EncodeToString(h.Sum(nil))
+	return marks
 }
 
 // ReadObservation rejects ambiguous or incomplete wire data before zero
@@ -103,12 +145,25 @@ func ReadObservation(data []byte) (Observation, error) {
 			return Observation{}, invalid
 		}
 	}
-	if fields["runtime_id"] != nil || fields["environment"] != nil {
+	if fields["runtime_id"] != nil || fields["environment"] != nil || fields["runtime_delta"] != nil {
 		if id, err := hex.DecodeString(o.RuntimeID); err != nil || len(id) != sha256.Size {
 			return Observation{}, invalid
 		}
 		remaining := testSettings
 		for _, k := range o.Environment {
+			i := slices.Index(remaining, k)
+			if i < 0 {
+				return Observation{}, invalid
+			}
+			remaining = remaining[i+1:]
+		}
+	}
+	if fields["runtime_delta"] != nil {
+		if len(o.RuntimeDelta) == 0 {
+			return Observation{}, invalid
+		}
+		remaining := append([]string{"program"}, o.Environment...)
+		for _, k := range o.RuntimeDelta {
 			i := slices.Index(remaining, k)
 			if i < 0 {
 				return Observation{}, invalid

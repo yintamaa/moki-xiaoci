@@ -58,8 +58,9 @@ func (h *hintCache) projectHints(ctx context.Context, dir, query, project string
 	if err != nil || (!st.IsDir() && !st.Mode().IsRegular()) {
 		return ""
 	}
-	// Bound the entire search, including one optional index lookup.
-	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	// Root verification, listing and the optional grep can require three
+	// process launches. Share one budget, still bounded by the caller.
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	if _, err = checkout.Root(ctx, dir); err != nil {
 		return ""

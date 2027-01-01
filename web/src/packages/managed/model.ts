@@ -31,7 +31,7 @@ export type Step = {
   version?: string; started?: number; ended?: number; operation?: string; next?: number;
   observation?: {
     args: string[]; exit: number; suite: string; total: number; failed: number; skipped?: number;
-    case_set?: string; runtime_id?: string; environment?: string[];
+    case_set?: string; runtime_id?: string; environment?: string[]; runtime_delta?: string[];
   };
   lesson?: string;
 };

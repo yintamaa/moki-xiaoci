@@ -51,6 +51,10 @@ var issueSymbol = regexp.MustCompile(`(?:__|--)[a-z][a-z0-9_-]+`)
 
 var skipKnowledge = regexp.MustCompile(`(?i)(?:不用(?:查|引用|参考)?|别用|不要(?:使用|查|用|引用|参考)|不(?:查|用|引用|参考|使用)|跳过|忽略)(?:任何|已有|项目|之前的|自动)*(?:知识库|项目知识|记忆)|\b(?:skip|ignore|without|do not use|don't use) (?:the |project )*knowledge base\b`)
 
+// Prefer the named API. If the index only lists the file, a qualified
+// verb such as encodeVarint or encode_varint still names its subject.
+var namedAPI = regexp.MustCompile(`\b(?i:encode|decode|parse|format|read|write|load|save|render|validate)([A-Z][A-Za-z0-9]{4,47}|_[A-Za-z0-9]{5,47})\b`)
+
 // ProjectPlan is a preview query, not a grant. Trust only the configured
 // target and give acceptance criteria a turn even after a long goal.
 func ProjectPlan(ws Workspace, title, goal, criteria string) Query {
@@ -82,6 +86,17 @@ func ProjectPlan(ws Workspace, title, goal, criteria string) Query {
 			q.components = ids[:1]
 		}
 	}
+	if len(q.components) > 0 {
+		for _, match := range namedAPI.FindAllStringSubmatch(text, 16) {
+			if strings.EqualFold(match[0], q.components[0]) {
+				q.componentSubject = strings.ToLower(strings.TrimPrefix(match[1], "_"))
+				if !slices.Contains(q.Trigrams, q.componentSubject) {
+					q.Trigrams = append(q.Trigrams, q.componentSubject)
+				}
+				break
+			}
+		}
+	}
 	return q
 }
 
@@ -107,7 +122,7 @@ func (q Query) ProjectHits(hits []Hit) []Hit {
 	if len(q.components) == 0 && q.HistorySymbol == "" {
 		return hits
 	}
-	var saved, selected, others []Hit
+	var saved, selected, related, others []Hit
 	var history, exact *Hit
 	primary := q.HistoryTerm()
 	for _, h := range hits {
@@ -130,6 +145,9 @@ func (q Query) ProjectHits(hits []Hit) []Hit {
 			}
 			continue
 		}
+		if q.componentSubject != "" && strings.Contains(text, q.componentSubject) {
+			related = append(related, h)
+		}
 		others = append(others, h)
 		if literal {
 			selected = append(selected, h)
@@ -149,9 +167,50 @@ func (q Query) ProjectHits(hits []Hit) []Hit {
 		saved = append(saved, *history)
 	}
 	if len(selected) == 0 && history == nil {
-		return append(saved, others...)
+		if len(related) > 0 {
+			return append(saved, related...)
+		}
+		// One incidental word should not use all five reference slots.
+		return append(saved, others[:min(1, len(others))]...)
 	}
 	return append(saved, selected...)
+}
+
+var shortSubject = regexp.MustCompile(`^(?:修复|检查|排查|调整|修改|改进|优化|核对|查看|处理|测试)?([\p{L}\p{N}]{2})$`)
+
+// ProjectRelevant adds a precision check only to automatically accepted
+// lessons. An isolated two-letter topic is intentional. Inside a longer
+// request, require a more specific phrase or two distinct matches.
+func (q Query) ProjectRelevant(h Hit, exact bool, text string) bool {
+	if !h.Relevant {
+		return q.WorkspaceDefault(h)
+	}
+	if exact || h.Kind != "经验" || h.Binding == "" || !strings.HasPrefix(h.Slot, "lesson/") {
+		return true
+	}
+	body := strings.ToLower(h.Body)
+	const particles = "的了与和或在时"
+	for _, term := range q.Trigrams {
+		if utf8.RuneCountInString(strings.Trim(term, particles)) >= 3 && strings.Contains(body, term) {
+			return true
+		}
+	}
+	hits := 0
+	for _, p := range q.Pairs {
+		if strings.Trim(p.Text, particles) != p.Text || !strings.Contains(body, p.Text) {
+			continue
+		}
+		hits++
+		if hits >= 2 {
+			return true
+		}
+		for _, word := range strings.Fields(text) {
+			if m := shortSubject.FindStringSubmatch(strings.Trim(word, "。！？,，.?!")); m != nil && strings.EqualFold(m[1], p.Text) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // WorkspaceDefault recognizes explicit, broadly applicable conventions.
@@ -175,6 +234,11 @@ var latinWord = regexp.MustCompile(`[a-zA-Z0-9]+`)
 // Keep the subject in "边界值符合预期" and all original acceptance text.
 var genericOutcome = regexp.MustCompile(`(?:行为|结果|输出|功能)?(?:符合预期|与预期一致)|(?:测试|用例)(?:全部|均|都)?通过|\b(?:works? as expected|(?:all )?tests? pass(?:ed)?)\b`)
 
+// Modifiers common to unrelated development tasks can create multiple
+// overlapping matches ("自定", "定义", "自定义"). Split before tokenizing,
+// without touching API names or the user's original instructions.
+var genericModifier = regexp.MustCompile(`自定义|回归(?:用例|测试)|\bcustom\b`)
+
 // The FTS index accepts a longer phrase as a sequence of trigrams. Query
 // "printing" as a unit instead of matching every unrelated word ending in
 // "ing". Give each field a bounded share, including the end of a long brief.
@@ -187,12 +251,21 @@ func (q *Query) addProjectTerms(field string) {
 	}
 	text := strings.ToLower(strings.Join(words, " "))
 	text = genericOutcome.ReplaceAllString(text, " ")
+	if genericModifier.FindString(text) != text {
+		text = genericModifier.ReplaceAllString(text, " ")
+	}
 	terms, pairs := 0, 0
 	add := func(word string) {
 		if strings.Trim(word, "0123456789") == "" || strings.EqualFold(word, q.Projects[0]) {
 			return // dates, sample inputs and the repository name dominate large changelogs
 		}
 		switch word {
+		case "增加", "新增", "修改", "保留", "保持", "原有", "现有", "返回", "边界", "异常":
+			// Prefer the surrounding subject (异常组, 误差边界). A standalone
+			// two-character request still counts as an explicit topic.
+			if word != text {
+				return
+			}
 		case "true", "false", "fix", "bug", "dev", "issue", "ticket", "tests", "修复", "回归":
 			return
 		case "完成", "需要", "一个", "这个", "项目", "测试", "工作", "验证", "检查", "通过", "进行", "要求", "使用", "可以", "是否", "相关", "所有", "实现", "支持",
@@ -244,7 +317,10 @@ func (q Query) Passage(hit Hit) string {
 		return hit.Body
 	}
 	lower := strings.ToLower(hit.Body)
-	for _, term := range q.components {
+	for _, term := range append(slices.Clone(q.components), q.componentSubject) {
+		if term == "" {
+			continue
+		}
 		if i := strings.Index(lower, term); i >= 0 {
 			at := utf8.RuneCountInString(lower[:i])
 			if at > 300 {

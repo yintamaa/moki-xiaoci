@@ -106,6 +106,9 @@ test("a blocked local comparison offers a fresh pair only for different environm
   const control = {kind:"control",state:"failed",version:"v",observation:{runtime_id:"b"}};
   const r = {project:emptyProject(),state:"blocked",head:"v",steps:[test,control],current:1,control_files:["case.py"]};
   assert.equal(needsRetest(r),true);
+  const detail = {...control,observation:{runtime_id:"b",environment:["TZ"],runtime_delta:["TZ"]}};
+  assert.equal(needsRetest({...r,steps:[test,detail]}),true);
+  assert.equal(needsRetest({...r,steps:[test,{...detail,observation:{...detail.observation,runtime_id:"a"}}]}),false);
   for (const changed of [{head:"old"},{reference:"existing"},{project:{...emptyProject(),check:"provider"}},
     {steps:[test,{...control,observation:test.observation}]},{current:0},{state:"running"},{control_files:[]}])
     assert.equal(needsRetest({...r,...changed}),false);

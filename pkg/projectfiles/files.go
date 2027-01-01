@@ -220,7 +220,7 @@ func addPathHints(text string, files []string, buckets map[string][]ranked) {
 	terms := make(map[string]bool)
 	for label, words := range map[string]string{
 		"断言": "assert assertion", "差异": "diff", "比较": "compare", "序列": "sequence",
-		"文本": "text", "字符": "text", "缓存": "cache", "路由": "route router",
+		"文本": "text", "字符": "text", "中文": "text", "对齐": "align", "缓存": "cache", "路由": "route router",
 		"解析": "parse parser", "配置": "config", "重试": "retry", "超时": "timeout",
 		"查询": "query", "过滤": "filter", "排序": "sort", "上传": "upload", "下载": "download",
 		"编码": "encode encoder", "解码": "decode decoder", "序列化": "serialize serializer",
@@ -230,6 +230,12 @@ func addPathHints(text string, files []string, buckets map[string][]ranked) {
 				terms[word] = true
 			}
 		}
+	}
+	if (terms["compare"] || terms["assertion"]) && strings.Contains(text, "[") && strings.Contains(text, "]") {
+		terms["sequence"] = true
+	}
+	if terms["compare"] && terms["text"] && strings.Contains(text, "差异") {
+		terms["assertion"] = true
 	}
 	if len(terms) == 0 {
 		return

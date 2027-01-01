@@ -78,6 +78,7 @@ type Query struct {
 	Trigrams          []string
 	HistorySymbol     string // Repeated literal in a managed issue, punctuation intact.
 	components        []string
+	componentSubject  string
 	Pairs             []Pair
 }
 

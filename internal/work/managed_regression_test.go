@@ -125,6 +125,9 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 			cmd := exec.CommandContext(ctx, exe, append([]string{"-test.run=^TestManagedRecorderChild$", "--"}, prefix[2:]...)...)
 			cmd.Dir = s.Workdir
 			cmd.Env = append(cmd.Environ(), "MOKI_TEST_RECORDER=local", "GORACE=atexit_sleep_ms=0")
+			if drift {
+				cmd.Env = append(cmd.Env, "TZ=standard-zone")
+			}
 			if drift && commands.Load() == 2 {
 				// On the effective assertion, vary only the candidate's environment.
 				cmd.Env = append(cmd.Env, "TZ=isolated-candidate-zone")
@@ -179,7 +182,7 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 	wantCommands := int32(4)
 	if drift {
 		blocked := managedUntil(t, m, rows[0].ID, managed.Blocked)
-		if blocked.Step().Kind != managed.ControlTest || !strings.Contains(blocked.Problem, "环境") || commands.Load() != 4 {
+		if blocked.Step().Kind != managed.ControlTest || !strings.Contains(blocked.Problem, "环境") || !strings.Contains(blocked.Problem, "TZ") || strings.Contains(blocked.Problem, "isolated-candidate-zone") || commands.Load() != 4 {
 			t.Fatal(blocked.Problem)
 		}
 		deliver := filepath.Join(blocked.Directory, "calc.py")

@@ -29,6 +29,18 @@ func TestIssueInChineseWithoutSourceIdentifiers(t *testing.T) {
 	}
 }
 
+func TestNarrowComparisonHintsInLargeDirectories(t *testing.T) {
+	files := []string{"src/compare/_compare_set.py", "src/compare/_compare_any.py", "src/compare/_compare_map.py", "src/compare/_compare_bytes.py", "src/compare/compare_text.py", "src/compare/compare_sequence.py", "tests/test_assertion.py"}
+	for _, q := range []struct{ goal, file string }{
+		{"修复中文字符比较时标记偏移", "src/compare/compare_text.py"},
+		{"相等断言比较 [1,2] 与 [1,3,2]，补回归测试", "src/compare/compare_sequence.py"},
+	} {
+		if got := Suggest(q.goal, files); !slices.Contains(got, q.file) {
+			t.Errorf("missing %s: %v", q.file, got)
+		}
+	}
+}
+
 func TestClassCoversModuleAndImplementationVariants(t *testing.T) {
 	for _, ext := range []string{"cjs", "mts", "cts", "cc", "cxx", "hpp", "mm", "m", "sql"} {
 		if Class("lib/cache."+ext) != "source" || Class("tests/cache."+ext) != "test" || Class("vendor/cache."+ext) != "" {

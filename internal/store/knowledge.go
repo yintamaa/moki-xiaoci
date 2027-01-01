@@ -280,7 +280,7 @@ func knowledgeHits(ctx context.Context, db recordReader, text string, plan memor
 			return nil, err
 		}
 		h.Relevant = plan.Match(h, exact, partial)
-		if preview && !h.Relevant && !plan.WorkspaceDefault(h) {
+		if preview && !plan.ProjectRelevant(h, exact, text) {
 			continue
 		}
 		h.InPrompt = h.Automatic && h.Body == strings.TrimSpace(text)

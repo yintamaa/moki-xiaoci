@@ -178,6 +178,72 @@ func TestManagedKnowledgeGenericAcceptanceIsNotATopic(t *testing.T) {
 	}
 }
 
+func TestManagedKnowledgeNeedsSubjectBeyondCommonModifier(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	p := managed.Project{Mode: managed.Git, Target: managed.Target{Node: "mac", Workspace: "repo", Path: "/a/repo"}}
+	ws := memory.NewWorkspace(p.Node, p.Workspace, p.Path)
+	c, ok := memory.ReviewedLesson("approx 的自定义整数转换可能返回异常值，增加误差边界和极值回归测试。", ws)
+	if !ok {
+		t.Fatal("invalid fixture")
+	}
+	if _, err := s.Learn(ctx, "review", c); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		goal string
+		want int
+	}{
+		{"自定义换肤组件与配色", 0},
+		{"为壁纸增加回归测试", 0},
+		{"修复布局异常", 0},
+		{"浮点舍入的误差边界", 1},
+		{"自定义整数转换", 1},
+		{"改进 approx", 1},
+	} {
+		got, err := s.ManagedKnowledge(ctx, p, managed.Demand{Goal: tc.goal})
+		if err != nil || len(got) != tc.want {
+			t.Errorf("%s: got %d, %v", tc.goal, len(got), err)
+		}
+	}
+}
+
+func TestManagedReviewNeedsMoreThanAnIncidentalPair(t *testing.T) {
+	s, ctx := newStore(t), t.Context()
+	p := managed.Project{Mode: managed.Git, Target: managed.Target{Node: "mac", Workspace: "repo", Path: "/a/repo"}}
+	ws := memory.NewWorkspace(p.Node, p.Workspace, p.Path)
+	c, ok := memory.ReviewedLesson("在闰年二月计算日期，注意显示精度与输入类型的影响。", ws)
+	if !ok {
+		t.Fatal("invalid fixture")
+	}
+	if _, err := s.Learn(ctx, "review", c); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		goal string
+		want int
+	}{
+		{"修复通知栏显示错误", 0},
+		{"覆盖不同类型的耳机", 0},
+		{"闰年", 1},
+		{"检查二月", 1},
+		{"修复日期精度", 1},
+		{"计算日期", 1},
+	} {
+		got, err := s.ManagedKnowledge(ctx, p, managed.Demand{Goal: tc.goal})
+		if err != nil || len(got) != tc.want {
+			t.Errorf("%s: got %d, %v", tc.goal, len(got), err)
+		}
+	}
+	// Manually recorded knowledge is still eligible on a partial match.
+	if _, err := s.SaveKnowledge(ctx, Knowledge{Project: "repo", Kind: "经验", Title: "页面主题", Body: "显示精度随界面调整", State: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ManagedKnowledge(ctx, p, managed.Demand{Goal: "修复通知栏显示错误"})
+	if err != nil || len(got) != 1 || got[0].Title != "页面主题" {
+		t.Fatal(got, err)
+	}
+}
+
 func TestManagedKnowledgeLongCriteriaAndTail(t *testing.T) {
 	s, ctx := newStore(t), t.Context()
 	p := managed.Project{Target: managed.Target{Node: "node", Workspace: "repo", Path: "/path"}}
