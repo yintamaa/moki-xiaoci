@@ -106,10 +106,15 @@ const (
 	controlOwner    = `(?:后续步骤|下一步|独立步骤|指定对照步骤)`
 	assignedControl = `(?:旧版|基线)(?:(?:实际)?(?:对照|执行)|实测)(?:按节点分工)?(?:由` + controlOwner + `(?:执行|验证)|留给` + controlOwner + `)`
 	scopeEnd        = `[ \t]*(?:[。；;]|$)`
+	// An explicit refusal to predict the old result also identifies the
+	// omitted run. Never discard an unqualified "did not run" or a
+	// claim about tests for the candidate.
+	noPrediction = `(?:` + withSubject + `|` + noControl + `(?:对照)?)` + separator +
+		`不(?:推断|推测|假设)(?:其结果|(?:旧版|基线)(?:结果|会失败))`
 )
 
 var (
-	deferredControl = regexp.MustCompile(scopeStart + `(?:` + assignedControl + separator + `)?` + notRunBaseline + scopeEnd)
+	deferredControl = regexp.MustCompile(scopeStart + `(?:` + assignedControl + separator + `)?(?:` + notRunBaseline + `|` + noPrediction + `)` + scopeEnd)
 	testsOnlyScope  = regexp.MustCompile(scopeStart + notRunBaseline + `(?:[，,]不(?:推断|假设)(?:旧版|旧实现|基线)会失败)?` + scopeEnd)
 )
 

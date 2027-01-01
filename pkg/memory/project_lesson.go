@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/yintamaa/life-agent/pkg/projectfiles"
@@ -45,18 +46,25 @@ func (q Query) matchesLesson(text, body string) bool {
 	for i, w := range ids {
 		ids[i] = historyKey(w)
 	}
-	if q.componentSubject != "" && slices.Contains(ids, q.componentSubject) {
-		return true
-	}
 	var project string
 	if len(q.Projects) == 1 {
 		project = q.Projects[0]
 	}
-	// Keep the spelling until after checking explicit API names. In an
-	// English sentence a class name is as specific as in a short query.
-	for _, name := range compoundID.FindAllString(text, 4) {
-		if len(name) <= 48 && !strings.EqualFold(name, project) && slices.Contains(ids, historyKey(strings.ToLower(name))) {
+	var clues []string
+	detailed := detailedIssue(text)
+	if q.componentSubject != "" && slices.Contains(ids, q.componentSubject) {
+		if !detailed {
 			return true
+		}
+		clues = append(clues, q.componentSubject)
+	}
+	// A complete API spelling suffices in a short question. For longer
+	// issues the same spelling participates in the clue check below.
+	if !detailed {
+		for _, name := range compoundID.FindAllString(text, 4) {
+			if len(name) <= 48 && !strings.EqualFold(name, project) && slices.Contains(ids, historyKey(strings.ToLower(name))) {
+				return true
+			}
 		}
 	}
 	text = genericOutcome.ReplaceAllString(strings.ToLower(text), " ")
@@ -71,7 +79,6 @@ func (q Query) matchesLesson(text, body string) bool {
 		}
 	}
 	names := lessonID.FindAllString(text, 48)
-	var clues []string
 	var platform bool
 	for _, w := range names {
 		key := historyKey(w)
@@ -85,12 +92,13 @@ func (q Query) matchesLesson(text, body string) bool {
 		if key == w && !slices.Contains(q.Trigrams, w) {
 			continue
 		}
-		if len(key) >= 4 && (len(names) == 1 || strings.HasPrefix(strings.TrimSpace(text), w) || strings.Contains(text, "."+w) || key == q.HistoryTerm()) {
+		if !detailed && len(key) >= 4 && (len(names) == 1 || strings.HasPrefix(strings.TrimSpace(text), w) ||
+			strings.Contains(text, "."+w) || key == q.HistoryTerm()) {
 			return true
 		}
 		clues = append(clues, w)
 	}
-	if platform && len(clues) > 0 {
+	if !detailed && platform && len(clues) > 0 {
 		return true
 	}
 	// An issue about one API shouldn't pick up another API's lesson
@@ -99,6 +107,19 @@ func (q Query) matchesLesson(text, body string) bool {
 		return false
 	}
 	return corroboratedLesson(text, body, clues)
+}
+
+// A named component can be the entire topic of a short follow-up.
+// Longer descriptions often concern a different behavior of that same
+// component. Count the shared name as one clue and look for another.
+func detailedIssue(text string) bool {
+	chars := 0
+	for _, r := range text {
+		if unicode.Is(unicode.Han, r) {
+			chars++
+		}
+	}
+	return chars >= 20 || len(strings.Fields(text)) >= 10
 }
 
 func shortLessonSubject(body, subject string) bool {
@@ -130,7 +151,7 @@ func corroboratedLesson(text, body string, clues []string) bool {
 				continue
 			}
 			switch word {
-			case "检查", "通过", "验证", "测试", "回归", "保留", "返回", "保持", "避免", "处理", "成功", "失败",
+			case "行为", "检查", "通过", "验证", "测试", "回归", "保留", "返回", "保持", "避免", "处理", "成功", "失败",
 				"断言", "不能", "消息", "提示", "结果", "修改", "输入", "输出", "调用", "覆盖":
 				continue
 			}
@@ -142,6 +163,14 @@ func corroboratedLesson(text, body string, clues []string) bool {
 		for _, b := range clues[:i] {
 			j := strings.Index(text, b)
 			if strings.Contains(a, b) || strings.Contains(b, a) {
+				continue
+			}
+			// An identifier touching a Han phrase still supplies two
+			// distinct clues. Parts of a qualified name do not.
+			if (a[0] < utf8.RuneSelf) != (b[0] < utf8.RuneSelf) {
+				return true
+			}
+			if strings.Contains(text, a+"."+b) || strings.Contains(text, b+"."+a) {
 				continue
 			}
 			// Two pieces of a single compound in the query also count once.

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yintamaa/life-agent/pkg/agentjson"
+	"github.com/yintamaa/life-agent/pkg/evidence"
 )
 
 // ReviewProof holds the reviewer's checks, never the execution records.
@@ -139,29 +140,44 @@ func (reply reviewReply) proof() (*ReviewProof, string, error) {
 // rework or acceptance, even if a later field looks like a valid decision.
 var reviewObjection = regexp.MustCompile(`(?i)"status"\s*:\s*"(?:blocked|rework)"|\bREVIEW_BLOCK\b`)
 
-func possibleObjection(text string) bool {
-	if reviewObjection.MatchString(text) {
+func possibleObjection(text string, fields map[string]json.RawMessage) bool {
+	if reviewObjection.MatchString(text) || fields == nil && evidence.CurrentMismatch(text) {
 		return true
 	}
-	// A syntactically valid object may have escaped keys, wrong types or
-	// extra fields. This second read is only used to preserve a veto.
-	var fields map[string]json.RawMessage
-	var verdict string
-	return agentjson.DecodeReply(text, &fields) == nil && json.Unmarshal(fields["status"], &verdict) == nil &&
-		(verdict == "blocked" || verdict == "rework")
+	// Check actual findings even when the status says pass. A probe can
+	// describe the hypothetical defect the reviewer is trying to rule out.
+	var verdict, body, lesson string
+	if json.Unmarshal(fields["status"], &verdict) == nil && (verdict == "blocked" || verdict == "rework") ||
+		json.Unmarshal(fields["evidence"], &body) == nil && evidence.CurrentMismatch(body) ||
+		json.Unmarshal(fields["lesson"], &lesson) == nil && evidence.CurrentMismatch(lesson) {
+		return true
+	}
+	var checks []struct{ Observed, Lesson string }
+	if json.Unmarshal(fields["checks"], &checks) != nil {
+		return evidence.CurrentMismatch(string(fields["checks"]))
+	}
+	for _, c := range checks {
+		if evidence.CurrentMismatch(c.Observed) || evidence.CurrentMismatch(c.Lesson) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Run) invalidDecision(text string, err error, now time.Time) {
 	if r.Step().Kind == Review {
-		if possibleObjection(text) {
-			r.Block("复核回执含受阻或返工意见，需核对原件和回执后再继续。"+err.Error(), now)
+		// Read the fields independently so an unrelated format error
+		// cannot erase an objection. This fallback can never approve.
+		var fields map[string]json.RawMessage
+		decoded := agentjson.DecodeReply(text, &fields) == nil
+		if possibleObjection(text, fields) {
+			r.Block("复核回执含受阻、返工或与通过结论冲突的发现，需核对原件和回执后再继续。"+err.Error(), now)
 			return
 		}
 		// Unknown fields or missing item checks must not turn a concrete
 		// disagreement into an automatic second chance to approve.
-		var fields map[string]json.RawMessage
 		var check BehaviorCheck
-		if agentjson.DecodeReply(text, &fields) == nil && json.Unmarshal(fields["preserved"], &check) == nil {
+		if decoded && json.Unmarshal(fields["preserved"], &check) == nil {
 			if _, conflict := check.render(); errors.Is(conflict, errChangedBehavior) {
 				r.Block(conflict.Error(), now)
 				return

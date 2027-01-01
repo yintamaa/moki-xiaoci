@@ -12,14 +12,19 @@ func TestControlDisclosureDoesNotExcuseOmissions(t *testing.T) {
 	const scope = "旧版实际对照按节点分工由后续步骤执行，本轮未运行旧版。"
 	const assigned = "旧版执行由独立步骤验证，本轮未运行旧版。"
 	const deferred = "旧版实测留给指定对照步骤，本轮未运行旧版。"
+	const reserved = "未运行旧版，不推测其结果。"
 	const answer = proof + scope
 	r := comparison(t)
-	if r.coverage(Test, answer) == nil {
+	if r.coverage(Test, answer) == nil || r.coverage(Test, proof+reserved) == nil {
 		t.Fatal("missing machine observation")
 	}
 	r.Step().Observation = sample(false)
 	for _, bad := range []string{
-		scope, "1. " + scope,
+		scope, "1. " + scope, reserved, "1. " + reserved,
+		proof + "未运行旧版及候选，不推测其结果。",
+		proof + "未运行旧版，不推断本版结果。",
+		proof + "未运行旧版，不推测其结果，候选未通过。",
+		proof + reserved + "关键用例未执行。",
 		assigned, deferred, "1. " + deferred, "全部通过。" + scope,
 		"未修改交付文件，未执行旧版对照。", "未执行旧版对照，未修改项目文件。",
 		proof + "本轮未运行旧版兼容测试。",
@@ -42,7 +47,9 @@ func TestControlDisclosureDoesNotExcuseOmissions(t *testing.T) {
 		}
 	}
 	for _, valid := range []string{
-		answer, proof + assigned, proof + deferred,
+		answer, proof + assigned, proof + deferred, proof + reserved,
+		proof + "本轮未运行旧版，不推测其结果。",
+		proof + "未执行基线对照，不推断基线会失败。",
 		proof + "未修改交付文件，未执行旧版对照。",
 		proof + "未运行旧版对照，未修改项目文件。",
 		proof + "未实际执行基线对照。",
@@ -53,13 +60,13 @@ func TestControlDisclosureDoesNotExcuseOmissions(t *testing.T) {
 			t.Error(valid, err)
 		}
 	}
-	if r.coverage(Review, answer) == nil {
+	if r.coverage(Review, answer) == nil || r.coverage(Review, proof+reserved) == nil {
 		t.Error("overrode independent review")
 	}
 	q := r
 	q.TestOnlyFiles = q.ControlFiles
 	q.ControlFiles = nil
-	if q.coverage(Test, answer) == nil {
+	if q.coverage(Test, answer) == nil || q.coverage(Test, proof+reserved) == nil {
 		t.Error("no comparison scheduled")
 	}
 	q = r

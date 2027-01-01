@@ -15,7 +15,7 @@ import (
 var (
 	zeroCount = regexp.MustCompile(`(?i)\b0 (?:tests? )?(?:failed|skipped|pending|blocked)\b`)
 	ordinal   = regexp.MustCompile(`^\s*([0-9]+)\s*[.、)）:：]\s*`)
-	negative  = regexp.MustCompile(`(?i)REVIEW_BLOCK|未(?:能|曾|实际|完成)?(?:验证|核实|核查|复核|测试|执行|运行|覆盖|通过|达标|解决)|尚未完成|没有(?:验证|核实|运行|执行|测试|通过)|无法(?:确认|验证|核实|执行|测试)|证据不足|(?:仍|还|测试|编译|验收|复核|用例)(?:然)?失败|不(?:通过|达标|符合要求)|待(?:补测|确认|验证|核实)|缺少(?:证据|测试)|跳过(?:了)?(?:本项|测试|验证)|\b(?:not (?:yet )?(?:run|tested|verified|checked|covered|implemented|fixed|passing)|untested|unverified|unresolved|blocked|pending|skipped|todo|tests? failed|[1-9][0-9]* failed)\b`)
+	negative  = regexp.MustCompile(`(?i)未(?:能|曾|实际|完成)?(?:验证|核实|核查|复核|测试|执行|运行|覆盖|通过|达标|解决)|尚未完成|没有(?:验证|核实|运行|执行|测试|通过)|无法(?:确认|验证|核实|执行|测试)|证据不足|(?:仍|还|测试|编译|验收|复核|用例)(?:然)?失败|不(?:通过|达标|符合要求)|待(?:补测|确认|验证|核实)|缺少(?:证据|测试)|跳过(?:了)?(?:本项|测试|验证)|\b(?:not (?:yet )?(?:run|tested|verified|checked|covered|implemented|fixed|passing)|untested|unverified|unresolved|blocked|pending|skipped|todo|tests? failed|[1-9][0-9]* failed)\b`)
 )
 
 // Concrete rejects a restated verdict or explicit uncertainty. Be careful not
@@ -39,12 +39,22 @@ func Concrete(text string) bool {
 
 // Anchor mismatches to a present-tense subject. The same symptoms on the
 // baseline may be the expected outcome of a successful regression check.
-var currentConflict = regexp.MustCompile(`(?i)(?:候选|当前|本版|新版|新实现|实测)(?:版本|实现|代码|补丁|结果|输出)?[ \t]*(?:仍然?|依然|还是)?(?:与预期不(?:符|一致)|不符合验收(?:标准|要求)|(?:能|可|可以)?复现(?:了)?原(?:问题|错误|缺陷)|未修复原(?:问题|错误|缺陷)|(?:会)?抛出未处理(?:的)?异常)|\b(?:(?:the )?(?:candidate|new version) still (?:fails|reproduces (?:the )?(?:bug|issue))|actual (?:result|output) does not match (?:the )?expected)\b`)
+var currentConflict = regexp.MustCompile(`(?i)REVIEW_BLOCK|(?:候选|当前|本版|新版|新实现|实测)(?:版本|实现|代码|补丁|结果|输出)?[ \t]*` +
+	`(?:(?:仍然?|依然|还是)(?:会)?(?:失败|出错|未通过|报错|崩溃)|` +
+	`(?:仍然?|依然|还是)?(?:与预期不(?:符|一致)|不符合验收(?:标准|要求)|(?:能|可|可以)?复现(?:了)?原(?:问题|错误|缺陷)|未修复原(?:问题|错误|缺陷)|(?:会)?抛出未处理(?:的)?异常))|` +
+	`\b(?:(?:the )?(?:candidate|new version) still (?:fails|reproduces (?:the )?(?:bug|issue))|actual (?:result|output) does not match (?:the )?expected)\b`)
+
+// CurrentMismatch identifies an explicit finding about the current result.
+// Unlike Conflict it does not include missing details or an unrun check.
+// A contradictory finding must survive an otherwise retryable format error.
+func CurrentMismatch(text string) bool {
+	return currentConflict.MatchString(text)
+}
 
 func Conflict(text string) bool {
 	text = zeroCount.ReplaceAllString(text, "")
 	text = strings.ReplaceAll(text, "输入不符合要求时", "输入非法时")
-	return negative.MatchString(text) || currentConflict.MatchString(text)
+	return negative.MatchString(text) || CurrentMismatch(text)
 }
 
 var (

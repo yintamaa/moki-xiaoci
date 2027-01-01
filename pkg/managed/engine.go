@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yintamaa/life-agent/pkg/agentjson"
+	"github.com/yintamaa/life-agent/pkg/evidence"
 )
 
 type item struct {
@@ -269,6 +270,10 @@ func (r *Run) Result(text string, now time.Time) {
 			d, err = ReadDecision(text, r.Head, operation)
 		}
 		if err == nil && d.Status == "pass" && s.Kind != Receipt {
+			if s.Kind == Review && evidence.CurrentMismatch(lesson) {
+				r.Block("复核经验与通过结论冲突，请核对原件和回执", now)
+				return
+			}
 			err = r.coverage(s.Kind, d.Evidence)
 		}
 		if err != nil {
@@ -426,8 +431,13 @@ func (r *Run) checkEvidence() (*Step, error) {
 				return nil, err
 			}
 		}
-		if s.Kind == Review && s.Lesson != "" && lesson == nil {
-			lesson = &r.Steps[i]
+		if s.Kind == Review && s.Lesson != "" {
+			if evidence.CurrentMismatch(s.Lesson) {
+				return nil, errors.New("复核经验与通过结论冲突，请核对原件和回执")
+			}
+			if lesson == nil {
+				lesson = &r.Steps[i]
+			}
 		}
 		need--
 	}

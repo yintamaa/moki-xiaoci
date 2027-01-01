@@ -29,6 +29,8 @@ func TestReviewEvidenceIsScopedToOriginal(t *testing.T) {
 		"REVIEW_PASS\n1. 翻页读取第 2 页\n2. 未运行测试",
 		"REVIEW_PASS\n1. 翻页读取第 2 页\n2. 翻页读取第 2 页。",
 		"REVIEW_PASS\n1. 翻页读取第 2 页\n2. REVIEW_BLOCK",
+		"REVIEW_PASS\n1. 翻页读取第 2 页\n2. 返回 2 条\nLESSON: 当前版本仍能复现原问题",
+		"REVIEW_PASS\n1. 读到第 2 页\n2. 返回 2 条\nLESSON: REVIEW_BLOCK",
 		"REVIEW_BLOCK\n1. 找不到产物\n2. 只有自述",
 	} {
 		if reviewEvidence(raw, 2) == nil {

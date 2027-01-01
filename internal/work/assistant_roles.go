@@ -135,7 +135,10 @@ func reviewEvidence(result string, count int) error {
 	if !ok || strings.TrimSpace(verdict) != "REVIEW_PASS" || count < 1 {
 		return errors.New("复核缺少明确结论或逐项依据，请按原标准重新复核")
 	}
-	body, _, _ = reviewContent(body)
+	body, lesson, _ := reviewContent(body)
+	if evidence.CurrentMismatch(lesson) {
+		return errors.New("复核经验与通过结论冲突，请核对原件和回执")
+	}
 	return evidence.Numbered(count, body)
 }
 

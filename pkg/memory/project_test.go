@@ -6,6 +6,31 @@ import (
 	"testing"
 )
 
+func TestLongIssueAboutAnotherBehaviorOfTheSameAPI(t *testing.T) {
+	ws := NewWorkspace("mac", "mathlib", "/checkout")
+	h := Hit{Knowledge: Knowledge{Kind: "经验", State: "active", Project: ws.Name,
+		Body: "numbers.approx 的绝对容差比较要保留大整数精度，校验浮点转换的边界。"},
+		Binding: ws.Key, Slot: "lesson/approx", Relevant: true}
+	for _, tc := range []struct {
+		issue string
+		want  bool
+	}{
+		{"再查 numbers.approx。", true},
+		{"numbers.approx 返回的字典差异没有对齐，请修正两行文本的缩进和换行。", false},
+		{"Adjust how numbers.approx displays the difference between mappings in a nested error report", false},
+		{"请检查 numbers.approx 在精度很低的容差设置下还能否正确比较。", true},
+		{"数字类型比较有问题。请排查 numbers.approx大整数转成浮点数时为什么丢精度。", true},
+	} {
+		q := ProjectPlan(ws, "", tc.issue, "")
+		if q.ProjectRelevant(h, false, tc.issue) != tc.want {
+			t.Error(tc.issue)
+		}
+		if !q.ProjectRelevant(h, true, tc.issue) {
+			t.Fatal("exact title no longer selects the lesson")
+		}
+	}
+}
+
 func TestProjectLessonNeedsAnIndependentSubject(t *testing.T) {
 	ws := NewWorkspace("node", "sample", "/repo")
 	h := Hit{Knowledge: Knowledge{Kind: "经验", State: "active", Project: ws.Name,

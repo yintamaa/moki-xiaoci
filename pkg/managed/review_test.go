@@ -107,6 +107,43 @@ func TestItemizedReviewReceipt(t *testing.T) {
 	}
 }
 
+func TestReviewMismatchIsNotAFormatRetry(t *testing.T) {
+	const finding = "候选仍能复现原问题，文件名相同会覆盖原件"
+	contradiction := strings.Replace(compatibilityReview, "核对已有路径和写入逻辑，两版都只保留原始内容", finding, 1)
+	for _, v := range []string{
+		contradiction,
+		strings.Replace(contradiction, `"checks"`, `"extra":true,"checks"`, 1),
+		strings.Replace(contradiction, "候选", `\u5019\u9009`, 1),
+		strings.Replace(contradiction, finding, "the candidate still fails on a second import", 1),
+		strings.Replace(compatibilityReview, `"checks"`, `"lesson":"本版仍会抛出未处理异常","checks"`, 1),
+		strings.Replace(compatibilityReview, `"item":1`, `"item":1,"lesson":"实际检查中当前版本未修复原问题"`, 1),
+		`{"status":"pass","version":"candidate","evidence":"当前版本与预期不符"}`,
+	} {
+		r := reviewed(t)
+		result(&r, v)
+		if r.State != Blocked || r.Step().State != "failed" || r.FormatRetries != 0 ||
+			r.Step().Task == "" || r.Step().Lesson != "" || r.Evidence() == nil {
+			t.Errorf("lost contrary finding: %s", v)
+		}
+	}
+	// An input describing a hypothetical error is not itself an observation.
+	// The malformed receipt still needs a fresh review before it can pass.
+	r := reviewed(t)
+	result(&r, `{"status":"pass","checks":[{"probe":"如果当前版本与预期不符会怎样"}]}`)
+	if r.State != Running || r.FormatRetries != 1 || r.Evidence() == nil || strings.Contains(r.Prompt(), "会怎样") {
+		t.Fatal("a hypothetical probe became a verdict or leaked into retry")
+	}
+	result(&r, compatibilityReview)
+	if err := r.Evidence(); err != nil {
+		t.Fatal(err)
+	}
+	// Acceptance must recheck both reviews, including records from older hubs.
+	r.Previous(Review).Lesson = finding
+	if r.Evidence() == nil {
+		t.Fatal("contradictory lesson survived final verification")
+	}
+}
+
 func TestReworkGetsIndependentCompatibilityReview(t *testing.T) {
 	r := comparison(t)
 	runTests := func() {
