@@ -33,8 +33,14 @@ func Concrete(text string) bool {
 	return !Conflict(text)
 }
 
+// Anchor mismatches to a present-tense subject. The same symptoms on the
+// baseline may be the expected outcome of a successful regression check.
+var currentConflict = regexp.MustCompile(`(?i)(?:候选|当前|本版|新版|新实现|实测)(?:版本|实现|代码|补丁|结果|输出)?[ \t]*(?:仍然?|依然|还是)?(?:与预期不(?:符|一致)|不符合验收(?:标准|要求)|(?:能|可|可以)?复现(?:了)?原(?:问题|错误|缺陷)|未修复原(?:问题|错误|缺陷)|(?:会)?抛出未处理(?:的)?异常)|\b(?:(?:the )?(?:candidate|new version) still (?:fails|reproduces (?:the )?(?:bug|issue))|actual (?:result|output) does not match (?:the )?expected)\b`)
+
 func Conflict(text string) bool {
-	return negative.MatchString(zeroCount.ReplaceAllString(text, ""))
+	text = zeroCount.ReplaceAllString(text, "")
+	text = strings.ReplaceAll(text, "输入不符合要求时", "输入非法时")
+	return negative.MatchString(text) || currentConflict.MatchString(text)
 }
 
 var (

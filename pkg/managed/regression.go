@@ -49,15 +49,19 @@ var (
 	// Counts outside an assertion must still contradict a blanket pass.
 	assertedArgs  = regexp.MustCompile(`(?i)(?:断言[ \t]*|\bassert_outcomes\([ \t]*)(?:skipped\s*=\s*[1-9][0-9]*\s*[,，、]\s*passed\s*=\s*[1-9][0-9]*|passed\s*=\s*[1-9][0-9]*\s*[,，、]\s*skipped\s*=\s*[1-9][0-9]*)\b`)
 	skipType      = regexp.MustCompile(`(?:捕获|包含|抛出|继承|except|raise|pytest\.)[ \t]*Skipped\b|\bSkipped[ \t]*(?:属于|继承自|是子类)`)
+	skipSubject   = regexp.MustCompile(`(?i)其中[ \t]*skipped[ \t]*调用[ \t]*pytest\.skip\b`)
 	skipParameter = regexp.MustCompile(`(?i)\b(?:test_[a-z0-9_]+\[[a-z_-]*\bskipped\b[a-z_-]*\]|fixture:skipped\b)`)
 	skipMessage   = regexp.MustCompile(`(?i)((?:保留|显示|断言|核对)[ \t]*[a-z_][a-z_ -]{0,50} )skipped([ \t]*(?:的)?(?:跳过原因|消息|提示|信息))`)
 	// A literal diagnostic checked by a nested test can itself end in
 	// "skipped". Leave the surrounding assertions and findings intact.
-	skipDiagnostic = regexp.MustCompile(`(?i)((?:要求|断言|预期)[^。；;\n]{0,30}跳过[^。；;\n]{0,30}(?:匹配|比对)[ \t]*[a-z_][a-z_-]{0,48} )skipped\b`)
+	skipDiagnostic = regexp.MustCompile(`(?i)((?:要求|断言|预期)[^。；;\n]{0,30}跳过[^。；;\n]{0,30}(?:匹配|比对|原因)[ \t]*[a-z_][a-z_-]{0,48} )skipped\b`)
 	unreproduced   = regexp.MustCompile(`(?i)(?:未|没(?:有)?|无法|不能)(?:能|实际|成功)?(?:复现|重现|确认|证明|执行|运行)|证据不足|无关(?:失败|错误)|\b(?:unrelated failure|not (?:reproduced|confirmed|run)|inconclusive|could not reproduce)\b`)
-	reviewScope    = regexp.MustCompile(`本(?:节点|次|轮|人|复核)|只读(?:代码|审查|复核)|按(?:分工|职责|复核节点限制)|由专门步骤核验|(?i)\b(?:I|read.only reviewer)\b`)
-	noRerun        = regexp.MustCompile(`未(?:再|另行|重复|自行)?(?:执行|运行|重跑)测试|(?i)\bdid not (?:re)?run (?:the )?tests\b`)
-	oldFailure     = regexp.MustCompile(`(?i)(旧(?:版|代码|实现)|基线|原实现|\b(?:old|baseline)\b)([^。；，,;\n]{0,120}?)(测试失败|用例失败|\b(?:tests? failed|[1-9][0-9]* failed)\b)`)
+	reviewScope    = regexp.MustCompile(`本(?:节点|次|轮|人|复核)|只读(?:代码|审查|复核|节点分工)|按(?:分工|职责|复核节点限制)|静态(?:核对|复核|检查|分析|审查)|实现推演|由(?:系统独立|专门)步骤核验|(?i)\b(?:I|read.only reviewer)\b`)
+	// The reviewer may describe their own method, never excuse an actual
+	// runner omission. Require a first-person subject or a separate clause.
+	noRerun        = regexp.MustCompile(`(?:^|[，,（(；;：:]|本人|本次|本轮|本节点|按分工|职责|只读复核|(?:只读|节点|复核){1,3}(?:分工|要求|约束|限制))[ \t]*未(?:实际|再|另行|重复|自行)?(?:执行|运行|重跑)(?:测试|代码|单测)?(?:[，,）)；;]|$)|(?i)\b(?:I|read.only reviewer) did not (?:re)?run (?:the )?tests\b`)
+	runnerOmission = regexp.MustCompile(`(?:候选|外层|执行节点|运行器|项目测试|测试记录|实际用例|本版|测试套件)[^。；;\n]{0,40}未(?:实际|再|另行|重复|自行)?(?:执行|运行|重跑)`)
+	oldFailure     = regexp.MustCompile(`(?i)(旧(?:版|代码|实现)|基线|原实现|\b(?:old|baseline)\b)([^。；，,;\n]{0,120}?)(测试失败|用例失败|\b(?:setup|teardown)\b[ \t]*尚未执行|\b(?:tests? failed|[1-9][0-9]* failed)\b)`)
 	currentFinding = regexp.MustCompile(`(?i)候选|交付|新版|新实现|当前|更新后|修复后|仍|还是|依然|但|而|复核|\b(?:new|current|candidate|still|but)\b`)
 )
 
@@ -87,6 +91,11 @@ func (r *Run) coverage(kind, text string) error {
 				line = skipType.ReplaceAllString(line, "异常类型")
 				// An explicit test ID or expected skip message describes
 				// the behavior under test. Keep adjacent counts and findings.
+				// A named fixture can also be the subject of a call in a
+				// probe. A standalone skipped status is still a finding.
+				if skipParameter.MatchString(line) {
+					line = skipSubject.ReplaceAllString(line, "该参数调用 pytest.skip")
+				}
 				line = skipParameter.ReplaceAllStringFunc(line, func(id string) string {
 					return strings.ReplaceAll(strings.ToLower(id), "skipped", "跳过参数")
 				})
@@ -110,7 +119,7 @@ func (r *Run) coverage(kind, text string) error {
 					return oldFailure.ReplaceAllString(clause, "$1$2")
 				})
 				sentences[j] = sentence
-				if noRerun.MatchString(sentence) && reviewScope.MatchString(sentence) {
+				if noRerun.MatchString(sentence) && reviewScope.MatchString(sentence) && !runnerOmission.MatchString(sentence) {
 					residue := noRerun.ReplaceAllString(sentence, "")
 					if !evidence.Conflict(residue) {
 						sentences[j] = ""

@@ -257,7 +257,7 @@ func Compare(candidate, control Observation) error {
 		return errors.New("对照命令或参数与候选不一致，不能证明回归有效")
 	}
 	if !slices.Equal(candidate.Environment, control.Environment) || candidate.RuntimeID != control.RuntimeID {
-		return errors.New("候选和旧版的测试程序或环境不一致，请在项目测试约定中明确相同的本地程序和环境，再重新核对")
+		return runtimeMismatch(candidate, control)
 	}
 	if control.Interrupted && candidate.Suite == "go" && control.Suite == "go" && control.Exit == 1 && control.Failed > 0 {
 		return ErrInterrupted

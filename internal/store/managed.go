@@ -61,7 +61,7 @@ func managedKnowledge(ctx context.Context, db recordReader, p managed.Project, d
 		}
 		candidates = append(candidates, item)
 	}
-	return managed.References(p.Memory, candidates), nil
+	return p.References(candidates), nil
 }
 
 func (s *Store) ManagedProjects(ctx context.Context) ([]managed.Project, error) {

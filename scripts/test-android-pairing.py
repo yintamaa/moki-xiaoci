@@ -79,6 +79,15 @@ class PairingTest(unittest.TestCase):
         self.assertNotIn(self.code, str(error.exception))
         self.assertEqual(self.enters, 0)
 
+    def test_slow_accessibility_update_does_not_repeat_input(self):
+        self.screen = lambda: [node(self.code if self.now >= 7 else "partial", "android:id/edit")]
+        actions = []
+        self.app["shell"] = lambda *args: (actions.append(args[:2]), self.shell(*args))
+        self.app["enter_invitation"](self.code)
+        self.assertEqual(actions.count(("input", "text")), 1)
+        self.assertEqual(self.enters, 1)
+        self.assertGreaterEqual(self.now, 7)
+
     def test_typing_error_hides_command(self):
         self.screen = lambda: [node("", "android:id/edit")]
         self.app.update(serial="synthetic", shell=lambda *args: self.app["adb"]("shell", *args))

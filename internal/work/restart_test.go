@@ -10,6 +10,7 @@ import (
 	"github.com/yintamaa/life-agent/internal/store"
 	"github.com/yintamaa/life-agent/internal/triage"
 	"github.com/yintamaa/life-agent/pkg/agent"
+	"github.com/yintamaa/life-agent/pkg/approval"
 )
 
 type pauseRuntime struct {
@@ -77,7 +78,14 @@ func TestRestartLocalTurn(t *testing.T) {
 				t.Fatal(err)
 			}
 			select {
-			case <-rt.started:
+			case s := <-rt.started:
+				want := "original"
+				if mode == "read-only" {
+					want = approval.ReadOnlyHint + "\n" + want
+				}
+				if s.Prompt != want || s.ReadOnly != (mode == "read-only") {
+					t.Fatal("initial prompt or read-only mode changed")
+				}
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
@@ -118,8 +126,12 @@ func TestRestartLocalTurn(t *testing.T) {
 				task = waitStatus(t, after.store, task.ID, store.TaskIdle)
 				select {
 				case s := <-rt.started:
-					if s.Prompt != resumeInstruction || s.SessionID != "native-id" || s.Workdir != dir || s.ReadOnly != (mode == "read-only") || task.Result != "continued" {
-						t.Fatalf("bad resume %+v", s)
+					want := resumeInstruction
+					if mode == "read-only" {
+						want = approval.ReadOnlyHint + "\n" + want
+					}
+					if s.Prompt != want || s.SessionID != "native-id" || s.Workdir != dir || s.ReadOnly != (mode == "read-only") || task.Result != "continued" {
+						t.Fatalf("bad resume in %s, prompt matched=%t, read-only=%t", mode, s.Prompt == want, s.ReadOnly)
 					}
 				default:
 					t.Fatal("missing continuation")

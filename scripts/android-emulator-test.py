@@ -144,7 +144,9 @@ def enter_invitation(code):
     except (subprocess.SubprocessError, OSError):
         # The exception from adb includes its entire command line.
         raise RuntimeError("Could not type the simulator invitation") from None
-    deadline = time.monotonic() + 5
+    # A busy emulator can take several seconds to publish the next accessibility
+    # snapshot. Keep waiting for an exact match without typing the code again.
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         if invitation_matches(snapshot(reader), code):
             print("Checked simulator invitation input", flush=True)

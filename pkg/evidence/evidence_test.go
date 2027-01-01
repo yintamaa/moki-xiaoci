@@ -33,3 +33,23 @@ func TestReviewScopeComesFromTask(t *testing.T) {
 		}
 	}
 }
+
+func TestExplicitContradictionsInCurrentFindings(t *testing.T) {
+	for _, text := range []string{
+		"当前实现与预期不符，第二项返回空值", "候选仍能复现原问题", "实测结果不符合验收标准",
+		"本版仍会抛出未处理异常", "当前版本未修复原问题", "the candidate still reproduces the bug",
+		"actual result does not match the expected output",
+	} {
+		if Concrete(text) {
+			t.Errorf("accepted a contrary finding: %s", text)
+		}
+	}
+	for _, text := range []string{
+		"旧版与预期不符，候选第二项返回 2", "输入不符合要求时拒绝提交，返回 400", "新版无法复现原问题",
+		"旧实现仍能复现原问题，替换后为真", "命名中包含未修复字样的示例正常保留",
+	} {
+		if !Concrete(text) {
+			t.Errorf("rejected negative example: %s", text)
+		}
+	}
+}

@@ -143,8 +143,7 @@ func (r Run) Prompt() string {
 			// Prior fixes, including an earlier accepted review, can anchor
 			// a plan or a new independent judgment. Keep the user's fixed
 			// constraints and reference documents available to every role.
-			if r.Project.Mode == Git && (s.Kind == Plan || s.Kind == Review) &&
-				(ref.DevelopmentOnly || ref.Origin == "workspace" && ref.Source == "项目经验" || ref.Origin == "linked" && strings.Contains(ref.Source, " (history)/")) {
+			if r.Project.Mode == Git && (s.Kind == Plan || s.Kind == Review) && ref.developmentMaterial() {
 				continue
 			}
 			notes = append(notes, map[string]string{"标题": ref.Title, "出处": ref.Source, "摘录": ref.Text, "来源类型": ref.Origin})

@@ -21,6 +21,27 @@ var testSettings = []string{
 	"NODE_ENV", "NODE_PATH", "RUSTFLAGS", "TZ", "LANG", "LC_ALL",
 }
 
+// Name only settings whose presence differs. A matching key set and a
+// different combined digest do not identify which value or executable changed.
+func runtimeMismatch(candidate, control Observation) error {
+	if candidate.RuntimeID == "" || control.RuntimeID == "" {
+		return errors.New("测试环境记录版本不一致，请更新执行节点并在同一版本重新运行候选和旧版测试")
+	}
+	var changes []string
+	for _, key := range testSettings {
+		a, b := slices.Contains(candidate.Environment, key), slices.Contains(control.Environment, key)
+		if a && !b {
+			changes = append(changes, "仅候选设置 "+key)
+		} else if b && !a {
+			changes = append(changes, "仅旧版设置 "+key)
+		}
+	}
+	if len(changes) != 0 {
+		return fmt.Errorf("候选和旧版的测试环境不一致，%s。请在项目测试约定中统一设置后重新核对", strings.Join(changes, "，"))
+	}
+	return errors.New("候选和旧版的测试程序或环境不一致，已记录的变量名相同。请核对实际程序路径、变量值和项目测试约定后重试")
+}
+
 // Runtime records which settings were present, plus a single digest of
 // their values and the selected executable path. This detects drift, not
 // a proof of identical binaries, dependencies or runtime behavior.

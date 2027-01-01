@@ -57,6 +57,8 @@ func TestGitHistoryAndLessonsDoNotAnchorPlanOrReview(t *testing.T) {
 		{Origin: "workspace", Source: "项目经验", Text: "上轮建议甲"},
 		{Origin: "linked", Source: "repo (history)/abcdef", Text: "上轮建议乙"},
 		{Origin: "saved", Source: "手动保存", Text: "上轮建议丙", DevelopmentOnly: true},
+		{Origin: "linked", Source: "repo docs/releases/3.2.txt", Text: "上轮建议丁"},
+		{Origin: "linked", Source: "repo doc/en/changelog.rst", Text: "上轮建议戊"},
 		{Origin: "linked", Source: "repo README.md", Text: "公开协议参考"},
 	}}
 	for _, k := range []string{Plan, Execute, Test, ControlTest, Review} {
@@ -67,10 +69,42 @@ func TestGitHistoryAndLessonsDoNotAnchorPlanOrReview(t *testing.T) {
 				t.Fatal("missing constraint", k, word)
 			}
 		}
-		for _, word := range []string{"上轮建议甲", "上轮建议乙", "上轮建议丙"} {
+		for _, word := range []string{"上轮建议甲", "上轮建议乙", "上轮建议丙", "上轮建议丁", "上轮建议戊"} {
 			if strings.Contains(p, word) != (k != Plan && k != Review) {
 				t.Fatal("wrong role", k, word)
 			}
 		}
+	}
+}
+
+func TestProjectReferencesLimitChangeHistory(t *testing.T) {
+	candidates := []Reference{
+		{Origin: "workspace", Source: "项目约定", Text: "约定"},
+		{Origin: "linked", Source: "repo docs/releases/3.2.txt", Text: "旧行为"},
+		{Origin: "linked", Source: "repo doc/en/changelog.rst", Text: "历史修正"},
+		{Origin: "linked", Source: "repo Releases.md", Text: "过往版本"},
+		{Origin: "linked", Source: "repo changelog/6543.bugfix.rst", Text: "旧结论"},
+		{Origin: "linked", Source: "repo docs/contract.md", Text: "实际契约"},
+		{Origin: "linked", Source: "repo docs/release-checklist.md", Text: "操作说明"},
+		{Origin: "linked", Source: "repo docs/changes-in-api.md", Text: "普通参考"},
+	}
+	p := Project{Mode: Git}
+	got := p.References(candidates)
+	if len(got) != 5 || !got[1].DevelopmentOnly || got[1].Text != "旧行为" || got[2].Text != "实际契约" || got[4].Text != "普通参考" {
+		t.Fatal(got)
+	}
+	for i, item := range got {
+		if item.DevelopmentOnly != (i == 1) {
+			t.Fatal("ordinary rule was reclassified", item)
+		}
+	}
+	p.Mode = Report
+	report := p.References(candidates)
+	if len(report) != 5 || report[1].DevelopmentOnly || report[4].Text != "旧结论" || candidates[1].DevelopmentOnly {
+		t.Fatal("changed report selection or mutated caller's slice", report)
+	}
+	p.Mode, p.Memory = Git, "旧行为"
+	if refs := p.References(candidates); len(refs) < 2 || refs[1].Text != "历史修正" {
+		t.Fatal("already supplied material consumed the history slot", refs)
 	}
 }

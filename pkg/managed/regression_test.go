@@ -295,6 +295,10 @@ func TestRecordedRejectionIsNotRunnerFailure(t *testing.T) {
 func TestReadOnlyScopeIsNotAnOmittedTest(t *testing.T) {
 	for _, text := range []string{
 		"本节点按职责未运行测试，实际执行结果由专门步骤核验。",
+		"这里为静态核对，未实际执行。",
+		"按本节点只读分工未运行测试，以上为代码与断言的核对结果。",
+		"按只读节点要求未运行测试，实际结果由专门步骤核验。",
+		"未实际运行单测，执行结果由系统独立步骤核验，此处只作静态和实现推演。",
 		"按节点分工本次未运行测试，实际运行结果及已有套件是否全部通过由专门步骤核验。",
 		"本次结论限于独立只读复核，未执行测试，实际运行结果由专门步骤核验。",
 		"按复核节点限制未执行测试，相关 RaisesGroup 测试运行交由专门步骤核验。",
@@ -358,7 +362,13 @@ func TestReadOnlyDisclosureStillRequiresChecks(t *testing.T) {
 	result(&r, decision(&r, "pass"))
 	r.Step().Observation = sample(true)
 	result(&r, `{"status":"reproduced","version":"candidate","evidence":"旧版同名文件内容被覆盖"}`)
-	for _, s := range []string{scope, concrete + "本次未运行测试，依然缺少证据。", concrete + "测试仍然失败。" + scope, concrete + "遗漏项未验证。" + scope, concrete + "未执行测试。", concrete + "旧版与候选测试失败。", concrete + "旧版测试失败，候选仍然失败。"} {
+	for _, s := range []string{
+		scope, concrete + "本次未运行测试，依然缺少证据。", concrete + "测试仍然失败。" + scope,
+		concrete + "遗漏项未验证。" + scope, concrete + "未执行测试。", concrete + "旧版与候选测试失败。",
+		concrete + "旧版测试失败，候选仍然失败。", concrete + "本次复核发现候选未运行测试。",
+		concrete + "静态核对表明外层单测未实际执行。", concrete + "这里只能静态核对，未实际执行，当前实现与预期不符。",
+		concrete + "本次测试记录没有执行结果，未执行测试。",
+	} {
 		if r.coverage(Review, s) == nil {
 			t.Error("accepted: ", s)
 		}
@@ -451,5 +461,40 @@ func TestReviewerKnowsTestExecutionScopeButNotItsResult(t *testing.T) {
 	r.Previous(ControlTest).Version = "older"
 	if strings.Contains(r.Prompt(), note) {
 		t.Fatal("assumed a run without current proof")
+	}
+}
+
+func TestNamedProbeAndOldLifecycleAreNotRunnerOmissions(t *testing.T) {
+	r := comparison(t)
+	r.Criteria = "首项发生 skip 不应影响后续参数\n普通异常不得影响后续参数"
+	r.Step().Observation = sample(false)
+	result(&r, `{"status":"pass","version":"candidate","evidence":"1. 跳过一项后正常处理第二项\n2. 抛错一项后第二项正常返回"}`)
+	r.Step().Observation = sample(true)
+	result(&r, `{"status":"reproduced","version":"candidate","evidence":"旧实现断言异常"}`)
+	const extra = "\n2. 抛出异常后第二项返回原有值"
+	const named = "1. 输入 fixture:skipped、0、two，其中 skipped 调用 pytest.skip，后两项通过"
+	const old = "1. 基线中外层参数的默认 setup 尚未执行，因此回调没清理。新增用例断言跳过原因 lookup skipped，两个后续值均返回。"
+	for _, line := range []string{named, old} {
+		if err := r.coverage(Review, line+extra); err != nil {
+			t.Errorf("unexpected finding %s: %s", line, err)
+		}
+	}
+	for _, finding := range []string{
+		named + "，外层 1 skipped",
+		strings.Replace(named, "fixture:skipped", "fixture:first", 1),
+		strings.Replace(named, "其中 skipped", "1 skipped", 1),
+		strings.Replace(old, "基线", "本版", 1),
+		strings.Replace(old, "基线中", "基线已执行，候选", 1),
+		strings.Replace(old, "lookup skipped", "1 skipped", 1),
+		strings.Replace(old, "setup", "测试", 1),
+		old + "外层实际未运行",
+	} {
+		if r.coverage(Review, finding+extra) == nil {
+			t.Errorf("missed omission: %s", finding)
+		}
+	}
+	r.Previous(ControlTest).Version = "stale"
+	if r.coverage(Review, old+extra) == nil {
+		t.Fatal("discounted a finding with a stale control")
 	}
 }

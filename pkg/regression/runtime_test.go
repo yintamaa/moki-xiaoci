@@ -52,3 +52,31 @@ func TestObservationWireCompatibility(t *testing.T) {
 		}
 	}
 }
+
+func TestRuntimeDriftDiagnostics(t *testing.T) {
+	base := Observation{Args: []string{"tester"}, Suite: "pytest", Total: 2}
+	candidate, control := base, base
+	control.Exit, control.Failed = 1, 1
+	lookup := func(key string) func(string) (string, bool) {
+		return func(name string) (string, bool) {
+			return "internal-value", name == key || name == "TZ"
+		}
+	}
+	dir := t.TempDir()
+	candidate.Runtime("tester", dir, lookup("PYTHONPATH"))
+	control.Runtime("tester", dir, lookup("NODE_PATH"))
+	err := Compare(candidate, control)
+	if err == nil || !strings.Contains(err.Error(), "仅候选设置 PYTHONPATH") || !strings.Contains(err.Error(), "仅旧版设置 NODE_PATH") ||
+		strings.Contains(err.Error(), "TZ") || strings.Contains(err.Error(), "internal-value") {
+		t.Errorf("missing or misleading environment guidance: %v", err)
+	}
+	control.Runtime("another-tester", dir, lookup("PYTHONPATH"))
+	if err := Compare(candidate, control); err == nil || !strings.Contains(err.Error(), "变量名相同") ||
+		strings.Contains(err.Error(), "another-tester") || strings.Contains(err.Error(), "internal-value") {
+		t.Errorf("should not guess a missing variable: %v", err)
+	}
+	control.Environment = []string{"unexpected-name"}
+	if err := Compare(candidate, control); err == nil || strings.Contains(err.Error(), "unexpected-name") {
+		t.Errorf("only list known environment keys: %v", err)
+	}
+}
