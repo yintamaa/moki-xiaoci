@@ -46,7 +46,11 @@ export function SettingsDirectory({ categories, query, setQuery, open }: {
         }}/>
       {query && <button type="button" aria-label={tr("清空搜索")} onClick={clear}><X size={17}/></button>}
     </div>
-    {results.map(category => <section key={category.title} className={category.compact && !query.trim() ? "pref-compact" : undefined}>
+    {/* Android WebView 124 can keep only the previous matches in its accessibility
+        tree after clearing a search. Replace the affected section when its links
+        change. Keep the search field and unchanged sections mounted. */}
+    {results.map(category => <section key={JSON.stringify([category.title, ...category.links.map(link => link.href)])}
+      className={category.compact && !query.trim() ? "pref-compact" : undefined}>
       <h2>{category.title}</h2>
       <div className="pref-group">
         {category.links.map(link =>
