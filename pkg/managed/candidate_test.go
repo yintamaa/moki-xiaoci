@@ -1,6 +1,7 @@
 package managed
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -83,5 +84,52 @@ func TestBranchCheckBelongsToImplementation(t *testing.T) {
 	}
 	if strings.Contains(comparison(t).Prompt(), "每条独立分支") || strings.Contains(firstGate(t).Prompt(), "每条独立分支") {
 		t.Error("scope")
+	}
+}
+
+func TestTestOnlyScopeRequiresCandidateAndDoesNotClaimControl(t *testing.T) {
+	const actual = "新增用例实测每次写入结束位置为 2、4、7，整段缓冲区与预期一致。"
+	const scope = "按本节点要求未运行旧版对照，不推断旧实现会失败。"
+	r := fixed(t)
+	r.Goal = "仅补充测试。为连续调用增加边界覆盖。"
+	if !r.SetControl(false, []string{"test_files.py"}, start) {
+		t.Fatal(r.Problem)
+	}
+	r.Complete("frozen", start)
+	if r.coverage(Test, actual+scope) == nil {
+		t.Fatal("no recorded results")
+	}
+	r.Step().Observation = sample(false)
+	for _, bad := range []string{
+		scope, "1. " + scope, "全部通过。" + scope,
+		actual + "旧版对照由下一步执行，本轮未运行旧版。",
+		actual + "本版未运行。" + scope, actual + scope + "必测用例未通过。",
+		actual + "按本节点要求未运行旧版兼容用例。", actual + "本次未执行旧版和候选。",
+		actual + "按本节点要求未运行旧版对照，新用例未执行。",
+	} {
+		if r.coverage(Test, bad) == nil {
+			t.Error("ignored a finding", bad)
+		}
+	}
+	if r.coverage(Review, actual+scope) == nil {
+		t.Fatal("outside tester scope")
+	}
+	for _, ok := range []string{scope, "本轮未运行旧版。", "按分工未执行基线对照。"} {
+		if err := r.coverage(Test, actual+ok); err != nil {
+			t.Error(ok, err)
+		}
+	}
+	data, _ := json.Marshal(Decision{Version: r.Head, Status: "pass", Evidence: actual + scope})
+	result(&r, string(data))
+	if r.Step().Kind != Review || r.Previous(Test).Output != actual+scope || r.CheckControl() == nil || !strings.Contains(r.Prompt(), "只交付测试") {
+		t.Fatal("should advance to test-only review and retain receipt", r.State, r.Problem)
+	}
+	result(&r, firstReview)
+	if err := r.Evidence(); err != nil {
+		t.Fatal(err)
+	}
+	r.Previous(Test).Observation = nil
+	if r.Evidence() == nil {
+		t.Fatal("missing original evidence")
 	}
 }

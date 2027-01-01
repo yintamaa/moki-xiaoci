@@ -59,9 +59,10 @@ function Evidence({r, source, canManage}: {r: Run; source: Source; canManage: bo
       {s.observation && <p className="mg-hint">
         {s.observation.suite ? tr("{0} · 执行 {1} 例 · 失败 {2} · 退出码 {3}", s.observation.suite, s.observation.total, s.observation.failed, s.observation.exit) : tr("未识别完整测试摘要 · 退出码 {0}", s.observation.exit)}
         {!!s.observation.skipped && tr(" · 跳过或预期失败 {0}",s.observation.skipped)}
-        {s.observation.test_scope==="missing" && tr(" · 有改动的测试文件未执行用例")}
+        {s.observation.suite==="go" && s.observation.test_scope==="matched" && tr(" · 已核对包名和改动的顶层测试函数")}
+        {s.observation.test_scope==="missing" && tr(" · 有改动的测试文件或用例未执行")}
         {s.observation.test_scope==="unnamed" && tr(" · 缺少用例明细")}
-        {s.observation.test_scope==="unrelated" && tr(" · 失败只出现在其他文件")}
+        {s.observation.test_scope==="unrelated" && tr(" · 失败只出现在其他测试中")}
       </p>}
       {s.kind==="control" && s.state==="passed" && s.observation && <p className="mg-hint">
         {s.observation.test_scope==="matched" ? tr("同一命令在旧版失败，本次改动的测试文件中至少有一例失败。") : tr("同一命令在旧版出现预期失败。")}{" "}

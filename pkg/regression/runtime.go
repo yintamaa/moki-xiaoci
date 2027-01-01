@@ -141,7 +141,7 @@ func ReadObservation(data []byte) (Observation, error) {
 		return Observation{}, invalid
 	}
 	if fields["test_scope"] != nil {
-		if o.Suite != "pytest" && o.Suite != "unittest" && o.Suite != "tap" {
+		if o.Suite != "pytest" && o.Suite != "unittest" && o.Suite != "tap" && o.Suite != "go" {
 			return Observation{}, invalid
 		}
 		switch o.TestScope {

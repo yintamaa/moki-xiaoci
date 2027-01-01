@@ -32,8 +32,9 @@ var secret = regexp.MustCompile(`(?i)(?:password|access[_-]?key|secret|token|aut
 // The request lives in the one-use recording directory. Tests are only
 // compared as names. They must never be appended to the command line.
 type request struct {
-	Expected []string `json:"expected"`
-	Tests    []string `json:"tests,omitempty"`
+	Expected []string           `json:"expected"`
+	Tests    []string           `json:"tests,omitempty"`
+	GoTests  regression.GoTests `json:"go_tests,omitempty"`
 }
 
 func decodeRequest(data []byte) (request, error) {
@@ -75,6 +76,28 @@ func Prepare(workdir string, expected []string, files ...string) (*Recorder, err
 	return r, nil
 }
 
+// RequireGoTests binds the expected cases to this one invocation before
+// dispatch. These names are never appended to the command line or receipt.
+func (r *Recorder) RequireGoTests(tests regression.GoTests) error {
+	if len(tests) == 0 {
+		return nil
+	}
+	data, err := read(r.root, "request.json")
+	if err != nil {
+		return err
+	}
+	q, err := decodeRequest(data)
+	if err != nil {
+		return err
+	}
+	q.GoTests = tests
+	b, err := json.Marshal(q)
+	if err != nil || len(b) > requestLimit {
+		return errors.New("本次改动的测试清单过长，请拆分后验证")
+	}
+	return r.root.WriteFile("request.json", b, 0600)
+}
+
 func (r *Recorder) Close() error {
 	if r.Dir == "" {
 		return nil
@@ -97,11 +120,13 @@ func (r *Recorder) Read() (regression.Observation, error) {
 	return o, nil
 }
 
+const requestLimit = 64 << 10
+
 func read(root *os.Root, file string) ([]byte, error) {
 	limit := int64(16384)
 	if file == "request.json" {
-		// Up to 100 tracked tests of 220 bytes plus one bounded command.
-		limit = 32768
+		// Bounded command, tracked test paths and local Go case names.
+		limit = requestLimit
 	}
 	info, err := root.Lstat(file)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
@@ -192,7 +217,9 @@ func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 	code := cmd.ProcessState.ExitCode()
 	o := regression.Observation{Exit: code, Interrupted: log.overflow}
 	if !log.overflow {
-		o = regression.InspectTests(string(log.data), code, q.Tests)
+		text := string(log.data)
+		o = regression.InspectTests(text, code, q.Tests)
+		q.GoTests.Check(&o, text)
 	}
 	o.Args = argv
 	if marks := o.RuntimeMarks(cmd.Path, wd, lookup, key); len(marks) > 0 {

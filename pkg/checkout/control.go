@@ -19,11 +19,50 @@ type Delta struct {
 }
 
 func (c Candidate) Delta(ctx context.Context, base, head string) (Delta, error) {
+	return c.delta(ctx, base, head, nil)
+}
+
+// TestEdits reads only regular test blobs identified by the two commits.
+// A requested name never becomes a filesystem path or a Git argument.
+func (c Candidate) TestEdits(ctx context.Context, base, head string, files []string, inspect func(file, before, after string) error) error {
+	if inspect == nil {
+		return errors.New("缺少测试文件核对方法")
+	}
+	pending := make(map[string]bool)
+	for _, f := range files {
+		pending[f] = true
+	}
+	_, err := c.delta(ctx, base, head, func(file, prev, next string) error {
+		if !pending[file] {
+			return nil
+		}
+		delete(pending, file)
+		var old string
+		var err error
+		if prev != "" {
+			old, err = Git(ctx, c.Dir, "cat-file", "blob", prev)
+			if err != nil {
+				return err
+			}
+		}
+		current, err := Git(ctx, c.Dir, "cat-file", "blob", next)
+		if err != nil {
+			return err
+		}
+		return inspect(file, old, current)
+	})
+	if err == nil && len(pending) > 0 {
+		return errors.New("测试范围与固定提交不符，请重新核对改动文件")
+	}
+	return err
+}
+
+func (c Candidate) delta(ctx context.Context, base, head string, visit func(file, prev, next string) error) (Delta, error) {
 	var d Delta
 	if !Version(base) || !Version(head) {
 		return d, errors.New("缺少回归对照版本")
 	}
-	raw, err := Git(ctx, c.Dir, "diff", "--raw", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", base, head, "--")
+	raw, err := Git(ctx, c.Dir, "diff", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", base, head, "--")
 	if err != nil {
 		return d, err
 	}
@@ -44,6 +83,18 @@ func (c Candidate) Delta(ctx context.Context, base, head string) (Delta, error) 
 					return d, errors.New("涉及超过 100 个测试文件，请按功能拆分后逐批验证")
 				}
 				d.Tests = append(d.Tests, file)
+				if visit != nil {
+					previous := fields[2]
+					if fields[0] != ":100644" && fields[0] != ":100755" {
+						previous = ""
+					}
+					if !Version(fields[3]) || previous != "" && !Version(previous) {
+						return d, errors.New("无法核验测试文件版本")
+					}
+					if err := visit(file, previous, fields[3]); err != nil {
+						return d, err
+					}
+				}
 			}
 		}
 	}

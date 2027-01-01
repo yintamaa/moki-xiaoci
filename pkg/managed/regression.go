@@ -89,7 +89,16 @@ func verifiedFooter(text string, o *regression.Observation) string {
 
 // Ignore only a complete statement about the candidate tester's remit.
 // This never waives the red comparison or removes findings about this run.
-var deferredControl = regexp.MustCompile(`(?m)(^|[。；;]|^[ \t]*[0-9]+[.、][ \t]*)[ \t]*(?:(?:旧版|基线)(?:实际)?对照(?:按节点分工)?由(?:后续步骤|下一步)执行[，,])?本(?:节点|轮|次)未(?:实际)?(?:执行|运行)(?:旧版|基线)(?:对照)?[ \t]*(?:[。；;]|$)`)
+const (
+	scopeStart     = `(?m)(^|[。；;]|^[ \t]*[0-9]+[.、][ \t]*)[ \t]*`
+	notRunBaseline = `(?:本(?:节点|轮|次)|按(?:本节点要求|分工))未(?:实际)?(?:执行|运行)(?:旧版|基线)(?:对照)?`
+	scopeEnd       = `[ \t]*(?:[。；;]|$)`
+)
+
+var (
+	deferredControl = regexp.MustCompile(scopeStart + `(?:(?:旧版|基线)(?:实际)?对照(?:按节点分工)?由(?:后续步骤|下一步)执行[，,])?` + notRunBaseline + scopeEnd)
+	testsOnlyScope  = regexp.MustCompile(scopeStart + notRunBaseline + `(?:[，,]不(?:推断|假设)(?:旧版|旧实现|基线)会失败)?` + scopeEnd)
+)
 
 // A read-only review is not itself a test run. Ignore an explicit statement
 // of that scope only after checking both machine observations. Preserve all
@@ -108,8 +117,13 @@ func (r *Run) coverage(kind, text string) error {
 				return errors.New("有要求执行的用例可能被跳过，请核对逐项记录和测试条件")
 			}
 			text = verifiedFooter(text, test.Observation)
-			if len(r.ControlFiles) != 0 && r.localTests() {
+			switch {
+			case len(r.ControlFiles) != 0 && r.localTests():
 				text = deferredControl.ReplaceAllString(text, "$1")
+			case len(r.TestOnlyFiles) != 0 && r.testOnly():
+				// There is no comparison on a tests-only delivery. Do not
+				// accept a claim that another role will perform one later.
+				text = testsOnlyScope.ReplaceAllString(text, "$1")
 			}
 		}
 		lines := strings.Split(text, "\n")

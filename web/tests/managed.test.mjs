@@ -109,17 +109,23 @@ test("managed details distinguish file coverage from counts and legacy reports",
     optimizeDeps:{noDiscovery:true},esbuild:{jsx:"automatic"},appType:"custom"});
   context.after(() => server.close());
   const {Detail} = await server.ssrLoadModule("/src/packages/managed/Detail.tsx");
-  const render = (scope, canManage=false) => {
+  const render = (scope, canManage=false, suite="pytest") => {
     const blocked = !!scope && scope!=="matched";
     const step = {kind:"control",title:"旧版回归对照",state:blocked?"failed":"passed",version:"v",output:"结果",
-      observation:{suite:"pytest",args:["pytest","-v"],exit:1,total:3,failed:1,case_set:"digest",test_scope:scope}};
+      observation:{suite,args:suite==="go"?["go","test","-v"]:["pytest","-v"],exit:1,total:3,failed:1,case_set:"digest",test_scope:scope}};
     const run = {...emptyDemand(),head:"v",project:emptyProject(),state:blocked?"blocked":"ready",current:1,
       steps:[{kind:"freeze",state:"passed",version:"v"},step],control_files:["test_change.py"]};
     return renderToStaticMarkup(createElement(Detail,{run,names:{computer:String,tool:String},canManage}));
   };
   assert.doesNotMatch(render(),/本次改动的测试文件中/);
+  assert.doesNotMatch(render("matched"),/顶层测试函数/);
+  assert.doesNotMatch(render(undefined,false,"go"),/顶层测试函数/);
+  for (const canManage of [false,true]) {
+    assert.match(render("matched",canManage,"go"),/已核对包名和改动的顶层测试函数/);
+    assert.doesNotMatch(render("unrelated",canManage,"go"),/顶层测试函数|确认验收|同一命令在旧版/);
+  }
   assert.match(render("matched"),/本次改动的测试文件中至少有一例失败/);
-  for (const [scope,reason] of [["missing",/测试文件未执行用例/],["unnamed",/缺少用例明细/],["unrelated",/失败只出现在其他文件/]]) {
+  for (const [scope,reason] of [["missing",/测试文件或用例未执行/],["unnamed",/缺少用例明细/],["unrelated",/失败只出现在其他测试中/]]) {
     assert.match(render(scope),reason);
     assert.match(render(scope,true),reason);
     assert.doesNotMatch(render(scope),/确认验收|同一命令在旧版/);
