@@ -161,7 +161,7 @@ func (m *Manager) runManagedStep(ctx context.Context, r *managed.Run) error {
 			}
 			r.Head, r.Changes = out.Head, out.Changes
 			s.Version = r.Head
-			if r.WantsControl() {
+			if r.WantsTestRecord() {
 				if out.Delta == nil {
 					return errors.New("执行电脑尚不支持回归对照，请更新节点后重试")
 				}
@@ -305,7 +305,7 @@ func (m *Manager) runManagedAgent(ctx context.Context, r *managed.Run) error {
 	if wantDir == "" || t.Workdir != wantDir {
 		return errors.New("实际工作目录与本次约定不符，未采纳结果")
 	}
-	if len(r.ControlFiles) > 0 && (s.Kind == managed.Test || s.Kind == managed.ControlTest) {
+	if len(r.RecordFiles()) > 0 && (s.Kind == managed.Test || s.Kind == managed.ControlTest) {
 		s.Observation, err = m.trialObservation(ctx, s.Task)
 		if err != nil {
 			return err
@@ -316,8 +316,12 @@ func (m *Manager) runManagedAgent(ctx context.Context, r *managed.Run) error {
 		r.State = managed.Running
 	}
 	r.Result(t.Result, time.Now())
-	if s.Kind == managed.Review && s.Lesson != "" {
-		if _, ok := memory.ReviewedLesson(s.Lesson, m.memoryWorkspace(ctx, t)); !ok {
+	if s.Kind == managed.Review && s.State == "passed" && r.Project.Mode == managed.Git {
+		ws := m.memoryWorkspace(ctx, t)
+		if s.Lesson == "" && len(r.ControlFiles) > 0 && r.CheckControl() == nil {
+			s.Lesson = memory.RegressionNote(ws, r.Title, r.Goal, r.Criteria, r.ControlFiles)
+		}
+		if _, ok := memory.ReviewedLesson(s.Lesson, ws); !ok || !memory.AllowsProjectLesson(r.Title, r.Goal, r.Criteria) {
 			s.Lesson = ""
 		}
 	}

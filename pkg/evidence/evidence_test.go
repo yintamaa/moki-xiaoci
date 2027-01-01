@@ -14,3 +14,22 @@ func TestSeparateFindings(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewScopeComesFromTask(t *testing.T) {
+	const source = "源码第 2 行上界含 10，代入后为真（未执行代码，任务只要求静态核查）"
+	const brief = "静态核查，不要求运行测试"
+	if !Concrete(ReviewScope(brief, nil, source)) {
+		t.Fatal("source-only evidence refused")
+	}
+	for _, raw := range []string{
+		ReviewScope("确认取值", nil, source),
+		ReviewScope(brief, []string{"必须运行测试并保留输出"}, source),
+		ReviewScope(brief, nil, source+"，仍有一项未验证"),
+		ReviewScope(brief, nil, "（未执行代码）"),
+		ReviewScope(brief, nil, "该路径未执行代码"),
+	} {
+		if Concrete(raw) {
+			t.Error(raw)
+		}
+	}
+}

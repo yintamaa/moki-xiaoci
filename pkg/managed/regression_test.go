@@ -113,7 +113,7 @@ func TestControlBlocksVacuousAndMismatchedTests(t *testing.T) {
 			if r.Step().Kind != Review || strings.Contains(r.Prompt(), "同名输入覆盖原文件") {
 				t.Fatal("control leaked")
 			}
-			reply := strings.TrimSuffix(decision(&r, "pass"), "}") + `,"lesson":"多份同名文件须逐一比对内容，不能仅统计个数。"}`
+			reply := `{"status":"pass","version":"candidate","checks":[{"item":1,"probe":"同名输入字节不同","observed":"三份文件的内容分别与原件一致"}],"lesson":"多份同名文件须逐一比对内容，不能仅统计个数。"}`
 			result(&r, reply)
 			if err := r.Evidence(); err != nil || r.Previous(Review).Lesson == "" {
 				t.Fatal(err, r.State)
@@ -218,6 +218,80 @@ func TestIssueSymptomsRequestAControlWithoutAPrescribedFix(t *testing.T) {
 	}
 }
 
+func TestTestOnlyDeliveryRecordsSingleCandidate(t *testing.T) {
+	for _, goal := range []string{"只补测试，不改实现", "为日历扩充覆盖。仅修改项目单元测试。", "Only add tests for date rollover"} {
+		r := fixed(t)
+		r.Goal = goal
+		if !r.WantsTestRecord() || r.WantsControl() || !r.SetControl(false, []string{"test_files.py"}, start) {
+			t.Fatal(goal)
+		}
+		r.Complete("frozen", start)
+		if r.Step().Kind != Test || !strings.Contains(r.Prompt(), "没有旧版对照") {
+			t.Fatal("missing candidate instruction")
+		}
+		r.Step().Observation = sample(false)
+		result(&r, decision(&r, "pass"))
+		if r.Step().Kind != Review || len(r.ControlFiles) != 0 || r.CheckControl() == nil {
+			t.Fatal("test-only work must not claim a failing baseline")
+		}
+		r.Begin(start, "readonly")
+		if !strings.Contains(r.Prompt(), `"checks"`) || strings.Contains(r.Prompt(), "两次测试") {
+			t.Fatal("incorrect scope")
+		}
+		r.Result(`{"status":"pass","version":"candidate","checks":[{"item":1,"probe":"检验内容相同与不同的两组文件","observed":"断言分别核对原文件字节和重名后的内容。按只读约束未运行测试，运行结果由专门步骤核验。"}]}`, start)
+		if err := r.Evidence(); err != nil {
+			t.Fatal(err)
+		}
+		r.Previous(Test).Observation = nil
+		if r.Evidence() == nil {
+			t.Fatal("accepted missing test evidence")
+		}
+	}
+	for _, source := range []bool{false, true} {
+		r := fixed(t)
+		r.Goal = "只交付测试文件"
+		var files []string
+		if source {
+			files = []string{"test_files.py"}
+		}
+		if r.SetControl(source, files, start) || r.Repairs != 1 || len(r.RecordFiles()) != 0 {
+			t.Fatal("wrong scope or no tests")
+		}
+	}
+	r := fixed(t)
+	r.Goal = "修复问题，不能只补测试。"
+	if !r.WantsControl() {
+		t.Fatal("lost the required regression control")
+	}
+	r.Goal = "只补测试，复查外部报告。"
+	r.Project.Rules.Test = "远程测试"
+	if r.WantsTestRecord() {
+		t.Fatal("remote task selected for local recording")
+	}
+}
+
+func TestRecordedRejectionIsNotRunnerFailure(t *testing.T) {
+	r := comparison(t)
+	r.Criteria = "匹配分组但 check 返回 False 时，应正常报告断言失败。"
+	text := "回调只收到原始异常组，返回 False 时正常报告 check 未通过。"
+	if r.coverage(Test, text) == nil {
+		t.Fatal("no machine evidence")
+	}
+	r.Step().Observation = sample(false)
+	if err := r.coverage(Test, text); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{text + " 测试未通过", "返回 False 时正常报告 pytest 未通过。", "check 未通过"} {
+		if r.coverage(Test, bad) == nil {
+			t.Error(bad)
+		}
+	}
+	r.Criteria = "匹配分组 check 需要返回 True"
+	if r.coverage(Test, text) == nil {
+		t.Fatal("the task required success")
+	}
+}
+
 func TestReadOnlyScopeIsNotAnOmittedTest(t *testing.T) {
 	for _, text := range []string{
 		"本节点按职责未运行测试，实际执行结果由专门步骤核验。",
@@ -233,7 +307,9 @@ func TestReadOnlyScopeIsNotAnOmittedTest(t *testing.T) {
 		result(&r, decision(&r, "pass"))
 		r.Step().Observation = sample(true)
 		result(&r, `{"status":"reproduced","version":"candidate","evidence":"旧版同名文件内容被覆盖"}`)
-		result(&r, strings.Replace(decision(&r, "pass"), "三份文件内容均已核对", "检查边界值 2 和 3，断言能识别误用小于号。"+text, 1))
+		r.Begin(start, "review")
+		r.Step().Proof = nil // review already dispatched by a pre-checks Hub
+		r.Result(strings.Replace(decision(&r, "pass"), "三份文件内容均已核对", "检查边界值 2 和 3，断言能识别误用小于号。"+text, 1), start)
 		if err := r.Evidence(); err != nil {
 			t.Error(text, err)
 		}

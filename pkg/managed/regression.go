@@ -19,6 +19,27 @@ var bug = regexp.MustCompile(`(?i)修复|修正|解决.{0,15}(?:缺陷|错误|�
 var issue = regexp.MustCompile(`(?i)(?:#|(?:issue|ticket)[ \t]+|/issues/)[0-9]+(?:\b|$)`)
 var symptom = regexp.MustCompile(`(?i)报错|崩溃|失败|错误|异常|丢失|漏判|不生效|无法|不符合预期|\b(?:[a-z]*error|[a-z]*exception|panic|crash(?:es)?|fail(?:s|ed|ure)?|broken|incorrect|unexpected|wrong|missing)\b`)
 var platformTest = regexp.MustCompile(`(?i)提测|测试平台|平台测试|平台回执|测试单号|触发流水线|远程(?:运行|执行|测试)|\b(?:remote|submit|deploy|pipeline|ci|webhook)\b`)
+var testsOnly = regexp.MustCompile(`(?im)(?:^|[，,。;；！!])[ \t]*(?:(?:请|本次|此次)?(?:只|仅)(?:允许|需|能)?(?:增加|添加|补充?|扩充|更新|修改|交付|完善)(?:项目|单元|回归)*(?:测试文件|测试用例|测试|用例)(?:[\s，,。；;、！!]|$)|(?:tests?[- ]only|only (?:add|change|update) (?:unit )?tests?)\b)`)
+
+var (
+	falsePredicate = regexp.MustCompile(`(?i)\b([a-z_][a-z0-9_.]*)[ \t]*(?:返回|为)[ \t]*(?:false\b|假)`)
+	falseReport    = regexp.MustCompile(`(?i)(?:返回|为)[ \t]*(?:false\b|假)[ \t]*时(?:正常|应)?(?:报告|显示)[ \t]*([a-z_][a-z0-9_.]*)[ \t]*未通过`)
+)
+
+// A negative example may explicitly require a named predicate to reject
+// an input. This only describes that predicate, never the runner's verdict.
+func expectedRejection(criterion, line string) string {
+	match := falsePredicate.FindStringSubmatch(criterion)
+	if match == nil {
+		return line
+	}
+	return falseReport.ReplaceAllStringFunc(line, func(clause string) string {
+		if falseReport.FindStringSubmatch(clause)[1] == match[1] {
+			return strings.TrimSuffix(clause, "未通过") + "按预期拒绝"
+		}
+		return clause
+	})
+}
 
 var (
 	skipScenario   = regexp.MustCompile(`(?i)(?:发生|调用|触发|遇到|模拟|预期|保留|抛出|产生|执行).{0,16}(?:跳过|\bskip(?:ped)?\b)|\bpytest\.skip\b`)
@@ -51,10 +72,14 @@ func (r *Run) coverage(kind, text string) error {
 	if s := r.Step(); s != nil && s.Kind == Test {
 		test = s
 	}
-	if len(r.ControlFiles) > 0 && test != nil && test.Observation != nil && test.Observation.Green() {
+	if len(r.RecordFiles()) > 0 && test != nil && test.Observation != nil && test.Observation.Green() {
 		lines := strings.Split(text, "\n")
 		criteria := requirements(r.Criteria)
 		for i, line := range lines {
+			if i < len(criteria) {
+				line = expectedRejection(criteria[i], line)
+				lines[i] = line
+			}
 			if i < len(criteria) && skipScenario.MatchString(criteria[i]) {
 				line = nestedSkip.ReplaceAllString(line, "$1$2$3")
 				line = assertedCounts.ReplaceAllString(line, "断言内层通过和预期跳过数")
@@ -71,7 +96,7 @@ func (r *Run) coverage(kind, text string) error {
 		}
 		text = strings.Join(lines, "\n")
 	}
-	if kind == Review && len(r.ControlFiles) > 0 && r.CheckControl() == nil {
+	if kind == Review && r.recordedTests() {
 		lines := strings.Split(text, "\n")
 		for i, line := range lines {
 			sentences := strings.Split(line, "。")
@@ -79,7 +104,7 @@ func (r *Run) coverage(kind, text string) error {
 				// With a verified red control a failure on the baseline is
 				// expected. Never discount a failure on the candidate.
 				sentence = oldFailure.ReplaceAllStringFunc(sentence, func(clause string) string {
-					if currentFinding.MatchString(clause) {
+					if len(r.ControlFiles) == 0 || currentFinding.MatchString(clause) {
 						return clause
 					}
 					return oldFailure.ReplaceAllString(clause, "$1$2")
@@ -99,15 +124,50 @@ func (r *Run) coverage(kind, text string) error {
 	return checkCoverage(r.Criteria, text)
 }
 
+func (r Run) localTests() bool {
+	return r.Project.Mode == Git && r.Project.Check == "" && r.Reference == "" && !platformTest.MatchString(r.Project.Rules.Test)
+}
+
+func (r Run) testOnly() bool {
+	return r.localTests() && testsOnly.MatchString(r.Goal+"\n"+r.Criteria)
+}
+
 func (r Run) WantsControl() bool {
 	text := r.Title + "\n" + r.Goal + "\n" + r.Criteria
-	return r.Project.Mode == Git && r.Project.Check == "" && r.Reference == "" &&
-		!platformTest.MatchString(r.Project.Rules.Test) && (bug.MatchString(text) || issue.MatchString(text) && symptom.MatchString(text))
+	return r.localTests() && !r.testOnly() && (bug.MatchString(text) || issue.MatchString(text) && symptom.MatchString(text))
+}
+
+// WantsTestRecord also covers an explicit test-only change, where there
+// is no implementation difference on which to run a regression control.
+func (r Run) WantsTestRecord() bool { return r.testOnly() || r.WantsControl() }
+
+func (r Run) RecordFiles() []string {
+	if len(r.ControlFiles) != 0 {
+		return r.ControlFiles
+	}
+	return r.TestOnlyFiles
+}
+
+func (r *Run) recordedTests() bool {
+	if len(r.ControlFiles) != 0 {
+		return len(r.TestOnlyFiles) == 0 && r.CheckControl() == nil
+	}
+	t := r.Previous(Test)
+	return len(r.TestOnlyFiles) > 0 && t != nil && t.State == "passed" && t.Version == r.Head &&
+		t.Task != "" && t.Observation != nil && t.Observation.Green()
 }
 
 // Called only on the frozen diff. Insert the comparison before review.
 // Unrecognized diffs are not evidence that a regression test was added.
 func (r *Run) SetControl(source bool, files []string, now time.Time) bool {
+	if r.testOnly() {
+		if source || len(files) == 0 {
+			r.reject("要求只交付测试，但识别到实现改动或没有可运行的测试文件。请核对本次改动。", now)
+			return false
+		}
+		r.TestOnlyFiles = slices.Clone(files)
+		return true
+	}
 	if !r.WantsControl() {
 		return true
 	}

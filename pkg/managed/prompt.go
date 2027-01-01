@@ -32,7 +32,10 @@ func (r Run) Prompt() string {
 		rule = r.Project.Rules.Execute
 		instruction = "只完成当前分工，先检查已有结果和实际代码，保留其他步骤的工作。修复缺陷先复现和定位，依据观察决定方案，补上能在旧版暴露原缺陷的回归测试，注意前后边界，不削弱现有断言。用不超过 4000 字交付成果、位置和遗留问题。受阻时以 BLOCKED: 开头并说明原因。"
 		if r.WantsControl() {
-			instruction += "本次回归测试会原样放到旧实现运行。新旧两边需执行完整的同一组用例。对于可能导致进程退出的缺陷，测试应隔离意外崩溃或 panic，将其明确记为该用例失败，保留诊断，让后续用例继续。"
+			instruction += "本次回归测试会原样放到旧实现运行。新旧两边需执行完整的同一组用例。用另一组输入检查只修了题中样例时会漏掉什么。若涉及多种可组合的行为，把新场景与已有文档或测试中的边界放在同一个用例，断言完整结果。对于可能导致进程退出的缺陷，测试应隔离意外崩溃或 panic，将其明确记为该用例失败，保留诊断，让后续用例继续。"
+		}
+		if r.testOnly() {
+			instruction = "只补充或调整项目内的测试，不改实现。先核对当前行为和已有用例，再设计能区分错误实现的输入和具体断言。不能为配合现有输出改写预期。受阻时以 BLOCKED: 开头并说明原因。"
 		}
 		if r.Project.Mode == Report {
 			instruction = "完成当前分工，交付可直接使用的报告内容，附可核查的依据，不超过 4000 字。受阻时以 BLOCKED: 开头。"
@@ -57,22 +60,31 @@ func (r Run) Prompt() string {
 		if s.Kind == Test && len(r.ControlFiles) > 0 {
 			instruction += " 本次需要在本地验证回归测试的有效性。选择包含新增断言的测试集，使用文末的测试记录器在当前候选执行一次。避免全局测试、缓存或只跑跳过项。旧版会由另一个步骤复用相同参数。"
 		}
+		if s.Kind == Test && len(r.TestOnlyFiles) > 0 {
+			instruction += " 本次只修改测试。用文末记录器实际运行包含新增用例的测试集并核查结果，没有旧版对照，不推断旧实现会失败。"
+		}
 		if s.Kind == Review {
 			rule = r.Project.Rules.Review
 			instruction = "你是独立只读复核者。从原始需求出发，先独立推演会推翻通过结论的输入，再核对这一版产物。每项给出实际观察与反例检查，证据不足不得通过。不能替用户验收。"
 			if r.Project.Mode == Git {
-				instruction += "先覆盖每个验收项再下结论。发现问题时一次列全相互独立的可复现反例、与需求或本次改动的关联及预期和实际差异。区分原有的题外限制和本次新引入的回归，未受影响的题外行为单独注明，不擅自扩大返工范围。"
+				instruction += "先覆盖每个验收项再下结论。对可组合的行为，查项目文档和既有测试中的约定，至少把一个既有边界和本次新场景放在同一输入下检查完整输出，分别通过不能证明组合也通过。发现问题时一次列全相互独立的可复现反例、与需求或本次改动的关联及预期和实际差异。原有问题若在本次验收范围内仍须处理。区分原有的题外限制和本次新引入的回归，未受影响的题外行为单独注明，不擅自扩大返工范围。"
 				instruction += "直接查看基线到交付版本的完整 git diff，核对实现调用链、新旧行为和断言能否检出原缺陷，不能以测试数量代替覆盖。你只负责只读审查和推演边界。测试运行由专门步骤核验，不启动需要写临时文件的命令，不声称自己已运行。验证用例是否充分时描述输入、断言和行为差异。"
-				if len(r.ControlFiles) > 0 && r.CheckControl() == nil {
+				if r.recordedTests() && len(r.TestOnlyFiles) > 0 {
+					instruction += "只交付测试。测试实际执行由系统独立核验，不提供结果。请按原要求核对新增的输入、预期和断言，推演哪些不完整的实现能通过这些断言，不得假设已验证旧版失败。"
+				} else if len(r.ControlFiles) > 0 && r.CheckControl() == nil {
 					instruction += "执行节点已记录本版与旧版的两次测试，实际运行和退出状态由系统另行验收，记录不在仓库里。此处不提供结果和前序意见。凡涉及测试的要求，你独立判断测试是否真的覆盖该行为及关键边界，找出即使现有断言通过仍会出错的输入。不得把执行记录的存在当成通过依据。"
 				}
 			}
 		}
-		instruction += fmt.Sprintf("只输出 JSON {\"status\":\"pass\",\"version\":%q,\"evidence\":\"具体操作、依据和结论\"}。status 仅限 pass（有完整依据）、rework（返工可修复，给出反例）或 blocked（缺少权限、条件或证据）。version 必须原样返回，evidence 不超过 4000 字，不能只写通过。", r.Head)
-		if count := len(requirements(r.Criteria)); count > 1 {
-			instruction += fmt.Sprintf("验收标准按非空行或分号后的显式编号计数，共 %d 项。pass 时 evidence 必须按原顺序逐项写实际操作与结果，每项一行，以 1. 、2. 等序号开头，JSON 字符串内用转义换行。缺项不得通过。", count)
+		if s.Kind == Review && s.Proof != nil {
+			instruction += fmt.Sprintf(`只输出一个 JSON 对象。通过用 {"status":"pass","version":%q,"checks":[{"item":1,"probe":"反例输入","observed":"本版观察"}]}。示例仅示意结构。共 %d 项，checks 按原标准顺序逐项给出，item 从 1 开始，每项恰好一次。probe 写具体输入和预期，主动改变题中样例的数值、组合或边界以检验只修了一部分的情况。observed 写本版实现与断言对此输入的具体表现，区分推演和实测。不要在通过依据中混写旧版故障、执行节点分工或测试汇总。每个字段均单行，总计不超过 4000 字。若能返工修复，只返回 {"status":"rework","version":%q,"evidence":"反例、预期、实际结果与影响"}。若缺证据或条件则将 status 改为 blocked 并说明原因。不得混用 checks 和 evidence。`, r.Head, len(requirements(r.Criteria)), r.Head)
+		} else {
+			instruction += fmt.Sprintf("只输出 JSON {\"status\":\"pass\",\"version\":%q,\"evidence\":\"具体操作、依据和结论\"}。status 仅限 pass（有完整依据）、rework（返工可修复，给出反例）或 blocked（缺少权限、条件或证据）。version 必须原样返回，evidence 不超过 4000 字，不能只写通过。", r.Head)
+			if count := len(requirements(r.Criteria)); count > 1 {
+				instruction += fmt.Sprintf("验收标准按非空行或分号后的显式编号计数，共 %d 项。pass 时 evidence 必须按原顺序逐项写实际操作与结果，每项一行，以 1. 、2. 等序号开头，JSON 字符串内用转义换行。缺项不得通过。", count)
+			}
 		}
-		if len(r.ControlFiles) > 0 && skipScenario.MatchString(r.Criteria) {
+		if len(r.RecordFiles()) > 0 && skipScenario.MatchString(r.Criteria) {
 			instruction += "区分受测代码预期的跳过与外层测试未执行。描述内层行为时用中文写明预期、哪些输入仍会运行、对应断言和异常原因，避免照抄容易混淆的测试汇总。外层用例漏跑或证据不足要明确指出。"
 		}
 		if s.Kind == Review && r.Project.Mode == Git {
@@ -96,8 +108,8 @@ func (r Run) Prompt() string {
 		context["测试操作编号"] = s.Operation
 		context["测试单号"] = r.Reference
 	}
-	if (s.Kind == ControlTest || s.Kind == Test) && len(r.ControlFiles) > 0 {
-		context["候选改动的测试文件"] = r.ControlFiles
+	if (s.Kind == ControlTest || s.Kind == Test) && len(r.RecordFiles()) > 0 {
+		context["候选改动的测试文件"] = r.RecordFiles()
 	}
 	if s.Kind == ControlTest {
 		if test := r.Previous(Test); test != nil && test.Observation != nil && len(test.Observation.Environment) > 0 {

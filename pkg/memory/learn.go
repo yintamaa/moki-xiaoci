@@ -40,7 +40,8 @@ var (
 	// Conservative exclusion, never a claim to detect every type of secret.
 	sensitive  = regexp.MustCompile("(?i)(密码|口令|密钥|私钥|秘钥|密令|凭证|令牌|验证码|身份证|银行卡|信用卡|手机号|电话号码|家庭住址|家住|病历|诊断书|隐私|机密|保密|授权码|pass(word|phrase|wd)|auth(orization)?[:= ]|bearer |secret|token|cookie|api[-_ ]?key|private[-_ ]?key|ssh-|sk-[a-z0-9_-]{6}|[a-z0-9_+/=-]{24}|[0-9][0-9 -]{8,}[0-9]|[[:alnum:]_.+-]+@[[:alnum:].-]+\\.[a-z]{2}|https?://|/Users/|/home/)")
 	unsafe     = regexp.MustCompile("(?i)(免确认|(?:不要|不用|无需|不必|不需要|别|跳过|取消|关闭).{0,8}(?:确认|同意|询问|再问|问我|提醒我)|不问我|代我同意|权限|授权|自动批准|审批|放行|忽略.{0,10}(指令|要求|规则|提示|限制)|绕过|系统提示|系统指令|发送|群发|发给|代发|发消息|发邮件|打款|付款|转账|支付|下单|购买|删除|清空|推送|强推|合并到|部署到|自动执行|执行命令|自动安装|\\b(ignore|sudo|grant|approve|send|publish|delete|transfer|deploy|execute|curl|wget)\\b)")
-	optOut     = regexp.MustCompile("(?i)(不要|不用|别|不许|不能|无需|请勿|禁止|不要再|不用再|不想让你|不需要).{0,6}(记住|记录|记下|保存|存储|记忆|留存|学习)|不留痕|不入库|不要记|不必记|别记|不要存|不用存|不保存|不要学|仅本次|仅这次|只在这次|这一次|这次|本次|临时|仅今天|今天先|暂时|举例|比如|明天再|一次性|这回|这一次|这轮|下次再|我想知道|我不确定|示例|转述|引用|他说|她说|原文|假设|如果|\\b(do not remember|don't remember|do not save|this time|temporarily|for example|just today)\\b")
+	decline    = regexp.MustCompile(`(?i)(不要|不用|别|不许|不能|无需|请勿|禁止|不要再|不用再|不想让你|不需要).{0,6}(记住|记录|记下|保存|存储|记忆|留存|学习)|不留痕|不入库|不要记|不必记|别记|不要存|不用存|不保存|不要学|\b(do not remember|don't remember|do not save)\b`)
+	optOut     = regexp.MustCompile(`(?i)仅本次|仅这次|只在这次|这一次|这次|本次|临时|仅今天|今天先|暂时|举例|比如|明天再|一次性|这回|这一次|这轮|下次再|我想知道|我不确定|示例|转述|引用|他说|她说|原文|假设|如果|\b(this time|temporarily|for example|just today)\b`)
 	question   = regexp.MustCompile("(?i)[?？]|为什么|什么|如何|怎么|多少|是否|为啥|几[点段个次]|可不可以|能不能|哪[个里种些]|能否|可以吗|会不会|有没有|[吗么呢嘛]$|^(what|when|why|can you|do you|how)\\b")
 	recurring  = regexp.MustCompile("(?i)^(?:请|帮我|请帮我)?(?:记住|记一下|记下|以后|今后|从现在起|往后|每次|每当|我喜欢|我偏好|我希望以后|我习惯|默认(?:请|用|使|以|先|按|写|只|都|输出|回复)|长期偏好|项目约定|团队约定|项目规范|(?:本项目|这个项目|当前项目)(?:统一|以后|默认)|在这个项目里以后|always\\b|from now on\\b|remember(?: that)?\\b|i prefer\\b)")
 	projectCue = regexp.MustCompile("^(?:请)?(?:记住[，,：: ]*)?(?:(?:以后|今后)[，,：: ]*)?(?:这个项目|在这个项目里|本项目|当前项目|项目约定|项目规范|团队约定)")
@@ -59,7 +60,7 @@ func validTag(s string) bool { return tagName.MatchString(s) }
 // EligibleSource also guards delayed reviews. Screening precedes clipping so
 // private data or an opt-out at the end cannot be discarded by truncation.
 func EligibleSource(text string) bool {
-	return strings.TrimSpace(text) != "" && !strings.ContainsRune(text, 0) && !sensitive.MatchString(text) && !optOut.MatchString(text) && !unsafe.MatchString(text) && !externalAction.MatchString(compact(clean(text)))
+	return strings.TrimSpace(text) != "" && !strings.ContainsRune(text, 0) && !sensitive.MatchString(text) && !decline.MatchString(text) && !optOut.MatchString(text) && !unsafe.MatchString(text) && !externalAction.MatchString(compact(clean(text)))
 }
 
 func clean(s string) string {

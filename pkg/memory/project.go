@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -8,6 +9,39 @@ import (
 
 	"github.com/yintamaa/life-agent/pkg/projectfiles"
 )
+
+var testName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{2,35}(?:\.(?:spec|test))?\.[a-zA-Z]{1,6}$`)
+
+// Check the original demand as well as the text of any proposed lesson.
+func AllowsProjectLesson(title, goal, criteria string) bool {
+	request := strings.Join([]string{title, goal, criteria}, "\n")
+	return !decline.MatchString(request) && !skipKnowledge.MatchString(request) && !SkipContext(request)
+}
+
+// RegressionNote is a factual lookup hint when a reviewer supplies no lesson.
+// The host must verify both runs, the review and user acceptance before learning.
+// Include only a test basename whose component was named by the user. Never
+// save input text, paths, assertions or tool output to manufacture a lesson.
+func RegressionNote(ws Workspace, title, goal, criteria string, tests []string) string {
+	if !EligibleSource(strings.Join([]string{title, goal, criteria}, "\n")) {
+		return ""
+	}
+	q := ProjectPlan(ws, title, goal, criteria)
+	for _, file := range tests {
+		name := path.Base(file)
+		if !testName.MatchString(name) || !EligibleSource(name) {
+			continue
+		}
+		stem, _, _ := strings.Cut(strings.ToLower(name), ".")
+		stem = strings.TrimPrefix(strings.TrimSuffix(stem, "_test"), "test_")
+		for _, component := range q.components {
+			if historyKey(stem) == historyKey(component) {
+				return component + " 的修复涉及测试文件 " + name + "。同组测试在旧实现检出缺陷，在候选版本通过。"
+			}
+		}
+	}
+	return ""
+}
 
 var issueNumber = regexp.MustCompile(`^[0-9]+(?:[.)\]]?$|[。！？、，；：][^#]*$)`)
 

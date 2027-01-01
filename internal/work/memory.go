@@ -17,7 +17,8 @@ import (
 // Only the latest independent review of the exact accepted Git candidate
 // can teach the project. No executor summaries or rejected drafts.
 func (m *Manager) learnManaged(ctx context.Context, r *managed.Run) {
-	if r.State != managed.Accepted || r.Project.Mode != managed.Git || r.Evidence() != nil {
+	if r.State != managed.Accepted || r.Project.Mode != managed.Git || r.Evidence() != nil ||
+		!memory.AllowsProjectLesson(r.Title, r.Goal, r.Criteria) {
 		return
 	}
 	s := r.Previous(managed.Review)

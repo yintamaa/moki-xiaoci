@@ -105,6 +105,9 @@ func (r *Run) Begin(now time.Time, id string) {
 	if s.Agent() {
 		s.Task = id
 		s.Runtime, _ = r.Role()
+		if s.Kind == Review && r.Project.Mode == Git && r.recordedTests() {
+			s.Proof = &ReviewProof{}
+		}
 		// Allocate the idempotency key before the test turn. A retry of an
 		// uncertain submission must look up that same operation, even if a
 		// new agent task is required to do so.
@@ -222,14 +225,36 @@ func (r *Run) Result(text string, now time.Time) {
 		if s.Kind == Review && r.Project.Mode == Git {
 			var reply struct {
 				Decision
-				Lesson string `json:"lesson,omitempty"`
+				Lesson string        `json:"lesson,omitempty"`
+				Checks []ReviewCheck `json:"checks,omitempty"`
 			}
 			if err := agentjson.DecodeReply(text, &reply); err != nil {
 				r.invalid(err, now)
 				return
 			}
 			lesson = strings.TrimSpace(reply.Lesson)
+			if s.Proof != nil && reply.Status == "pass" {
+				if reply.Evidence != "" {
+					r.invalid(errors.New("本次复核通过时只填写 checks，不使用文字回执代替逐项反例检查"), now)
+					return
+				}
+				reply.Evidence, err = r.renderReview(&ReviewProof{Checks: reply.Checks})
+				if err != nil {
+					r.invalid(err, now)
+					return
+				}
+			} else if reply.Checks != nil {
+				if reply.Status == "blocked" || reply.Status == "rework" {
+					r.Block("复核指出问题但回执混用了通过格式，请核对反例后处理原件", now)
+					return
+				}
+				r.invalid(errors.New("只有本次要求逐项反例的通过回执才能包含 checks"), now)
+				return
+			}
 			d, err = validateDecision(reply.Decision, r.Head, operation)
+			if err == nil && s.Proof != nil && d.Status == "pass" {
+				s.Proof.Checks = reply.Checks
+			}
 		} else {
 			d, err = ReadDecision(text, r.Head, operation)
 		}
@@ -246,7 +271,7 @@ func (r *Run) Result(text string, now time.Time) {
 			s.Next = now.Add(30 * time.Second).UnixMilli()
 			r.Waiting = "等待测试平台回执"
 		case "pass":
-			if s.Kind == Test && len(r.ControlFiles) > 0 && (s.Observation == nil || !s.Observation.Green()) {
+			if s.Kind == Test && len(r.RecordFiles()) > 0 && (s.Observation == nil || !s.Observation.Green()) {
 				r.Block("未取得可识别的候选测试通过记录，请核对本轮测试命令、退出码和实际执行数量", now)
 				return
 			}
@@ -272,7 +297,7 @@ func (r *Run) rework(reason string) {
 	r.Steps = append(r.Steps, s)
 	r.testStages()
 	r.Feedback = reason
-	r.ControlFiles = nil
+	r.ControlFiles, r.TestOnlyFiles = nil, nil
 	r.Head, r.Changes, r.Waiting, r.Problem = "", "", "", ""
 	r.State, r.ReadyAt, r.FormatRetries = Running, 0, 0
 }
@@ -305,6 +330,9 @@ func (r *Run) Evidence() error {
 		return errors.New("缺少待验收的交付版本")
 	}
 	kinds := []string{Freeze, Test}
+	if len(r.TestOnlyFiles) > 0 && !r.recordedTests() {
+		return errors.New("本次仅修改测试，缺少对应版本的有效执行记录")
+	}
 	if len(r.ControlFiles) > 0 {
 		if err := r.CheckControl(); err != nil {
 			return err
@@ -338,6 +366,12 @@ func (r *Run) Evidence() error {
 			break
 		}
 		if s.Kind == Test || s.Kind == Review {
+			if s.Proof != nil {
+				text, err := r.renderReview(s.Proof)
+				if s.Kind != Review || err != nil || text != s.Output {
+					return errors.New("本次逐项复核记录不完整或与展示依据不符")
+				}
+			}
 			if err := r.coverage(s.Kind, s.Output); err != nil {
 				return err
 			}

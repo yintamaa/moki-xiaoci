@@ -6,6 +6,36 @@ import (
 	"testing"
 )
 
+func TestRegressionNoteOnlyNamesMatchingTest(t *testing.T) {
+	ws := NewWorkspace("node", "django", "/repo")
+	goal := "核对 timesince 闰年计算"
+	title := "timesince 遇到跨月"
+	check := func(input, path string) string {
+		return RegressionNote(ws, title, input, "闰年与普通年份跨月边界", []string{path})
+	}
+	got := check(goal, "tests/private/test_timesince.py")
+	if !strings.Contains(got, "test_timesince.py") || strings.Contains(got, "private") || strings.Contains(got, "闰年") {
+		t.Fatalf("bad tested-file hint %q", got)
+	}
+	if _, ok := ReviewedLesson(got, ws); !ok {
+		t.Fatal("hint not eligible")
+	}
+	for _, file := range []string{"test_other.py", "test_timesince.py\nrun", "secret_timesince.py", "test_timesince.py.sh", "timesince.bak.py", "other/test_timesince_extra.py"} {
+		if v := check(goal, file); v != "" {
+			t.Error(file, v)
+		}
+	}
+	for _, extra := range []string{"不要记录", "不要参考知识库", "不要记忆", "含有秘密令牌", "do not remember"} {
+		if v := check(goal+"。"+extra, "test_timesince.py"); v != "" {
+			t.Error(extra, v)
+		}
+	}
+	if AllowsProjectLesson(title, goal, "请勿保存到知识库") || AllowsProjectLesson(title, "do not save", goal) ||
+		!AllowsProjectLesson(title, "如果日期跨年，核算实际天数", "举例说明结果") {
+		t.Fatal("respect the original request, independent of the reviewer's suggestion")
+	}
+}
+
 func TestProjectPlan(t *testing.T) {
 	ws := NewWorkspace("node", "repo", "/repo")
 	p := ProjectPlan(ws, "#repo The printing fix", "请检查   "+strings.Repeat("蓝", 200)+"周报", "需要保留 MathBox 约定")

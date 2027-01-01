@@ -211,7 +211,7 @@ func (m *Manager) checkReview(ctx context.Context, t store.Task) error {
 	if t.Workdir == "" || t.Status != store.TaskDone && t.Status != store.TaskIdle {
 		return errors.New("复核尚未完成或缺少原件目录，请核对复核任务")
 	}
-	return reviewEvidence(t.Result, len(n.DoneWhen))
+	return reviewEvidence(evidence.ReviewScope(n.Instruction, n.DoneWhen, t.Result), len(n.DoneWhen))
 }
 
 // If a reviewer was explicitly assigned, closing their note (or replacing

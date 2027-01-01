@@ -79,7 +79,10 @@ func TestManagedIneffectiveTestRepairAndLesson(t *testing.T) {
 			if err != nil {
 				t.Error(err)
 			}
-			return fmt.Sprintf(`{"version":%q,"status":"pass","evidence":"旧实现 value 返回 1 会被等于 2 的断言拦住","lesson":%q}`, version, lesson)
+			if !strings.Contains(s.Prompt, `"checks"`) {
+				t.Error("verified local review did not request an independent probe")
+			}
+			return fmt.Sprintf(`{"version":%q,"status":"pass","checks":[{"item":1,"probe":"返回值为 1 时能否检出错误","observed":"本版 value 返回 2，断言严格等于 2，会拦住 1"}],"lesson":%q}`, version, lesson)
 		}
 		if _, raw, ok := strings.Cut(s.Prompt, "命令参数数组为 "); ok {
 			var prefix []string

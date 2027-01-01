@@ -88,10 +88,10 @@ func (m *Manager) managedLink(ctx context.Context, t managed.Target) (NodeLink, 
 
 func managedRequest(r *managed.Run, action string) node.ManagedRequest {
 	q := node.ManagedRequest{Target: r.Project.Target, Mode: r.Project.Mode, Action: action, ID: r.ID, Base: r.Base, Head: r.Head}
-	if action == managed.Freeze && r.WantsControl() {
+	if action == managed.Freeze && r.WantsTestRecord() {
 		q.Trial = managed.Test
 	}
-	if action == "agent" && len(r.ControlFiles) > 0 {
+	if action == "agent" && len(r.RecordFiles()) > 0 {
 		switch r.Step().Kind {
 		case managed.Test:
 			q.Trial = managed.Test

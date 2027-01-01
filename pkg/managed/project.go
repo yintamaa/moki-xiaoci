@@ -178,6 +178,9 @@ type Step struct {
 	Next        int64                   `json:"next,omitempty"`
 	Observation *regression.Observation `json:"observation,omitempty"`
 	Lesson      string                  `json:"lesson,omitempty"`
+	// Set when dispatching a new review with a verified regression control.
+	// Older in-flight reviews keep their original numbered-text contract.
+	Proof *ReviewProof `json:"review_proof,omitempty"`
 }
 
 func (s Step) Agent() bool {
@@ -207,6 +210,7 @@ type Run struct {
 	Branch        string   `json:"branch,omitempty"`
 	Changes       string   `json:"changes,omitempty"`
 	ControlFiles  []string `json:"control_files,omitempty"`
+	TestOnlyFiles []string `json:"test_only_files,omitempty"`
 	Problem       string   `json:"problem,omitempty"`
 	Waiting       string   `json:"waiting,omitempty"`
 	Repairs       int      `json:"repairs"`
