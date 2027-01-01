@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createServer } from "vite";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { chooseTarget, deliverables, needsRetest, verification, emptyDemand, emptyProject, groups, initialSelection, lane, sameTarget, samples, validateBatch } from "../src/packages/managed/model.ts";
 
 const day = 86400000;
@@ -99,6 +102,28 @@ test("batches require explicit goals, acceptance criteria and bounded timing",()
   for (const minutes of [4,1441,5.1,Number.NaN]) assert.equal(validateBatch([{...demand,minutes}]),"minutes");
   for (const interval of [4,43201,-1,Number.NaN]) assert.equal(validateBatch([{...demand,interval}]),"interval");
   for (const interval of [0,5,43200]) assert.equal(validateBatch([{...demand,interval}]),"");
+});
+
+test("managed details distinguish file coverage from counts and legacy reports", async context => {
+  const server = await createServer({configFile:false,envFile:false,server:{middlewareMode:true,hmr:false,watch:null},
+    optimizeDeps:{noDiscovery:true},esbuild:{jsx:"automatic"},appType:"custom"});
+  context.after(() => server.close());
+  const {Detail} = await server.ssrLoadModule("/src/packages/managed/Detail.tsx");
+  const render = (scope, canManage=false) => {
+    const blocked = !!scope && scope!=="matched";
+    const step = {kind:"control",title:"旧版回归对照",state:blocked?"failed":"passed",version:"v",output:"结果",
+      observation:{suite:"pytest",args:["pytest","-v"],exit:1,total:3,failed:1,case_set:"digest",test_scope:scope}};
+    const run = {...emptyDemand(),head:"v",project:emptyProject(),state:blocked?"blocked":"ready",current:1,
+      steps:[{kind:"freeze",state:"passed",version:"v"},step],control_files:["test_change.py"]};
+    return renderToStaticMarkup(createElement(Detail,{run,names:{computer:String,tool:String},canManage}));
+  };
+  assert.doesNotMatch(render(),/本次改动的测试文件中/);
+  assert.match(render("matched"),/本次改动的测试文件中至少有一例失败/);
+  for (const [scope,reason] of [["missing",/测试文件未执行用例/],["unnamed",/缺少用例明细/],["unrelated",/失败只出现在其他文件/]]) {
+    assert.match(render(scope),reason);
+    assert.match(render(scope,true),reason);
+    assert.doesNotMatch(render(scope),/确认验收|同一命令在旧版/);
+  }
 });
 
 test("a blocked local comparison offers a fresh pair only for different environments", () => {

@@ -28,8 +28,8 @@ type sample struct {
 
 // Prepare uses the same foreground command and one-use recorder. For a
 // control, base must identify the candidate receipt selected by the Hub.
-func (c *Comparisons) Prepare(dir string, expected []string, job, base string) (*Recorder, error) {
-	r, err := Prepare(dir, expected)
+func (c *Comparisons) Prepare(dir string, expected []string, job, base string, files ...string) (*Recorder, error) {
+	r, err := Prepare(dir, expected, files...)
 	if err != nil || job == "" {
 		return r, err
 	}

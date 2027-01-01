@@ -120,7 +120,7 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 				t.Error("control args missing")
 			}
 			if !control {
-				prefix = append(prefix, python, "-B", "-m", "unittest", "test_calc")
+				prefix = append(prefix, python, "-B", "-m", "unittest", "-v", "test_calc")
 			}
 			cmd := exec.CommandContext(ctx, exe, append([]string{"-test.run=^TestManagedRecorderChild$", "--"}, prefix[2:]...)...)
 			cmd.Dir = s.Workdir
@@ -207,6 +207,11 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 		wantCommands += 2
 	}
 	r := managedUntil(t, m, rows[0].ID, managed.Ready)
+	for _, kind := range []string{managed.Test, managed.ControlTest} {
+		if o := r.Previous(kind).Observation; o == nil || o.TestScope != "matched" {
+			t.Fatalf("%s missing changed test evidence: %+v", kind, o)
+		}
+	}
 	if r.Repairs != 1 || edits.Load() != 2 || commands.Load() != wantCommands || r.CheckControl() != nil || drift && r.Previous(managed.Review).Lesson != lesson {
 		t.Fatalf("proof repairs=%d edits=%d commands=%d control=%v lesson=%q", r.Repairs, edits.Load(), commands.Load(), r.CheckControl(), r.Previous(managed.Review).Lesson)
 	}

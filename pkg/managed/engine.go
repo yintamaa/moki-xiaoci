@@ -282,6 +282,10 @@ func (r *Run) Result(text string, now time.Time) {
 			r.Waiting = "等待测试平台回执"
 		case "pass":
 			if s.Kind == Test && len(r.RecordFiles()) > 0 && (s.Observation == nil || !s.Observation.Green()) {
+				if s.Observation != nil && s.Observation.ScopeError() != nil {
+					r.Block(s.Observation.Summary(), now)
+					return
+				}
 				r.Block("未取得可识别的候选测试通过记录，请核对本轮测试命令、退出码和实际执行数量", now)
 				return
 			}

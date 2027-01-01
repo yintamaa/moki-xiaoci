@@ -140,6 +140,23 @@ func ReadObservation(data []byte) (Observation, error) {
 	if len(o.Args) == 0 || o.Args[0] == "" || o.Total < 0 || o.Failed < 0 || o.Skipped < 0 {
 		return Observation{}, invalid
 	}
+	if fields["test_scope"] != nil {
+		if o.Suite != "pytest" && o.Suite != "unittest" && o.Suite != "tap" {
+			return Observation{}, invalid
+		}
+		switch o.TestScope {
+		case scopeMatched, scopeMissing, scopeUnrelated:
+			if o.CaseSet == "" || o.TestScope == scopeUnrelated && o.Failed == 0 {
+				return Observation{}, invalid
+			}
+		case scopeUnnamed:
+			if o.CaseSet != "" {
+				return Observation{}, invalid
+			}
+		default:
+			return Observation{}, invalid
+		}
+	}
 	if fields["case_set"] != nil {
 		if id, err := hex.DecodeString(o.CaseSet); err != nil || len(id) != sha256.Size {
 			return Observation{}, invalid

@@ -29,7 +29,31 @@ type Recorder struct {
 var name = regexp.MustCompile(`^\.moki-check-[0-9]+$`)
 var secret = regexp.MustCompile(`(?i)(?:password|access[_-]?key|secret|token|authorization|credential|private[_-]?key|://)`)
 
-func Prepare(workdir string, expected []string) (*Recorder, error) {
+// The request lives in the one-use recording directory. Tests are only
+// compared as names. They must never be appended to the command line.
+type request struct {
+	Expected []string `json:"expected"`
+	Tests    []string `json:"tests,omitempty"`
+}
+
+func decodeRequest(data []byte) (request, error) {
+	var q request
+	// A command dispatched before an in-place update may still use the
+	// original array of expected arguments (or null for the first run).
+	if len(data) > 0 && (data[0] == '[' || string(data) == "null") {
+		if err := json.Unmarshal(data, &q.Expected); err != nil {
+			return request{}, err
+		}
+	} else if err := json.Unmarshal(data, &q); err != nil {
+		return request{}, err
+	}
+	if len(q.Tests) > 100 {
+		return request{}, errors.New("本次测试文件清单过长")
+	}
+	return q, nil
+}
+
+func Prepare(workdir string, expected []string, files ...string) (*Recorder, error) {
 	dir, err := os.MkdirTemp(workdir, ".moki-check-")
 	if err != nil {
 		return nil, err
@@ -40,7 +64,7 @@ func Prepare(workdir string, expected []string) (*Recorder, error) {
 		os.Remove(dir)
 		return nil, err
 	}
-	b, err := json.Marshal(expected)
+	b, err := json.Marshal(request{Expected: expected, Tests: files})
 	if err == nil {
 		err = r.root.WriteFile("request.json", b, 0600)
 	}
@@ -74,8 +98,13 @@ func (r *Recorder) Read() (regression.Observation, error) {
 }
 
 func read(root *os.Root, file string) ([]byte, error) {
+	limit := int64(16384)
+	if file == "request.json" {
+		// Up to 100 tracked tests of 220 bytes plus one bounded command.
+		limit = 32768
+	}
 	info, err := root.Lstat(file)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 16384 {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
 		return nil, errors.New("缺少有效的测试记录")
 	}
 	return root.ReadFile(file)
@@ -117,12 +146,12 @@ func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 		return 2, err
 	}
 	defer root.Close()
-	var expected []string
 	data, err := read(root, "request.json")
-	if err != nil || json.Unmarshal(data, &expected) != nil {
+	q, parseErr := decodeRequest(data)
+	if err != nil || parseErr != nil {
 		return 2, errors.New("缺少有效的测试请求")
 	}
-	if len(expected) > 0 && !slices.Equal(argv, expected) {
+	if len(q.Expected) > 0 && !slices.Equal(argv, q.Expected) {
 		return 2, errors.New("请原样使用候选测试的程序和参数")
 	}
 	f, err := root.OpenFile("result.json", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
@@ -147,7 +176,7 @@ func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 	code := cmd.ProcessState.ExitCode()
 	o := regression.Observation{Exit: code, Interrupted: log.overflow}
 	if !log.overflow {
-		o = regression.Inspect(string(log.data), code)
+		o = regression.InspectTests(string(log.data), code, q.Tests)
 	}
 	o.Args = argv
 	if marks := o.RuntimeMarks(cmd.Path, wd, os.LookupEnv, key); len(marks) > 0 {

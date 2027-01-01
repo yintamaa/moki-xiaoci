@@ -32,6 +32,7 @@ export type Step = {
   observation?: {
     args: string[]; exit: number; suite: string; total: number; failed: number; skipped?: number;
     case_set?: string; runtime_id?: string; environment?: string[]; runtime_delta?: string[];
+    test_scope?: "matched" | "missing" | "unnamed" | "unrelated";
   };
   lesson?: string;
 };

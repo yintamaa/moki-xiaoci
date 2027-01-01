@@ -35,6 +35,7 @@ type ManagedRequest struct {
 	Base            string         `json:"base,omitempty"`
 	Head            string         `json:"head,omitempty"`
 	Trial           string         `json:"trial,omitempty"`
+	TrialFiles      []string       `json:"trial_files,omitempty"`
 	Expected        []string       `json:"expected,omitempty"`
 	ExpectedRuntime string         `json:"expected_runtime,omitempty"`
 }

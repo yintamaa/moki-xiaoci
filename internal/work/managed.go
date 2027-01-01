@@ -102,6 +102,9 @@ func managedRequest(r *managed.Run, action string) node.ManagedRequest {
 				q.ExpectedRuntime = step.Observation.RuntimeID
 			}
 		}
+		if q.Trial != "" {
+			q.TrialFiles = r.RecordFiles()
+		}
 	}
 	return q
 }

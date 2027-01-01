@@ -44,6 +44,31 @@ func sample(red bool) *regression.Observation {
 	return o
 }
 
+func TestRecordRequiresChangedFileEvidence(t *testing.T) {
+	for _, reason := range []string{"missing", "unnamed"} {
+		r := comparison(t)
+		candidate := sample(false)
+		candidate.TestScope = reason
+		r.Step().Observation = candidate
+		result(&r, decision(&r, "pass"))
+		if r.State != Blocked || r.Step().Kind != Test || !strings.Contains(r.Problem, candidate.ScopeError().Error()) || r.Repairs != 0 || r.Evidence() == nil {
+			t.Fatal(r.Problem)
+		}
+	}
+	r := comparison(t)
+	o := sample(false)
+	o.TestScope = "matched"
+	r.Step().Observation = o
+	result(&r, decision(&r, "pass"))
+	ctrl := sample(true)
+	ctrl.TestScope = "unrelated"
+	r.Step().Observation = ctrl
+	result(&r, `{"status":"reproduced","version":"candidate","evidence":"test_original 读取旧版的输入，原值与期望不一致"}`)
+	if r.State != Blocked || r.Step().Kind != ControlTest || r.Repairs != 0 || !strings.Contains(r.Problem, "其他文件") || r.Evidence() == nil {
+		t.Fatal(r.Problem)
+	}
+}
+
 func TestControlUsesLocalTestSettingsOnly(t *testing.T) {
 	r := comparison(t)
 	const local = "使用项目专属解释器和测试数据库"

@@ -44,7 +44,7 @@ func (n *Node) runTrial(ctx context.Context, req TurnReq, rt agent.Runtime, spec
 	} else if spec.Workdir != candidate.Dir || ws.Path == candidate.Dir {
 		return errors.New("测试必须在候选副本进行")
 	}
-	r, err := n.trials.Prepare(spec.Workdir, q.Expected, q.ID+"\x00"+q.Head, q.ExpectedRuntime)
+	r, err := n.trials.Prepare(spec.Workdir, q.Expected, q.ID+"\x00"+q.Head, q.ExpectedRuntime, q.TrialFiles...)
 	if err != nil {
 		return errors.New("无法准备本次测试记录，请检查隔离目录的写权限")
 	}
@@ -58,7 +58,7 @@ func (n *Node) runTrial(ctx context.Context, req TurnReq, rt agent.Runtime, spec
 	}
 	prefix := []string{exe, "regression", filepath.Base(r.Dir), "--"}
 	args, _ := json.Marshal(append(prefix, q.Expected...))
-	instruction := "数组给出命令前缀，末尾 -- 后紧跟实际的本地测试程序和参数（含目标测试名或文件），一次运行含新增回归的测试集。请在项目约定允许范围内显示每条用例的名字和最终汇总，便于逐个核对。Go 用 go test -count=1 -v，pytest 用 -v --tb=short（已含 -q 时追加 -vv），unittest 用 -v，Django 用 --verbosity=2。保留测试范围，精简无关日志，记录上限 512 KiB。"
+	instruction := "数组给出命令前缀，末尾 -- 后紧跟实际的本地测试程序和参数（含目标测试名或文件），一次运行含新增回归的测试集。每个有改动的测试文件都要实际执行用例，旧版对照须在有改动的测试文件中出现真实失败。请在项目约定允许范围内显示每条用例的名字和最终汇总，便于逐个核对。Go 用 go test -count=1 -v，pytest 用 -v --tb=short（已含 -q 时追加 -vv），unittest 用 -v，Django 用 --verbosity=2，Deno 用 --reporter=tap。保留测试范围，精简无关日志，记录上限 512 KiB。"
 	if control != nil {
 		instruction = "数组已经包含完整测试命令。逐字使用相同参数，在当前对照目录直接执行。旧版返回非零可能是预期行为，核对失败用例和实际异常。"
 	}

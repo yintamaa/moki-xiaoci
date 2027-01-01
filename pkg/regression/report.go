@@ -26,6 +26,7 @@ type Observation struct {
 	Failed       int      `json:"failed"`
 	Skipped      int      `json:"skipped,omitempty"`
 	CaseSet      string   `json:"case_set,omitempty"`
+	TestScope    string   `json:"test_scope,omitempty"`
 	Interrupted  bool     `json:"interrupted,omitempty"`
 }
 
@@ -57,6 +58,12 @@ func number(s string) int {
 // Inspect only recognizes explicit runner summaries. Unsupported formats,
 // truncated results, infrastructure problems and a bare exit code fail closed.
 func Inspect(log string, exit int) Observation {
+	return InspectTests(log, exit, nil)
+}
+
+// InspectTests checks named results against frozen repository-relative
+// test paths. Files are identifiers, never opened or used as arguments.
+func InspectTests(log string, exit int, files []string) Observation {
 	out := Observation{Exit: exit}
 	text := strings.ReplaceAll(ansi.ReplaceAllString(log, ""), "\r", "")
 	if exit != 0 && exit != 1 {
@@ -68,7 +75,7 @@ func Inspect(log string, exit int) Observation {
 		if setupFailure.MatchString(before+body) || strings.Contains(body, "NotCapable:") {
 			return out
 		}
-		return tap14(body, exit)
+		return tap14(body, exit, files)
 	}
 	// pytest -rA emits arbitrary captured stdout for passing tests. Pytester
 	// in particular includes intentionally broken inner sessions here. Keep
@@ -82,7 +89,7 @@ func Inspect(log string, exit int) Observation {
 	if setupFailure.MatchString(text) && (exit != 1 || !nestedSetupOnly(text)) {
 		return out
 	}
-	if result, ok := inspectPython(text, exit); ok {
+	if result, ok := inspectPython(text, exit, files); ok {
 		return result
 	}
 	if ms := jsTests.FindAllStringSubmatch(text, -1); len(ms) > 0 {
@@ -125,7 +132,8 @@ func Inspect(log string, exit int) Observation {
 
 // Deno's flat TAP stream has a trailing plan and no pass/fail counters.
 // Reject interrupted, nested or mixed streams instead of guessing a count.
-func tap14(body string, exit int) Observation {
+func tap14(body string, exit int, files []string) Observation {
+	scope := changedTests(files, "tap")
 	empty := Observation{Exit: exit}
 	o := Observation{Exit: exit, Suite: "tap"}
 	var ids []string
@@ -153,6 +161,7 @@ func tap14(body string, exit int) Observation {
 			return empty
 		}
 		skip := m[4] != ""
+		scope.record(file, skip, strings.EqualFold(m[1], "not ok"))
 		ids = append(ids, caseID(file+"\x00"+m[3], skip))
 		if skip {
 			o.Skipped++
@@ -167,6 +176,7 @@ func tap14(body string, exit int) Observation {
 		return empty
 	}
 	o.CaseSet = caseSet(ids)
+	o.TestScope = scope.verdict(o)
 	return o
 }
 
@@ -202,10 +212,13 @@ func pythonOrJS(out Observation, summary string) Observation {
 }
 
 func (o Observation) Green() bool {
-	return o.Exit == 0 && len(o.RuntimeDelta) == 0 && !o.Interrupted && o.Suite != "" && o.Total > 0 && o.Failed == 0 && len(o.Args) > 0
+	return o.Exit == 0 && o.ScopeError() == nil && len(o.RuntimeDelta) == 0 && !o.Interrupted && o.Suite != "" && o.Total > 0 && o.Failed == 0 && len(o.Args) > 0
 }
 
 func (o Observation) Summary() string {
+	if err := o.ScopeError(); err != nil {
+		return fmt.Sprintf("%s · exit %d · %s", o.Suite, o.Exit, err)
+	}
 	if o.Suite == "" && o.Interrupted {
 		return fmt.Sprintf("exit %d · 测试输出过长，记录不完整。请缩短日志和异常栈，保留用例名、最终汇总及测试范围后重试", o.Exit)
 	}
@@ -216,6 +229,9 @@ func (o Observation) Summary() string {
 }
 
 func Compare(candidate, control Observation) error {
+	if err := candidate.ScopeError(); err != nil {
+		return err
+	}
 	if !candidate.Green() {
 		return errors.New("没有取得候选版本实际执行且通过的测试摘要")
 	}
@@ -236,6 +252,12 @@ func Compare(candidate, control Observation) error {
 	}
 	if control.Interrupted || candidate.CaseSet != control.CaseSet {
 		return errors.New("对照未完整执行相同的测试用例，请核对用例名、跳过项和执行条件")
+	}
+	if err := control.ScopeError(); err != nil {
+		return err
+	}
+	if candidate.TestScope != control.TestScope {
+		return errors.New("两次测试核对的文件范围不一致，请在相同版本的执行节点重新测试")
 	}
 	if control.Green() {
 		return ErrIneffective

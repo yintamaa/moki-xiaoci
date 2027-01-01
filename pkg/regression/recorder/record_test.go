@@ -130,6 +130,40 @@ func TestLongOutputCannotLoseTheNamedCases(t *testing.T) {
 	}
 }
 
+func TestRequestWithChangedTestFiles(t *testing.T) {
+	for _, old := range []string{`null`, `["pytest","-v"]`} {
+		q, err := decodeRequest([]byte(old))
+		want := []string(nil)
+		if old != "null" {
+			want = []string{"pytest", "-v"}
+		}
+		if err != nil || len(q.Tests) != 0 || !slices.Equal(q.Expected, want) {
+			t.Fatal(q, err)
+		}
+	}
+	for _, n := range []int{100, 101} {
+		files := make([]string, n)
+		for i := range files {
+			files[i] = "tests/test_" + strings.Repeat("a", 200) + ".py"
+		}
+		r, err := Prepare(t.TempDir(), []string{"pytest", "-v"}, files...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := read(r.root, "request.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, err := decodeRequest(raw)
+		if (err != nil) != (n > 100) || err == nil && (!slices.Equal(q.Tests, files) || !slices.Equal(q.Expected, []string{"pytest", "-v"})) {
+			t.Fatal(n, err)
+		}
+		if err := r.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestRecorderIsolationAndOnceOnly(t *testing.T) {
 	if os.PathSeparator != '/' {
 		t.Skip("POSIX fixture")
