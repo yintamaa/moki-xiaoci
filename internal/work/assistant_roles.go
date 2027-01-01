@@ -120,6 +120,9 @@ func reviewBrief(n store.Note) string {
 	for i, c := range n.DoneWhen {
 		fmt.Fprintf(&b, "%d. %s\n", i+1, c)
 	}
+	if evidence.AllowsStaticReview(n.Instruction, n.DoneWhen) {
+		b.WriteString("\n仅对原任务允许静态核查的部分，在对应项中标明「源码推演（未执行代码）」，写出原件位置、代入的输入、推导过程和观察。不能用方法说明代替具体证据，也不能据此推断实跑通过。\n")
+	}
 	fmt.Fprintf(&b, "\n首行单独写 REVIEW_PASS（全部达标）或 REVIEW_BLOCK（有遗漏、未验证或未达标）。接着严格写 %d 行，按上述编号逐项列出核查操作、实际观察和反例。每项只占一行，多个条件合在该行，不拆项、不另附总结。区分依据源码的推演和实际执行，明确要求实跑但缺少证据时必须阻断。仅在全部达标且有可复用经验时，末尾可另起一行写 LESSON: 和一句适用条件与经验。", len(n.DoneWhen))
 	return b.String()
 }

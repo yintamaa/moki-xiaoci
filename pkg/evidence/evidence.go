@@ -26,6 +26,10 @@ func Concrete(text string) bool {
 		return false
 	}
 	brief := strings.ToLower(strings.Trim(text, " \t\r\n，。！,.!-_…"))
+	switch key(brief) {
+	case "源码推演", "静态推演", "静态核查", "没有反例", "无反例", "源码推演无反例", "源码推演没有反例":
+		return false
+	}
 	switch brief {
 	case "", "n/a", "none", "null", "true", "done", "complete", "completed", "all passed", "all tests passed", "lgtm", "failed", "fail", "无", "暂无", "完成", "已完成", "达标", "符合", "符合要求", "验证通过", "测试通过", "核实通过", "全部达标", "失败", "没跑", "无异常", "已验证", "已核对", "无遗漏", "是", "具体操作、依据和结论":
 		return false
@@ -47,15 +51,21 @@ var (
 	staticOnly   = regexp.MustCompile(`(?:无需|不要求|不必|禁止|不要)(?:实际)?(?:运行|执行)(?:代码|测试|命令)|(?:只做|仅做|仅限|只需)静态(?:核查|复核|检查|分析|推演)`)
 	needsRun     = regexp.MustCompile(`实跑|实测|(?:实际|务必|必须|要求|需要|仍须|请|还要)(?:运行|执行)|(?:运行|执行)(?:输出|记录|证据|测试|代码|命令)|(?i)\b(?:run tests|must run)\b`)
 	methodOnly   = regexp.MustCompile(`[（(](?:本轮|本次)?未(?:执行|运行)(?:代码|测试|命令)(?:，(?:任务)?只要求静态(?:核查|复核|检查|分析))?[）)]`)
-	staticMethod = regexp.MustCompile(`(?m)(^|[。；;，,])[ \t]*(?:本轮|本次|本人)(?:只做|仅做|仅作|仅进行)静态(?:推演|分析|核查|复核|检查)[，,][ \t]*未(?:实际)?(?:执行|运行)(?:代码|测试|命令)?(?:[，,]无反例)?[ \t]*([。；;，,]|$)`)
+	staticMethod = regexp.MustCompile(`(?m)(^|[。；;，,])[ \t]*(?:(?:本轮|本次|本人)(?:只做|仅做|仅作|仅进行)|(?:以上|上述)(?:均)?为)(?:基于源码的)?静态(?:推演|分析|核查|复核|检查)[，,][ \t]*未(?:实际)?(?:执行|运行)(?:代码|测试|命令)?(?:[，,；;](?:无|没有)反例)?[ \t]*([。；;，,]|$)`)
 )
+
+// AllowsStaticReview reports the scope in the original assignment. A
+// reviewer's description of its own method cannot opt out of a test.
+func AllowsStaticReview(instruction string, criteria []string) bool {
+	brief := instruction + "\n" + strings.Join(criteria, "\n")
+	return staticOnly.MatchString(brief) && !needsRun.MatchString(staticOnly.ReplaceAllString(brief, ""))
+}
 
 // ReviewScope handles a disclosure of the method used for source-only work.
 // Only the original brief can opt out of execution. Keep contrary findings,
 // including anything outside a self-contained description of the method.
 func ReviewScope(instruction string, criteria []string, result string) string {
-	brief := instruction + "\n" + strings.Join(criteria, "\n")
-	if !staticOnly.MatchString(brief) || needsRun.MatchString(staticOnly.ReplaceAllString(brief, "")) {
+	if !AllowsStaticReview(instruction, criteria) {
 		return result
 	}
 	return staticMethod.ReplaceAllString(methodOnly.ReplaceAllString(result, ""), "$1$2")

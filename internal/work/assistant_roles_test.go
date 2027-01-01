@@ -11,6 +11,18 @@ import (
 	"github.com/yintamaa/life-agent/pkg/roles"
 )
 
+func TestReviewMethodFollowsOriginalCriteria(t *testing.T) {
+	const label = "源码推演（未执行代码）"
+	n := store.Note{Instruction: "只做静态推演", DoneWhen: []string{"上界应包含 10"}}
+	if !strings.Contains(reviewBrief(n), label) {
+		t.Fatal("missing source-only scope")
+	}
+	n.DoneWhen = append(n.DoneWhen, "必须运行测试")
+	if strings.Contains(reviewBrief(n), label) {
+		t.Fatal("ignored the execution criterion")
+	}
+}
+
 func TestReviewEvidenceIsScopedToOriginal(t *testing.T) {
 	for _, raw := range []string{
 		"REVIEW_PASS\n1. 翻页读取第 2 页",

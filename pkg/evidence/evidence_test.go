@@ -38,7 +38,8 @@ func TestScopedStaticDisclosureRequiresSeparateEvidence(t *testing.T) {
 	const brief = "检查边界，只做静态推演，不要求运行测试"
 	const disclosure = "本轮只做静态推演，未实际执行，无反例。"
 	const checked = "代入 10 走闭区间分支，返回 True；" + disclosure
-	if err := Numbered(2, ReviewScope(brief, nil, "1. "+checked+"\n2. 代入 -1 小于下界，返回 False；"+disclosure)); err != nil {
+	const source = "以上为基于源码的静态推演，未实际执行；没有反例。"
+	if err := Numbered(2, ReviewScope(brief, nil, "1. "+checked+"\n2. 代入 -1 小于下界，返回 False。"+source)); err != nil {
 		t.Fatal(err)
 	}
 	for _, raw := range []string{
@@ -46,6 +47,11 @@ func TestScopedStaticDisclosureRequiresSeparateEvidence(t *testing.T) {
 		ReviewScope(brief, []string{"必须运行测试"}, checked),
 		ReviewScope(brief, []string{"另请执行测试"}, checked),
 		ReviewScope(brief, nil, disclosure),
+		ReviewScope(brief, nil, source),
+		ReviewScope(brief, nil, "源码推演（未执行代码），无反例。"),
+		ReviewScope(brief, nil, "1. 源码推演（未执行代码）"),
+		ReviewScope(brief, nil, source+"当前与预期不符"),
+		ReviewScope(brief, nil, "当前版本未实际执行；没有反例。"),
 		ReviewScope(brief, nil, checked+"当前仍能复现原问题"),
 		ReviewScope(brief, nil, "代入 10 正常；本次只做静态核查，未实际执行，且未覆盖下界"),
 		ReviewScope(brief, nil, "本轮只做静态推演，未实际执行必经的分支。"),

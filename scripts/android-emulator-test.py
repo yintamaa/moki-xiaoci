@@ -1221,6 +1221,9 @@ if any("原会话已连接" in str(node) for node in snapshot(reader)):
     raise RuntimeError("A connected window still shows a permanent success message")
 find("android.widget.EditText", tap=True, clickable=True)
 shell("input", "text", "keep183")
+# The input command can finish before the WebView handles the last keys.
+# Establish the full draft before testing whether disconnect preserves it.
+find("keep183")
 find("断开连接", tap=True, clickable=True)
 find("原会话未连接")
 find("重新连接", tap=True, clickable=True)
