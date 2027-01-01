@@ -338,6 +338,8 @@ Android 的 [MainActivity](../../android/app/src/main/java/io/github/yintamaa/li
 
 ### 设备管理页与设置目录
 
+[设置搜索复验](../../tasks/context/TASK-206.md#复查清空搜索)。Android 15 的 WebView 124 上，清空搜索后可能看见完整列表，但无障碍树只保留之前匹配的行。`SettingsDirectory` 按分组标题和有序链接标识分组。成员变更时重建这个分组，保留搜索框、输入焦点和其余分组。复验要搜到一项、进入详情、返回并清空，再从无障碍树定位相邻入口并点开。仅用截图或坐标点击会漏报。
+
 2026-12-23 按 [TASK-159](../../tasks/context/TASK-159.md) 核对。`pkg/pairpanel` 共用 `panel.html`、`panel.css` 和 `panel.js`，无外部运行依赖。独立 Node 和旧书签通过 Go 标准库入口 `pairpanel.Page(pairpanel.Routes{API: "/api/pairing"})` 渲染，宿主可另传导航与下载地址。工作台在 `PairingSettings` 将包内静态模板和样式放入 ShadowRoot，调用 `mountPairPanel(root, routes)`。宿主提供两个本机接口、角色、语言、下载链接和导航回调。切换语言用 `setLanguage`，离开详情用 `dispose()` 取消读取、轮询和事件监听。查看配对不会生成邀请。宿主 `internal/pairlink/state.go` 提供 View 与 Action 接口、禁止缓存和内容安全策略。独立验证与本页开头相同。
 
 工作台从 `web/src/packages/preferences` 导入 `SettingsDirectory`、`useConfigEditor` 和 `ConfigForm`，依赖 React、lucide-react 和包内 CSS。目录的最小调用为 `<SettingsDirectory categories={categories} query={query} setQuery={setQuery} open={open}/>`。宿主提供可见项目、检索词和导航。规则编辑可单独用 `<ConfigForm groups={groups} load={load} save={save}/>`。要保留切页草稿，在宿主外层调用 `const editor = useConfigEditor({load, save, active, authorized})`，每个子页只传 `<ConfigForm groups={[group]} editor={editor}/>`。读取和写入函数保持稳定引用。草稿按组提交，撤权时传入 `authorized: false` 清空。宿主负责校验权限、版本和字段，发布实际配置与生效范围。

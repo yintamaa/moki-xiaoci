@@ -418,6 +418,28 @@ def check_workbench_update():
     find("关闭", tap=True)
 
 
+def check_settings_update_search():
+    # The paired link has a content description but no TextView text of
+    # its own. Check the displayed version against the actual installation.
+    details = shell("dumpsys", "-t", "20", "package", package)
+    match = re.search(r"\bversionName=(\d+\.\d+\.\d+)\b", details)
+    if not match:
+        raise RuntimeError("Missing installed app version")
+    version = match[1]
+    find("检查更新 当前版本 " + version, match="contains", clickable=True)
+    find("android.widget.EditText", tap=True, clickable=True)
+    for index, digit in enumerate(version):
+        shell("input", "keyevent", "KEYCODE_" + ("PERIOD" if digit == "." else digit))
+        find(version[:index + 1])
+    check_workbench_update()
+    find(version)
+    find("清空搜索", tap=True, clickable=True)
+    # On WebView 124 these links could be painted and tappable yet missing
+    # from the accessibility tree until the whole page was reopened.
+    find("手机偏好", match="contains", clickable=True)
+    find("手机连接", match="contains", clickable=True)
+
+
 def update_anchors(version):
     labels = ("小刺 Moki", "当前版本 " + version, "关闭")
     return stable_control_bounds(labels, exact=labels)
@@ -1540,7 +1562,7 @@ find("省流模式", tap=True, match="contains")
 find("已保存在本机", match="contains")
 find("返回设置", tap=True)
 print("Paired WebView: enabled Data Saver, reopened preferences and switched it off")
-check_workbench_update()
+check_settings_update_search()
 find("手机连接", tap=True, match="contains")
 find("已连接电脑工作台")
 check_workbench_update()

@@ -91,6 +91,42 @@ class PairingTest(unittest.TestCase):
         page[-1]["bounds"] = "[10,40][30,60]"
         self.assertNotEqual(anchors, self.app["update_anchors"]("12.34.567"))
 
+    def test_clear_version_filter_restores_accessible_siblings(self):
+        # The text and action worked on WebView 124, even when siblings
+        # disappeared from the accessibility tree after clearing search.
+        version = "0.6.13"
+        self.app["package"] = "fixture"
+        link = {**node(""), "content-desc": "检查更新 当前版本 " + version}
+        siblings = [node("手机偏好"), node("手机连接")]
+        entered = ""
+
+        def input_event(*args):
+            nonlocal entered
+            if args == ("dumpsys", "-t", "20", "package", "fixture"):
+                return "versionName=" + version
+            if args[:2] == ("input", "tap"):
+                self.taps.append(self.now)
+            else:
+                self.assertEqual(args[:2], ("input", "keyevent"))
+                entered += args[2].removeprefix("KEYCODE_").replace("PERIOD", ".")
+
+        def screen():
+            if len(self.taps) == 2:
+                return [node("小刺 Moki"), node("当前版本 " + version), node("关闭")]
+            if len(self.taps) == 4:
+                return [link, *siblings]
+            return [link, {**node(entered), "class": "android.widget.EditText"}, node("清空搜索")]
+
+        self.screen = screen
+        self.app["shell"] = input_event
+        self.app["check_settings_update_search"]()
+        self.assertEqual(entered, version)
+        siblings.clear()
+        self.taps.clear()
+        entered = ""
+        with self.assertRaisesRegex(RuntimeError, "手机偏好"):
+            self.app["check_settings_update_search"]()
+
     def sleep(self, duration):
         self.now += duration
 

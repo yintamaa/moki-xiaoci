@@ -345,8 +345,17 @@ final class PairingTests: XCTestCase {
             app.navigationBars["检查更新"].buttons["关闭"].tap()
             XCTAssertTrue(app.navigationBars["检查更新"].waitForNonExistence(timeout: 10))
         }
-        checkWorkbenchUpdate()
         let connection = control("手机连接")
+        XCTAssertTrue(connection.waitForExistence(timeout: 10))
+        let settingsSearch = web.textFields["搜索设置"]
+        XCTAssertTrue(settingsSearch.waitForExistence(timeout: 10))
+        settingsSearch.tap()
+        settingsSearch.typeText("update")
+        XCTAssertTrue(connection.waitForNonExistence(timeout: 10))
+        checkWorkbenchUpdate()
+        XCTAssertEqual((settingsSearch.value as? String)?.lowercased(), "update")
+        web.buttons["清空搜索"].tap()
+        XCTAssertTrue(preferences.waitForExistence(timeout: 10))
         XCTAssertTrue(connection.waitForExistence(timeout: 10))
         connection.tap()
         XCTAssertTrue(control("已连接电脑工作台").waitForExistence(timeout: 10))
