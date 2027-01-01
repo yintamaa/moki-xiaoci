@@ -310,7 +310,8 @@ func TestExpectedNestedSkipIsNotOmittedOuterTest(t *testing.T) {
 	}
 	asserted := "1. 新增 test_setup 通过，断言 1 skipped、2 passed，保留原始跳过原因，后续两个参数均通过。\n2. 首参数异常后，下一例返回 two。"
 	keywords := "1. Skipped 属于 TEST_OUTCOME。输入 fixture:skipped、one、two，断言 skipped=1、passed=2、errors=0。\n2. 首参数异常后，下一例返回 two。"
-	for _, expected := range []string{asserted, strings.Replace(asserted, "1 skipped、2 passed", "2 passed, 1 skipped", 1), keywords,
+	message := "1. 首参 fixture:skipped、后续 one、two，新增用例要求恰好一次跳过、两次通过并匹配 lookup skipped。\n2. 首参数异常后，下一例返回 two。"
+	for _, expected := range []string{asserted, strings.Replace(asserted, "1 skipped、2 passed", "2 passed, 1 skipped", 1), keywords, message,
 		strings.Replace(keywords, "断言 skipped=1、passed=2、errors=0", "assert_outcomes(passed=2, skipped=1)", 1),
 		strings.Replace(keywords, "Skipped 属于 TEST_OUTCOME", "捕获包含 Skipped 的 TEST_OUTCOME", 1)} {
 		if err := r.coverage(Test, expected); err != nil {
@@ -318,6 +319,9 @@ func TestExpectedNestedSkipIsNotOmittedOuterTest(t *testing.T) {
 		}
 	}
 	for _, other := range []string{
+		strings.Replace(message, "lookup skipped", "1 skipped", 1),
+		strings.Replace(message, "lookup skipped", "lookup skipped，外层测试仍失败", 1),
+		strings.Replace(message, "匹配 lookup", "外层测试", 1),
 		strings.Replace(keywords, "断言", "测试汇总", 1),
 		strings.Replace(keywords, "passed=2", "passed=0", 1),
 		strings.Replace(keywords, "fixture:skipped", "status:skipped", 1),

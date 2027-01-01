@@ -72,6 +72,9 @@ func (r Run) Prompt() string {
 		if count := len(requirements(r.Criteria)); count > 1 {
 			instruction += fmt.Sprintf("验收标准按非空行或分号后的显式编号计数，共 %d 项。pass 时 evidence 必须按原顺序逐项写实际操作与结果，每项一行，以 1. 、2. 等序号开头，JSON 字符串内用转义换行。缺项不得通过。", count)
 		}
+		if len(r.ControlFiles) > 0 && skipScenario.MatchString(r.Criteria) {
+			instruction += "区分受测代码预期的跳过与外层测试未执行。描述内层行为时用中文写明预期、哪些输入仍会运行、对应断言和异常原因，避免照抄容易混淆的测试汇总。外层用例漏跑或证据不足要明确指出。"
+		}
 		if s.Kind == Review && r.Project.Mode == Git {
 			instruction += " 如有可复用的研发经验，pass 时在根对象增加可选字符串 lesson，用一句话写明组件、触发条件、容易犯的错误及防回归办法。只写经核实的项目事实，不写人名、路径、链接、凭据、临时结论或命令，使用纯文本，避免反引号或尖括号。没有则省略。"
 		}

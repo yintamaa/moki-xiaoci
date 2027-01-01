@@ -26,10 +26,13 @@ var (
 	assertedCounts = regexp.MustCompile(`(?i)断言[ \t]*(?:[1-9][0-9]* skipped[、,， ]+[1-9][0-9]* passed|[1-9][0-9]* passed[、,， ]+[1-9][0-9]* skipped)\b`)
 	// pytester reports a nested run via assert_outcomes keyword arguments.
 	// Counts outside an assertion must still contradict a blanket pass.
-	assertedArgs   = regexp.MustCompile(`(?i)(?:断言[ \t]*|\bassert_outcomes\([ \t]*)(?:skipped\s*=\s*[1-9][0-9]*\s*[,，、]\s*passed\s*=\s*[1-9][0-9]*|passed\s*=\s*[1-9][0-9]*\s*[,，、]\s*skipped\s*=\s*[1-9][0-9]*)\b`)
-	skipType       = regexp.MustCompile(`(?:捕获|包含|抛出|继承|except|raise|pytest\.)[ \t]*Skipped\b|\bSkipped[ \t]*(?:属于|继承自|是子类)`)
-	skipParameter  = regexp.MustCompile(`(?i)\b(?:test_[a-z0-9_]+\[[a-z_-]*\bskipped\b[a-z_-]*\]|fixture:skipped\b)`)
-	skipMessage    = regexp.MustCompile(`(?i)((?:保留|显示|断言|核对)[ \t]*[a-z_][a-z_ -]{0,50} )skipped([ \t]*(?:的)?(?:跳过原因|消息|提示|信息))`)
+	assertedArgs  = regexp.MustCompile(`(?i)(?:断言[ \t]*|\bassert_outcomes\([ \t]*)(?:skipped\s*=\s*[1-9][0-9]*\s*[,，、]\s*passed\s*=\s*[1-9][0-9]*|passed\s*=\s*[1-9][0-9]*\s*[,，、]\s*skipped\s*=\s*[1-9][0-9]*)\b`)
+	skipType      = regexp.MustCompile(`(?:捕获|包含|抛出|继承|except|raise|pytest\.)[ \t]*Skipped\b|\bSkipped[ \t]*(?:属于|继承自|是子类)`)
+	skipParameter = regexp.MustCompile(`(?i)\b(?:test_[a-z0-9_]+\[[a-z_-]*\bskipped\b[a-z_-]*\]|fixture:skipped\b)`)
+	skipMessage   = regexp.MustCompile(`(?i)((?:保留|显示|断言|核对)[ \t]*[a-z_][a-z_ -]{0,50} )skipped([ \t]*(?:的)?(?:跳过原因|消息|提示|信息))`)
+	// A literal diagnostic checked by a nested test can itself end in
+	// "skipped". Leave the surrounding assertions and findings intact.
+	skipDiagnostic = regexp.MustCompile(`(?i)((?:要求|断言|预期)[^。；;\n]{0,30}跳过[^。；;\n]{0,30}(?:匹配|比对)[ \t]*[a-z_][a-z_-]{0,48} )skipped\b`)
 	unreproduced   = regexp.MustCompile(`(?i)(?:未|没(?:有)?|无法|不能)(?:能|实际|成功)?(?:复现|重现|确认|证明|执行|运行)|证据不足|无关(?:失败|错误)|\b(?:unrelated failure|not (?:reproduced|confirmed|run)|inconclusive|could not reproduce)\b`)
 	reviewScope    = regexp.MustCompile(`本(?:节点|次|轮|人|复核)|只读(?:代码|审查|复核)|按(?:分工|职责|复核节点限制)|由专门步骤核验|(?i)\b(?:I|read.only reviewer)\b`)
 	noRerun        = regexp.MustCompile(`未(?:再|另行|重复|自行)?(?:执行|运行|重跑)测试|(?i)\bdid not (?:re)?run (?:the )?tests\b`)
@@ -62,7 +65,8 @@ func (r *Run) coverage(kind, text string) error {
 				line = skipParameter.ReplaceAllStringFunc(line, func(id string) string {
 					return strings.ReplaceAll(strings.ToLower(id), "skipped", "跳过参数")
 				})
-				lines[i] = skipMessage.ReplaceAllString(line, "$1$2")
+				line = skipMessage.ReplaceAllString(line, "$1$2")
+				lines[i] = skipDiagnostic.ReplaceAllString(line, "${1}跳过原因")
 			}
 		}
 		text = strings.Join(lines, "\n")
