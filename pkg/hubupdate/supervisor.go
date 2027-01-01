@@ -204,7 +204,7 @@ func Supervise(ctx context.Context, tcp *net.TCPListener, opts Options) error {
 		}
 	}()
 	record := filepath.Join(dir, "control")
-	if err := os.WriteFile(record, []byte(control), 0600); err != nil {
+	if err := localproc.PublishAddress(record, control); err != nil {
 		return err
 	}
 	defer os.Remove(record)

@@ -27,6 +27,29 @@ func Probe(ctx context.Context, name string, args ...string) *exec.Cmd {
 // designating any of them as the sole owner.
 const Shared = -1
 
+// PublishAddress exposes a complete socket address to readers that treat the
+// presence of record as a readiness signal. The caller owns the private dir.
+func PublishAddress(record, address string) error {
+	if address == "" {
+		return fmt.Errorf("本机控制地址不能为空")
+	}
+	f, err := os.CreateTemp(filepath.Dir(record), ".control-*")
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(address)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), record)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
+}
+
 // Snapshot copies an open, checked executable into a private directory.
 // Callers own the returned file until all running users have exited.
 func Snapshot(dir, source, pattern string) (string, string, error) {

@@ -94,7 +94,7 @@ func Open(dataDir, config, initial, installed string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = os.WriteFile(filepath.Join(dir, "control"), []byte(addr), 0600); err != nil {
+	if err = localproc.PublishAddress(filepath.Join(dir, "control"), addr); err != nil {
 		return nil, err
 	}
 	ok = true
