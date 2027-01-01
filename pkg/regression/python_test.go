@@ -41,3 +41,29 @@ func TestPythonResultsUseOuterSummaryAndCompleteCaseList(t *testing.T) {
 		t.Fatalf("counted nested suite %+v", got)
 	}
 }
+
+func TestPytesterReportsInnerSetupAsAssertionData(t *testing.T) {
+	const named = "testing/test_plugins.py::test_hook FAILED [100%]\n"
+	const nested = "=== FAILURES ===\n__ test_hook __\nE   AssertionError: expected 2 passed, got 2 errors\n" +
+		"--- Captured stdout call ---\n=== test session starts ===\ncollected 2 items\n" +
+		"=== short test summary info ===\nERROR at setup of test_inner.py::test_a\nERROR at setup of test_inner.py::test_b\n=== 2 errors in 0.4s ===\n"
+	const end = "=== short test summary info ===\nFAILED testing/test_plugins.py::test_hook\n=== 1 failed in 0.6s ==="
+	const log = named + nested + end
+	good := observed("testing/test_plugins.py::test_hook PASSED [100%]\n1 passed in 0.2s", 0)
+	if err := Compare(good, observed(log, 1)); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		"ERROR at setup of other\n" + log,
+		named + nested + "ERROR at teardown of test_outer.py::test_x\n" + end,
+		strings.Replace(log, "AssertionError", "Exception", 1),
+		strings.Replace(log, "Captured stdout call", "Captured stdout setup", 1),
+		strings.Replace(log, "=== 2 errors in 0.4s ===", "", 1),
+		strings.Replace(log, "collected 2 items", "ImportError: dependency missing", 1),
+		strings.Replace(log, "1 failed in", "1 error in", 1),
+	} {
+		if observed(bad, 1).Suite != "" {
+			t.Error("accepted a setup error or incomplete outer failure", bad)
+		}
+	}
+}

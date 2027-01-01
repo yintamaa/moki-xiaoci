@@ -78,7 +78,7 @@ func Inspect(log string, exit int) Observation {
 			text = text[:passes[0]] + text[summary:]
 		}
 	}
-	if setupFailure.MatchString(text) {
+	if setupFailure.MatchString(text) && (exit != 1 || !nestedSetupOnly(text)) {
 		return out
 	}
 	if result, ok := inspectPython(text, exit); ok {

@@ -69,6 +69,10 @@ func (c *BehaviorCheck) render() (string, error) {
 	if before != after {
 		return "", errChangedBehavior
 	}
+	switch strings.ToLower(before) {
+	case `"相同"`, `"一致"`, `"无变化"`, `"不变"`, `"same"`, `"unchanged"`, `"same as before"`:
+		return "", errors.New("请填写两版实际推演的值。如果结果本身就是表示相同的字符串，请用单元素数组记录原值")
+	}
 	input := strings.TrimSpace(c.Input)
 	if clean(&input, "对照输入", 500, true) != nil || agentjson.BareVerdict(input) || strings.ContainsAny(input, "\r\n") || input == "具体输入和观察量" {
 		return "", errors.New("兼容性复核须写明不应受本次修复影响的具体输入和观察量")

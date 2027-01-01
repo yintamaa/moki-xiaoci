@@ -76,6 +76,7 @@ type Query struct {
 	ImplicitWorkspace bool
 	Projects          []string
 	Trigrams          []string
+	HistorySymbol     string // Repeated literal in a managed issue, punctuation intact.
 	components        []string
 	Pairs             []Pair
 }

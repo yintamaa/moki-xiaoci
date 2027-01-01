@@ -230,6 +230,21 @@ func TestRegressionMissingReworkIsBounded(t *testing.T) {
 	}
 }
 
+func TestRequestedRegressionNeedsARecognizedTestFile(t *testing.T) {
+	for _, goal := range []string{"修复数据丢失，补回归测试", "Fix rendering, add regression tests"} {
+		r := fixed(t)
+		r.Goal = goal
+		if r.SetControl(false, nil, start) || r.Step().Kind != Execute || r.Repairs != 1 {
+			t.Error("an unclassified change bypassed the requested test", goal)
+		}
+	}
+	r := fixed(t)
+	r.Title, r.Goal, r.Criteria = "修复文档", "修复文档示例的缩进", "示例可读"
+	if !r.SetControl(false, nil, start) {
+		t.Fatal("documentation-only change required a control")
+	}
+}
+
 func TestInterruptedControlNeedsNewCompleteRun(t *testing.T) {
 	for _, tc := range []struct {
 		status, evidence string

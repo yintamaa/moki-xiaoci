@@ -18,6 +18,7 @@ import (
 var bug = regexp.MustCompile(`(?i)修复|修正|解决.{0,15}(?:缺陷|错误|异常|漏判)|回归(?:测试|用例|断言)|\b(?:bug|fix(?:es|ing|ed)?|regression)\b`)
 var issue = regexp.MustCompile(`(?i)(?:#|(?:issue|ticket)[ \t]+|/issues/)[0-9]+(?:\b|$)`)
 var symptom = regexp.MustCompile(`(?i)报错|崩溃|失败|错误|异常|丢失|漏判|不生效|无法|不符合预期|\b(?:[a-z]*error|[a-z]*exception|panic|crash(?:es)?|fail(?:s|ed|ure)?|broken|incorrect|unexpected|wrong|missing)\b`)
+var requestTests = regexp.MustCompile(`(?im)(?:^|[，,。;；！!.])[ \t]*(?:(?:请|并|还要|需要)?(?:补充?|补上|新增|增加|添加|更新|编写|提供|交付)(?:项目(?:内|中)?的?)?回归(?:测试|用例|断言)|(?:please )?(?:add|write|include|provide|update) (?:a )?regression tests?\b)`)
 var platformTest = regexp.MustCompile(`(?i)提测|测试平台|平台测试|平台回执|测试单号|触发流水线|远程(?:运行|执行|测试)|\b(?:remote|submit|deploy|pipeline|ci|webhook)\b`)
 var testsOnly = regexp.MustCompile(`(?im)(?:^|[，,。;；！!])[ \t]*(?:(?:请|本次|此次)?(?:只|仅)(?:允许|需|能)?(?:增加|添加|补充?|扩充|更新|修改|交付|完善)(?:项目|单元|回归)*(?:测试文件|测试用例|测试|用例)(?:[\s，,。；;、！!]|$)|(?:tests?[- ]only|only (?:add|change|update) (?:unit )?tests?)\b)`)
 
@@ -198,6 +199,10 @@ func (r *Run) SetControl(source bool, files []string, now time.Time) bool {
 		}
 		if r.Head == r.Base {
 			r.Block("本次修复没有交付改动，请确认复现条件和基线再退回修改", now)
+			return false
+		}
+		if requestTests.MatchString(r.Title + "\n" + r.Goal + "\n" + r.Criteria) {
+			r.reject("明确要求补回归测试，但未识别出可运行的测试文件和实现改动。请核对文件类型与交付范围。", now)
 			return false
 		}
 		return true

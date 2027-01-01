@@ -55,6 +55,17 @@ func TestAcceptedLessonUsesOnlyTheVerifiedReviewPair(t *testing.T) {
 	}
 }
 
+func TestPreservedObservableCannotBeAnAgreement(t *testing.T) {
+	for _, value := range []string{`"相同"`, `"无变化"`, `"unchanged"`, `"same as before"`} {
+		r := reviewed(t)
+		reply := strings.NewReplacer(`"before":1`, `"before":`+value, `"after":1`, `"after":`+value).Replace(compatibilityReview)
+		result(&r, reply)
+		if r.Evidence() == nil || r.FormatRetries != 1 {
+			t.Fatal("a bare agreement replaced an observation", value)
+		}
+	}
+}
+
 func TestFirstCandidateNeedsBlindCompatibilityCheck(t *testing.T) {
 	r := reviewed(t)
 	if r.Step().Kind != Review || r.Evidence() == nil {

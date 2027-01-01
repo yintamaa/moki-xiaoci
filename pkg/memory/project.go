@@ -45,6 +45,10 @@ func RegressionNote(ws Workspace, title, goal, criteria string, tests []string) 
 
 var issueNumber = regexp.MustCompile(`^[0-9]+(?:[.)\]]?$|[。！？、，；：][^#]*$)`)
 
+// A named flag or lookup can be more discriminating than the class
+// mentioned alongside it. Keep "--" and "__", including in field__lookup.
+var issueSymbol = regexp.MustCompile(`(?:__|--)[a-z][a-z0-9_-]+`)
+
 var skipKnowledge = regexp.MustCompile(`(?i)(?:不用(?:查|引用|参考)?|别用|不要(?:使用|查|用|引用|参考)|不(?:查|用|引用|参考|使用)|跳过|忽略)(?:任何|已有|项目|之前的|自动)*(?:知识库|项目知识|记忆)|\b(?:skip|ignore|without|do not use|don't use) (?:the |project )*knowledge base\b`)
 
 // ProjectPlan is a preview query, not a grant. Trust only the configured
@@ -60,6 +64,13 @@ func ProjectPlan(ws Workspace, title, goal, criteria string) Query {
 		q.addProjectTerms(field)
 	}
 	q.components = projectfiles.Focus(text, ws.Name)
+	described := issueSymbol.FindAllString(strings.ToLower(goal), 64)
+	for _, name := range issueSymbol.FindAllString(strings.ToLower(title), 8) {
+		if len(name) <= 48 && slices.Contains(described, name) {
+			q.HistorySymbol = name
+			break
+		}
+	}
 	// A title derived from the start of a pasted issue repeats incidental
 	// identifiers (paths, example values) by construction.
 	if strings.HasPrefix(goal, strings.TrimSuffix(title, "…")) && strings.Contains(goal, "#") {
@@ -93,11 +104,11 @@ func historyKey(s string) string {
 // words such as "admin" or "index" in a large manual. Never displace the
 // user's own rules or silently extend the caller's authorized result set.
 func (q Query) ProjectHits(hits []Hit) []Hit {
-	if len(q.components) == 0 {
+	if len(q.components) == 0 && q.HistorySymbol == "" {
 		return hits
 	}
 	var saved, selected, others []Hit
-	var history *Hit
+	var history, exact *Hit
 	primary := q.HistoryTerm()
 	for _, h := range hits {
 		if h.State != "linked" {
@@ -105,7 +116,11 @@ func (q Query) ProjectHits(hits []Hit) []Hit {
 			continue
 		}
 		text := strings.ToLower(h.Title + "\n" + h.Body)
+		literal := q.HistorySymbol != "" && slices.Contains(issueSymbol.FindAllString(text, -1), q.HistorySymbol)
 		if h.Kind == "研发经验" {
+			if literal && exact == nil {
+				exact = &h
+			}
 			// Reserve at most one place. Prefer a concrete file match to
 			// an incidental mention in a commit title.
 			text = historyKey(text)
@@ -116,12 +131,19 @@ func (q Query) ProjectHits(hits []Hit) []Hit {
 			continue
 		}
 		others = append(others, h)
+		if literal {
+			selected = append(selected, h)
+			continue
+		}
 		for _, term := range q.components {
 			if strings.Contains(text, term) {
 				selected = append(selected, h)
 				break
 			}
 		}
+	}
+	if exact != nil {
+		history = exact
 	}
 	if history != nil {
 		saved = append(saved, *history)

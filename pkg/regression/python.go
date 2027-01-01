@@ -15,7 +15,39 @@ var (
 	method      = `(?:test[\pL\pN_]*|runTest) \([^()\n]+\)`
 	unitCases   = regexp.MustCompile(`(?m)(?:^|\.\.\.)(` + method + `)(?:\n[^\n]*)? \.\.\.[ \t]*(ok|FAIL|expected failure|skipped[^\n]*)?[ \t]*$`)
 	subFailures = regexp.MustCompile(`(?m)^  ` + method + `(?:\n[^\n]*)? [^\n]+ \.\.\. FAIL[ \t]*$`)
+	pyFailures  = regexp.MustCompile(`(?m)^={3,} FAILURES ={3,}[ \t]*$`)
+	pyCapture   = regexp.MustCompile(`(?m)^-{3,} Captured stdout call -{3,}\n={3,} test session starts ={3,}[ \t]*$`)
+	pyAssertion = regexp.MustCompile(`(?m)^E +AssertionError\b`)
+	pySetupLine = regexp.MustCompile(`(?m)^ERROR at (?:setup|teardown) of `)
 )
+
+// A pytester assertion can include a whole failing session in captured
+// stdout. Ignore only that inner session's setup/teardown labels. Imports,
+// missing programs, incomplete captures and outer errors still stop the run.
+func nestedSetupOnly(text string) bool {
+	failures := pyFailures.FindStringIndex(text)
+	if failures == nil || !pytestCases.MatchString(text[:failures[0]]) || setupFailure.MatchString(text[:failures[0]]) {
+		return false
+	}
+	body := text[failures[1]:]
+	var seen bool
+	for {
+		header := pyCapture.FindStringIndex(body)
+		if header == nil {
+			break
+		}
+		outer := body[:header[0]]
+		body = body[header[1]:]
+		inner := pytest.FindStringIndex(body)
+		if !pyAssertion.MatchString(outer) || setupFailure.MatchString(outer) || inner == nil ||
+			setupFailure.MatchString(pySetupLine.ReplaceAllString(body[:inner[0]], "")) {
+			return false
+		}
+		body = body[inner[1]:]
+		seen = true
+	}
+	return seen && !setupFailure.MatchString(body) && pytest.MatchString(body)
+}
 
 // A framework's own tests can print the output of another runner.
 // Only the final summary describes the command we started.
@@ -55,7 +87,10 @@ func inspectPython(text string, exit int) (Observation, bool) {
 		pos := py[len(py)-1]
 		out.Suite = "pytest"
 		out = pythonOrJS(out, pytest.FindStringSubmatch(text[pos[0]:pos[1]])[1])
-		body, _, _ := strings.Cut(text[:pos[0]], " FAILURES ===")
+		body := text[:pos[0]]
+		if section := pyFailures.FindStringIndex(body); section != nil {
+			body = body[:section[0]]
+		}
 		cases = pytestCases.FindAllStringSubmatch(body, -1)
 	}
 	// Quiet runs report totals only. Never downgrade a partial or

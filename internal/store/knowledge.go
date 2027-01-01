@@ -224,13 +224,23 @@ func knowledgeHits(ctx context.Context, db recordReader, text string, plan memor
 				WHERE l.item=k.id AND ` + enabled + ` AND s.project=k.project)))))`
 		include = "exact OR matched OR (binding<>'' AND kind='偏好')"
 		order = "(exact OR matched) DESC,binding<>'' DESC,"
-		if key := plan.HistoryTerm(); key != "" {
+		if key := plan.HistoryTerm(); key != "" || plan.HistorySymbol != "" {
 			// A common word can fill the entire FTS window with manual pages.
 			// Also admit matching history, under exactly the same scope and
 			// enabled-source filters. Avoid scanning every manual for generic
 			// two-character fragments when looking up a named component.
-			partial = "CASE WHEN k.state='linked' THEN k.kind='研发经验' AND instr(replace(replace(lower(k.body),'_',''),'-',''),?)>0 ELSE (" + partial + ") END"
-			extras = append([]any{key}, extras...)
+			var history []string
+			var historyArgs []any
+			if key != "" {
+				history = append(history, "instr(replace(replace(lower(k.body),'_',''),'-',''),?)>0")
+				historyArgs = append(historyArgs, key)
+			}
+			if plan.HistorySymbol != "" {
+				history = append(history, "instr(lower(k.body),?)>0")
+				historyArgs = append(historyArgs, plan.HistorySymbol)
+			}
+			extras = append(historyArgs, extras...)
+			partial = "CASE WHEN k.state='linked' THEN k.kind='研发经验' AND (" + strings.Join(history, " OR ") + ") ELSE (" + partial + ") END"
 			order += "state='active' DESC,kind='研发经验' DESC,"
 		}
 		limit = "100"

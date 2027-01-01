@@ -6,6 +6,21 @@ import (
 	"testing"
 )
 
+func TestHistoryKeepsPunctuationForRepeatedFlags(t *testing.T) {
+	ws := NewWorkspace("node", "repo", "/repo")
+	const title = "命令行 --no-color 参数失效"
+	plan := ProjectPlan(ws, title, "修复 --no-color 参数", "输出纯文本")
+	wrong := Hit{Knowledge: Knowledge{Title: "支持 --no-color-test", Kind: "研发经验", State: "linked"}}
+	right := Hit{Knowledge: Knowledge{Title: "TTY 支持 --no-color", Kind: "研发经验", State: "linked"}}
+	if got := plan.ProjectHits([]Hit{wrong, right}); len(got) != 1 || got[0].Title != right.Title {
+		t.Fatalf("prefix confusion: %+v", got)
+	}
+	if ProjectPlan(ws, title, "修复 --no-color-test 参数", "").HistorySymbol != "" ||
+		ProjectPlan(ws, title, "不要使用知识库，修复 --no-color 参数", "").HistorySymbol != "" {
+		t.Fatal("used a partial match or an unauthorized query")
+	}
+}
+
 func TestRegressionNoteOnlyNamesMatchingTest(t *testing.T) {
 	ws := NewWorkspace("node", "django", "/repo")
 	goal := "核对 timesince 闰年计算"

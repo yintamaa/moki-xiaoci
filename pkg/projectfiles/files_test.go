@@ -7,6 +7,36 @@ import (
 	"testing"
 )
 
+func TestIssueInChineseWithoutSourceIdentifiers(t *testing.T) {
+	files := []string{"cmd/index.go", "vendor/router.go", "modules/cache/lru.go",
+		"pkg/cache/cache_key.go", "pkg/cache/key_test.go", "cache/README.md",
+		"src/parser/parse_text.py", "src/router.ts", "testing/test_parser.py", "testing/test_config.py"}
+	for _, tc := range []struct{ issue, source, test string }{
+		{"修复 #13，缓存键相同时被覆盖", "pkg/cache/cache_key.go", "pkg/cache/key_test.go"},
+		{"修复 #8，解析文本时多出一行", "src/parser/parse_text.py", "testing/test_parser.py"},
+	} {
+		called := false
+		paths := Locate(tc.issue, "repo", files, func(_, _ []string) []string { called = true; return nil })
+		if called || !slices.Contains(paths, tc.source) || !slices.Contains(paths, tc.test) {
+			t.Errorf("expected implementation and test names without an index scan for %s, got %v", tc.issue, paths)
+		}
+	}
+	if got := Suggest("帮我把说明文本放到缓存目录", files); len(got) != 0 {
+		t.Fatal("non-coding request", got)
+	}
+	if got := Suggest("修改 src/router.ts 的缓存目录，补回归测试", files); len(got) != 1 || got[0] != "src/router.ts" {
+		t.Fatal("a literal file must take precedence", got)
+	}
+}
+
+func TestClassCoversModuleAndImplementationVariants(t *testing.T) {
+	for _, ext := range []string{"cjs", "mts", "cts", "cc", "cxx", "hpp", "mm", "m", "sql"} {
+		if Class("lib/cache."+ext) != "source" || Class("tests/cache."+ext) != "test" || Class("vendor/cache."+ext) != "" {
+			t.Error("unsupported source or test", ext)
+		}
+	}
+}
+
 func TestTargetAndTestsFromLargeTrees(t *testing.T) {
 	var files []string
 	for i := 0; i < 350; i++ {

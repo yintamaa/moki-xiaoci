@@ -37,7 +37,9 @@ func Class(file string) string {
 	}
 	ext := path.Ext(lower)
 	switch ext {
-	case ".go", ".rs", ".ts", ".tsx", ".jsx", ".js", ".mjs", ".java", ".py", ".swift", ".kt", ".c", ".cpp", ".h", ".rb", ".php", ".cs", ".scala", ".vue", ".svelte", ".ex", ".exs", ".sh", ".dart", ".kts", ".lua":
+	case ".go", ".rs", ".py", ".java", ".kt", ".kts", ".swift", ".m", ".mm", ".c", ".cc", ".cpp", ".cxx", ".h", ".hpp",
+		".ts", ".mts", ".cts", ".tsx", ".jsx", ".js", ".mjs", ".cjs", ".vue", ".svelte",
+		".rb", ".php", ".cs", ".scala", ".ex", ".exs", ".sh", ".dart", ".lua", ".sql":
 	default:
 		return ""
 	}
@@ -203,7 +205,61 @@ func Locate(text, project string, files []string, lookup func(terms, candidates 
 			}
 		}
 	}
+	if len(buckets) == 0 && len(focus) == 0 && Coding(text) {
+		// Do not search file contents for translated terms or use them
+		// as project identifiers. These are path hints only.
+		addPathHints(text, files, buckets)
+	}
 	return shortlist(buckets)
+}
+
+// A report written entirely in Chinese may not share any identifiers
+// with an English source tree. Match complete path components, falling
+// back to a directory only if the same term isn't in a file name.
+func addPathHints(text string, files []string, buckets map[string][]ranked) {
+	terms := make(map[string]bool)
+	for label, words := range map[string]string{
+		"断言": "assert assertion", "差异": "diff", "比较": "compare", "序列": "sequence",
+		"文本": "text", "字符": "text", "缓存": "cache", "路由": "route router",
+		"解析": "parse parser", "配置": "config", "重试": "retry", "超时": "timeout",
+		"查询": "query", "过滤": "filter", "排序": "sort", "上传": "upload", "下载": "download",
+		"编码": "encode encoder", "解码": "decode decoder", "序列化": "serialize serializer",
+	} {
+		if strings.Contains(text, label) {
+			for word := range strings.FieldsSeq(words) {
+				terms[word] = true
+			}
+		}
+	}
+	if len(terms) == 0 {
+		return
+	}
+	if terms["serialize"] {
+		delete(terms, "sequence")
+	}
+	for _, f := range files {
+		kind := Class(f)
+		if kind == "" {
+			continue
+		}
+		name := strings.ToLower(f)
+		score := 0
+		for _, token := range strings.FieldsFunc(strings.TrimSuffix(path.Base(name), path.Ext(name)), func(c rune) bool {
+			return c == '_' || c == '-' || c == '.'
+		}) {
+			if terms[token] {
+				score += 8
+			}
+		}
+		for part := range strings.SplitSeq(path.Dir(name), "/") {
+			if terms[part] {
+				score++
+			}
+		}
+		if score > 0 {
+			buckets[kind] = append(buckets[kind], ranked{f, score})
+		}
+	}
 }
 
 func shortlist(buckets map[string][]ranked) []string {

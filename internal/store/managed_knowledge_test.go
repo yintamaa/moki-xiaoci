@@ -22,6 +22,8 @@ func TestProjectHistoryCompetesWithLongManual(t *testing.T) {
 		t.Fatal(err)
 	}
 	docs := []kb.Document{
+		{Path: "(history)/op", Title: "历史修复 · Handle __in on empty values", Text: "历史修复 · __in lookups\n涉及实现：model/lookup.go\n同次修改的测试：model/lookup_test.go"},
+		{Path: "(history)/other", Title: "历史修复 · Config initialization", Text: "历史修复 · Config.__init__ 调整\n涉及实现：src/config.py\n同次修改的测试：tests/test_config.py"},
 		{Path: "(history)/api", Title: "历史修复 · empty values", Text: "历史修复 · api\n涉及实现：cli/parse_args.ts\n同次修改的测试：cli/parse-args_test.ts"},
 		{Path: "(history)/abc", Title: "历史修复 · release stale callbacks", Text: "历史修复 · abc\n涉及实现：src/fixtures.py\n同次修改的测试：tests/test_fixtures.py"},
 		{Path: "(history)/def", Title: "历史修复 · hook", Text: "升级 hook 示例，回归测试完成"},
@@ -53,11 +55,19 @@ func TestProjectHistoryCompetesWithLongManual(t *testing.T) {
 	if history != 1 {
 		t.Error("lost the related history in a large manual", history)
 	}
+	op := managed.Demand{Title: "Config 的 __in 条件漏数据", Goal: "修复 Config 查询中 region__in 返回空值", Criteria: "保留所有有效值"}
+	ops, err := s.ManagedKnowledge(ctx, p, op)
+	if err != nil || len(ops) != 1 || !ops[0].DevelopmentOnly || !strings.Contains(ops[0].Source, "(history)/op") {
+		t.Error("missed operator or confused it with __init__", err, ops)
+	}
 	if err = s.LinkAction(ctx, src.ID, "pause"); err != nil {
 		t.Fatal(err)
 	}
 	if refs, err = s.ManagedKnowledge(ctx, p, d); err != nil || len(refs) > 0 {
 		t.Fatal("recalled a paused history", err, refs)
+	}
+	if refs, err = s.ManagedKnowledge(ctx, p, op); err != nil || len(refs) > 0 {
+		t.Fatal("recalled a paused operator", err, refs)
 	}
 }
 

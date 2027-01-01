@@ -77,7 +77,11 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 		if s.SessionID != "" {
 			t.Error("unexpected session reuse")
 		}
+		hints := strings.Contains(s.Prompt, "当前工作区的相关已跟踪路径")
 		if strings.Contains(s.Prompt, "当前节点「拆分需求」") {
+			if hints || strings.Contains(s.Prompt, "calc.py") {
+				t.Error("the execution node suggested a technical path during planning")
+			}
 			return `{"items":[{"criteria":[1]}]}`
 		}
 		if s.ReadOnly {
@@ -149,6 +153,9 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 				t.Error("agent didn't receive the concrete gap")
 			}
 			assertion = "self.assertEqual(value(), 2)"
+		}
+		if !hints || !strings.Contains(s.Prompt, "calc.py") {
+			t.Error("lost code location for the execution step")
 		}
 		test := "from unittest import TestCase\nfrom calc import value\nclass Fix(TestCase):\n    def test_value(self): " + assertion + "\n"
 		for path, code := range map[string]string{"calc.py": "def value(): return 2\n", "test_calc.py": test} {

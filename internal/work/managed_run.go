@@ -251,7 +251,9 @@ func (m *Manager) runManagedAgent(ctx context.Context, r *managed.Run) error {
 			return store.ErrManagedConflict
 		}
 		var query string
-		if p.Mode == managed.Git {
+		// Planning only groups requirements. The execution node prepends
+		// repository hints after the stored instruction has been built.
+		if p.Mode == managed.Git && (s.Kind == managed.Execute || s.Kind == managed.Test || s.Kind == managed.Review) {
 			query = r.Title + "\n" + r.Goal + "\n" + r.Criteria
 		}
 		t, err = m.Create(ctx, CreateReq{Node: p.Node, Runtime: runtime, Model: r.Model(), Workspace: p.Workspace, codeQuery: query, WorkspaceTarget: &workspace.Location{Path: p.Path, Worktree: p.Worktree},
