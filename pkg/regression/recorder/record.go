@@ -162,6 +162,19 @@ func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 	key := takeLocalKey(root)
 	var log capture
 	cmd := toolcmd.CommandContext(ctx, argv[0], argv[1:]...)
+	lookup := os.LookupEnv
+	if len(key) > 0 && len(q.Expected) > 0 {
+		if language := restoreLanguage(root); language != "" {
+			cmd.Env = append(cmd.Environ(), "LANG="+language)
+			lookup = func(k string) (string, bool) {
+				if k == "LANG" {
+					return language, true
+				}
+				return os.LookupEnv(k)
+			}
+			fmt.Fprintln(output, "Moki · 本次旧版测试进程沿用候选的 LANG 预设")
+		}
+	}
 	wd, err := os.Getwd()
 	if err != nil {
 		return 2, errors.New("无法确认当前测试目录")
@@ -179,7 +192,10 @@ func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 		o = regression.InspectTests(string(log.data), code, q.Tests)
 	}
 	o.Args = argv
-	if marks := o.RuntimeMarks(cmd.Path, wd, os.LookupEnv, key); len(marks) > 0 {
+	if marks := o.RuntimeMarks(cmd.Path, wd, lookup, key); len(marks) > 0 {
+		if len(q.Expected) == 0 && o.Green() {
+			saveLanguage(root, knownLanguage(os.Getenv("LANG")))
+		}
 		local, _ := json.Marshal(marks)
 		_ = root.WriteFile("local.json", local, 0600)
 	}

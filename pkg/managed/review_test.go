@@ -117,6 +117,7 @@ func TestReworkGetsIndependentCompatibilityReview(t *testing.T) {
 	}
 	runTests()
 	result(&r, `{"status":"rework","version":"candidate","evidence":"前一轮的具体建议"}`)
+	result(&r, compatibilityReview)
 	if r.Step().Kind != Execute || !strings.Contains(r.Prompt(), "前一轮的具体建议") {
 		t.Fatal("lost objections")
 	}

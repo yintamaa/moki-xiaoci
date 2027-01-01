@@ -35,9 +35,9 @@ func TestManagedRecorderChild(t *testing.T) {
 	t.Fatal("missing arguments")
 }
 
-// A scripted agent falsely claims the baseline failed on both passes.
-// Run actual Python unit tests in both Git trees. Only the second assertion
-// detects the defect. Both preceding opinions are absent from the review.
+// The first assertion also passes on the baseline. The next catches
+// the value error, but comparing 2.0 == 2 still hides a type error.
+// Collect both blind objections before sending one repair to the editor.
 func TestManagedIneffectiveTestRepairAndLesson(t *testing.T) {
 	exerciseManagedRegression(t, false)
 }
@@ -92,6 +92,19 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 			if err != nil {
 				t.Error(err)
 			}
+			if strings.Contains(s.Prompt, "漏掉浮点数") || strings.Contains(s.Prompt, "重复调用的整数约定") {
+				t.Error("a reviewer saw another reviewer's objection")
+			}
+			if !drift && edits.Load() == 2 {
+				reason := "等值判断漏掉浮点数，第一次返回 2.0"
+				if strings.Contains(s.Prompt, "当前节点「兼容性复核」") {
+					if !strings.Contains(s.Prompt, `"preserved"`) {
+						t.Error("second role lost its independent contract")
+					}
+					reason = "重复调用的整数约定被破坏，第二次类型为 float"
+				}
+				return fmt.Sprintf(`{"version":%q,"status":"rework","evidence":%q}`, version, reason)
+			}
 			if !strings.Contains(s.Prompt, `"checks"`) {
 				t.Error("verified local review did not request an independent probe")
 			}
@@ -127,13 +140,17 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 			cmd.Env = append(cmd.Environ(), "MOKI_TEST_RECORDER=local", "GORACE=atexit_sleep_ms=0")
 			if drift {
 				cmd.Env = append(cmd.Env, "TZ=standard-zone")
+			} else if control {
+				cmd.Env = append(cmd.Env, "LANG=zh_CN.UTF-8")
+			} else {
+				cmd.Env = append(cmd.Env, "LANG=C")
 			}
 			if drift && commands.Load() == 2 {
 				// On the effective assertion, vary only the candidate's environment.
 				cmd.Env = append(cmd.Env, "TZ=isolated-candidate-zone")
 			}
 			out, err := cmd.CombinedOutput()
-			wantFailure := control && edits.Load() == 2
+			wantFailure := control && edits.Load() >= 2
 			var exit *exec.ExitError
 			if (wantFailure && (!errors.As(err, &exit) || exit.ExitCode() != 1)) || (!wantFailure && err != nil) {
 				t.Errorf("control=%t: %v %s", control, err, out)
@@ -157,11 +174,24 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 			}
 			assertion = "self.assertEqual(value(), 2)"
 		}
+		impl := "def value(): return 2\n"
+		if !drift {
+			if n == 2 {
+				impl = "def value(): return 2.0\n"
+			}
+			if n == 3 {
+				if strings.Count(s.Prompt, "漏掉浮点数") != 1 || strings.Count(s.Prompt, "重复调用的整数约定") != 1 {
+					t.Error("editor did not get both independent issues once")
+				}
+				assertion = "self.assertEqual(value(), 2); self.assertIs(type(value()), int)"
+			}
+			assertion = "self.assertEqual(__import__('os').getenv('LANG'), 'C'); " + assertion
+		}
 		if !hints || !strings.Contains(s.Prompt, "calc.py") {
 			t.Error("lost code location for the execution step")
 		}
 		test := "from unittest import TestCase\nfrom calc import value\nclass Fix(TestCase):\n    def test_value(self): " + assertion + "\n"
-		for path, code := range map[string]string{"calc.py": "def value(): return 2\n", "test_calc.py": test} {
+		for path, code := range map[string]string{"calc.py": impl, "test_calc.py": test} {
 			if err := os.WriteFile(filepath.Join(s.Workdir, path), []byte(code), 0600); err != nil {
 				t.Error(err)
 			}
@@ -179,7 +209,10 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantCommands := int32(4)
+	wantCommands, wantEdits := int32(4), int32(2)
+	if !drift {
+		wantCommands, wantEdits = 6, 3
+	}
 	if drift {
 		blocked := managedUntil(t, m, rows[0].ID, managed.Blocked)
 		if blocked.Step().Kind != managed.ControlTest || !strings.Contains(blocked.Problem, "环境") || !strings.Contains(blocked.Problem, "TZ") || strings.Contains(blocked.Problem, "isolated-candidate-zone") || commands.Load() != 4 {
@@ -212,7 +245,7 @@ func exerciseManagedRegression(t *testing.T, drift bool) {
 			t.Fatalf("%s missing changed test evidence: %+v", kind, o)
 		}
 	}
-	if r.Repairs != 1 || edits.Load() != 2 || commands.Load() != wantCommands || r.CheckControl() != nil || drift && r.Previous(managed.Review).Lesson != lesson {
+	if r.Repairs != int(wantEdits)-1 || edits.Load() != wantEdits || commands.Load() != wantCommands || r.CheckControl() != nil || drift && r.Previous(managed.Review).Lesson != lesson {
 		t.Fatalf("proof repairs=%d edits=%d commands=%d control=%v lesson=%q", r.Repairs, edits.Load(), commands.Load(), r.CheckControl(), r.Previous(managed.Review).Lesson)
 	}
 	if leftovers, _ := filepath.Glob(r.Directory + "-managed-*"); len(leftovers) > 0 {

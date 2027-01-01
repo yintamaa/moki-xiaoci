@@ -246,7 +246,7 @@ func (r *Run) Result(text string, now time.Time) {
 				}
 				proof, lesson, err = reply.proof()
 				if err == nil && proof.Preserved != nil {
-					if prior := r.lastAssessment(); prior != nil && prior.Proof != nil && !proof.independentOf(prior.Proof) {
+					if prior := r.lastAssessment(); prior != nil && prior.State == "passed" && prior.Proof != nil && !proof.independentOf(prior.Proof) {
 						err = errors.New("请独立核对另一组输入并写出相应观察，至少一项须提供新的输入与依据")
 					}
 				}
@@ -273,6 +273,9 @@ func (r *Run) Result(text string, now time.Time) {
 		}
 		if err != nil {
 			r.invalidDecision(text, err, now)
+			return
+		}
+		if r.collectObjections(d, now) {
 			return
 		}
 		s.Output = d.Evidence

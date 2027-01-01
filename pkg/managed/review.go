@@ -207,6 +207,42 @@ func (r *Run) renderReview(proof *ReviewProof) (string, error) {
 	return output, nil
 }
 
+// Keep the first concrete objection with the sealed revision until the
+// second read-only role has examined it independently. No editor or new
+// repair budget is needed between the two reviews. Blocked, malformed,
+// stale and single-review decisions keep their normal failure paths.
+func (r *Run) collectObjections(d Decision, now time.Time) bool {
+	s := r.Step()
+	if !r.CompareBehavior || s.Kind != Review || s.Proof == nil || r.Project.Mode != Git {
+		return false
+	}
+	prior := r.lastAssessment()
+	if prior == nil {
+		if d.Status != "rework" || r.Repairs >= MaxRepairs || r.Current+1 >= len(r.Steps) || r.Steps[r.Current+1].Kind != Review {
+			return false
+		}
+		r.Complete(d.Evidence, now)
+		s.State = "rejected"
+		return true
+	}
+	if prior.State != "rejected" || d.Status == "blocked" {
+		return false
+	}
+	if prior.Version != r.Head || prior.Output == "" || prior.Task == s.Task || prior.Task == "" || s.Task == "" || r.Repairs >= MaxRepairs {
+		r.Block("前一份复核已要求返工，请核对两次复核的版本、任务和剩余返工次数", now)
+		return true
+	}
+	if d.Status != "pass" {
+		// On a second objection, reject() forwards it and the editor also
+		// receives the earlier rejected step.
+		return false
+	}
+	r.Complete(d.Evidence, now)
+	r.Repairs++
+	r.rework(prior.Output)
+	return true
+}
+
 // compatibilityStep uses only the progress cursor. It does not forward the
 // earlier decision, probe, test receipt or repair instructions to the model.
 func (r *Run) compatibilityStep() bool {
@@ -222,7 +258,7 @@ func (r *Run) lastAssessment() *Step {
 		if s.Kind != Review {
 			break
 		}
-		if s.State == "passed" {
+		if s.State == "passed" || s.State == "rejected" {
 			return s
 		}
 	}

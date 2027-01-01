@@ -170,6 +170,7 @@ func TestRepairCarriesCounterexamplesOnlyToEditor(t *testing.T) {
 		r.Step().Observation = sample(true)
 		result(&r, `{"status":"reproduced","version":"candidate","evidence":"旧版覆盖首份文件"}`)
 		result(&r, `{"version":"candidate","status":"rework","evidence":"`+reason+`"}`)
+		result(&r, compatibilityReview)
 		p := r.Prompt()
 		if strings.Count(p, reason) != 1 || !strings.Contains(p, "原图被第二次导入覆盖") || strings.Contains(p, "自述没有错误") {
 			t.Errorf("repair %d lost a counterexample or carried previous assertions", i+1)
