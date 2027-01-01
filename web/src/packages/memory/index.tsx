@@ -3,7 +3,7 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import "./memory.css";
 export { ProjectField, ProjectTags } from "./ProjectField";
-export { projectTags } from "./catalog";
+export { projectTags, projectSources, type Repository } from "./catalog";
 
 export type Receipt = {
   action: "inferred" | "saved" | "replaced" | "unchanged" | "forgotten" | "ambiguous" | "missing" | "paused" | "failed";

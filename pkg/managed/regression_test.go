@@ -151,6 +151,8 @@ func TestReadOnlyScopeIsNotAnOmittedTest(t *testing.T) {
 		"本节点按职责未运行测试，实际执行结果由专门步骤核验。",
 		"按节点分工本次未运行测试，实际运行结果及已有套件是否全部通过由专门步骤核验。",
 		"本次结论限于独立只读复核，未执行测试，实际运行结果由专门步骤核验。",
+		"按复核节点限制未执行测试，相关 RaisesGroup 测试运行交由专门步骤核验。",
+		"以上为独立只读代码与测试覆盖复核，未运行测试，实际执行结果、退出状态及用例运行情况由专门步骤核验。",
 		"本节点仅做只读代码审查与边界推演，未运行测试，实际执行结果由专门步骤核验。",
 		"旧实现所有非零偏移均会因溢出导致测试失败。按本节点职责未运行测试，实际运行结果由专门步骤核验。",
 	} {
@@ -162,6 +164,37 @@ func TestReadOnlyScopeIsNotAnOmittedTest(t *testing.T) {
 		result(&r, strings.Replace(decision(&r, "pass"), "三份文件内容均已核对", "检查边界值 2 和 3，断言能识别误用小于号。"+text, 1))
 		if err := r.Evidence(); err != nil {
 			t.Error(text, err)
+		}
+	}
+}
+
+func TestEvidenceDoesNotLookPastLatestFailedAttempt(t *testing.T) {
+	for _, kind := range []string{Review, Test} {
+		for _, state := range []string{"failed", "invalid"} {
+			r := demand(t, Report)
+			result(&r, single)
+			result(&r, "原件")
+			ready(t, &r)
+			for i, s := range r.Steps {
+				if s.Kind != kind {
+					continue
+				}
+				// A failed attempt before a successful retry is expected.
+				retry := s
+				retry.State = state
+				r.Steps = append(r.Steps, Step{})
+				copy(r.Steps[i+1:], r.Steps[i:])
+				r.Steps[i] = retry
+				r.Current++
+				if err := r.Evidence(); err != nil {
+					t.Fatal(err)
+				}
+				r.Steps[i], r.Steps[i+1] = s, retry
+				if r.Evidence() == nil {
+					t.Errorf("borrowed an earlier %s after %s", kind, state)
+				}
+				break
+			}
 		}
 	}
 }
@@ -184,5 +217,61 @@ func TestReadOnlyDisclosureStillRequiresChecks(t *testing.T) {
 	}
 	if r.coverage(Test, concrete+scope) == nil {
 		t.Fatal("execution must run")
+	}
+}
+
+func TestExpectedNestedSkipIsNotOmittedOuterTest(t *testing.T) {
+	r := comparison(t)
+	r.Criteria = "钩子首参数发生 skip 后，其余参数应正常运行。\n普通异常不得影响下次运行。"
+	line := "1. 保留首参数的跳过及原因，后续 one、two 均通过，内层结果为 2 passed、1 skipped。"
+	text := line + "\n2. 首参数抛出 ValueError 后，下一例返回 two。"
+	if r.coverage(Test, text) == nil {
+		t.Fatal("unconfirmed result")
+	}
+	r.Step().Observation = sample(false)
+	if err := r.coverage(Test, text); err != nil {
+		t.Error(err)
+	}
+	for _, other := range []string{
+		text + " 1 skipped", text + " 未执行测试。",
+		strings.Replace(text, "内层", "最终", 1),
+		strings.Replace(text, "内层", "", 1),
+	} {
+		if r.coverage(Test, other) == nil {
+			t.Error(other)
+		}
+	}
+	r.Criteria = "不能跳过任何一项。\n普通异常不得影响下次运行。"
+	if r.coverage(Test, text) == nil {
+		t.Error("not a skip scenario")
+	}
+}
+
+func TestControlCannotContradictItsVerdict(t *testing.T) {
+	for _, reason := range []string{"旧版没有复现原问题，只有无关失败", "未运行任何测试", "环境异常，无法确认", "unrelated failure, bug not reproduced"} {
+		r := comparison(t)
+		r.Step().Observation = sample(false)
+		result(&r, decision(&r, "pass"))
+		r.Step().Observation = sample(true)
+		result(&r, fmt.Sprintf(`{"status":"reproduced","version":"candidate","evidence":%q}`, reason))
+		if r.State != Blocked {
+			t.Error(reason)
+		}
+	}
+}
+
+func TestReviewerKnowsTestExecutionScopeButNotItsResult(t *testing.T) {
+	r := comparison(t)
+	r.Step().Observation = sample(false)
+	result(&r, decision(&r, "pass"))
+	r.Step().Observation = sample(true)
+	result(&r, `{"status":"reproduced","version":"candidate","evidence":"旧版观察到红色提示"}`)
+	const note = "执行节点已记录本版与旧版的两次测试"
+	if s := r.Prompt(); !strings.Contains(s, note) || strings.Contains(s, "红色提示") || strings.Contains(s, "三份文件内容均已核对") || strings.Contains(s, "test_files.py") {
+		t.Fatal("review needs scope without command, counts or opinions")
+	}
+	r.Previous(ControlTest).Version = "older"
+	if strings.Contains(r.Prompt(), note) {
+		t.Fatal("assumed a run without current proof")
 	}
 }

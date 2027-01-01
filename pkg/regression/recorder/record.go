@@ -51,8 +51,13 @@ func Prepare(workdir string, expected []string) (*Recorder, error) {
 }
 
 func (r *Recorder) Close() error {
+	if r.Dir == "" {
+		return nil
+	}
 	_ = r.root.Close()
-	return os.RemoveAll(r.Dir)
+	dir := r.Dir
+	r.Dir = ""
+	return os.RemoveAll(dir)
 }
 
 func (r *Recorder) Read() (regression.Observation, error) {
@@ -138,14 +143,14 @@ func Run(ctx context.Context, args []string, output io.Writer) (int, error) {
 	if err = json.NewEncoder(f).Encode(o); err != nil {
 		return 2, err
 	}
-	fmt.Fprintf(output, "\nMoki · %s · exit %d · %d executed · %d failures\n", o.Suite, o.Exit, o.Total, o.Failed)
+	fmt.Fprintf(output, "\nMoki · %s\n", o.Summary())
 	return code, nil
 }
 
 type tail []byte
 
 func (t *tail) Write(p []byte) (int, error) {
-	const limit = 256 << 10
+	const limit = 512 << 10
 	n := len(p)
 	if len(p) > limit {
 		p = p[len(p)-limit:]

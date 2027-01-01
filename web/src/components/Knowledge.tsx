@@ -1,4 +1,5 @@
 import { ManagedPage } from "./ManagedPage";
+import type { Repository } from "../packages/memory";
 import { tr, locale } from "@life-agent/language/locale";
 import { DeskActions } from "../packages/desk";
 import { audience, ProjectField, LearningSwitch, MemoryActivity, MemoryNote, MemoryReceipt, RecentInterests, memoryError, memoryHref, memorySource, preferenceOrigin, preferenceTitle, type Activity, type Interests } from "../packages/memory";
@@ -99,7 +100,7 @@ export function Contribute({ text = "", source = "", compact = false, project = 
 
 const readMemory = (url: string, signal: AbortSignal) => req<Library>(url, { signal });
 
-export function MemoryPage({ params }: { params: URLSearchParams }) {
+export function MemoryPage({ params, repositories }: { params: URLSearchParams; repositories: Repository[] }) {
   const projects = params.get("tab") === "projects";
   const [criteria, setCriteria] = useState<NoteFilters>(()=>noteFilters(params));
   const state = noteState(criteria.view);
@@ -219,7 +220,7 @@ export function MemoryPage({ params }: { params: URLSearchParams }) {
           onClick={() => {location.hash="/memory?tab=projects";}}>{tr("项目")}</button>
       </div>}
     </header>
-    {attach && <AddLinks initial={criteria.scope?.project} refresh={project => {
+    {attach && <AddLinks initial={criteria.scope?.project} repositories={repositories} refresh={project => {
       if(item) location.hash="/memory";
       else { change({view:"all",scope:project ? {project,topic:""} : undefined}); search(""); refresh(); }
     }} close={() => show(false)}/>}

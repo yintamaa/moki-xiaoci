@@ -2,7 +2,6 @@ package regression
 
 import (
 	"errors"
-
 	"testing"
 )
 
@@ -10,6 +9,35 @@ func observed(log string, exit int) Observation {
 	o := Inspect(log, exit)
 	o.Args = []string{"tester", "case.py"}
 	return o
+}
+
+func TestNestedSuiteOutputIsNotTheFinalResult(t *testing.T) {
+	// A pytester test runs its own tiny suite and compares the outcome.
+	// Captured stdout includes the inner summary before the runner's one.
+	good := observed("250 passed, 3 xfailed, 2 warnings in 8.9s", 0)
+	bad := observed("======= 1 skipped, 2 errors in 0.2s =======\n=== 3 errors in 0.3s ===\n2 failed, 248 passed, 3 xfailed, 2 warnings in 9.3s", 1)
+	if err := Compare(good, bad); err != nil {
+		t.Fatal(err, good, bad)
+	}
+	verbose := "=== PASSES ===\n--- Captured stdout call ---\nERROR at setup of inner\nno tests ran in 0.1s\n=== short test summary info ===\nPASSED test_fixture\n250 passed, 3 xfailed, 2 warnings in 9.8s\n"
+	if o := observed(verbose, 0); !o.Green() || o.Total != 250 {
+		t.Fatal("counted output captured by a passing test", o)
+	}
+	for _, v := range []string{"ERROR: before\n" + verbose, verbose + "ERROR: after\n", "ImportError: bad\n" + verbose} {
+		if observed(v, 0).Green() {
+			t.Fatal("lost outer error")
+		}
+	}
+	for _, log := range []string{
+		"1 passed in 0.1s\n1 failed in 0.1s",
+		"1 passed in 0.1s\n1 error in 0.2s",
+		"Ran 2 tests in 0.4s\nOK\nRan 0 tests in 0.5s\nOK",
+		"1 passed in 0.2s extra incomplete output",
+	} {
+		if o := observed(log, 0); o.Green() {
+			t.Errorf("accepted a non-final result: %s", log)
+		}
+	}
 }
 
 func TestCompareRequiresExecutableControls(t *testing.T) {
@@ -41,6 +69,9 @@ func TestCompareRequiresExecutableControls(t *testing.T) {
 		}
 	}
 	candidate := observed("2 passed in 0.1s", 0)
+	if Compare(candidate, observed("1 failed, 1 passed, 1 skipped in 0.1s", 1)) == nil {
+		t.Fatal("changed skip count")
+	}
 	for _, log := range []string{"ModuleNotFoundError: pkg\n2 failed in 0.1s", "1 failed in 0.02s", "2 passed in 0.1s", "ERROR: broken\n2 failed in 0.2s", "2 errors in 0.02s", "Failed", "2 skipped in 0.01s", "Ran 2 tests in 0.01s\nFAILED (errors=2)"} {
 		if Compare(candidate, observed(log, 1)) == nil {
 			t.Errorf("invalid red: %s", log)

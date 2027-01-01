@@ -73,6 +73,10 @@ func ReadDecision(text, version, operation string) (Decision, error) {
 	if err := decode(text, &d); err != nil {
 		return d, err
 	}
+	return validateDecision(d, version, operation)
+}
+
+func validateDecision(d Decision, version, operation string) (Decision, error) {
 	if version == "" || d.Version != version || d.Operation != operation {
 		return d, errors.New("回执与本次操作或交付版本不符，未采纳")
 	}
@@ -213,6 +217,8 @@ func (r *Run) Result(text string, now time.Time) {
 			}
 		}
 		var lesson string
+		var d Decision
+		var err error
 		if s.Kind == Review && r.Project.Mode == Git {
 			var reply struct {
 				Decision
@@ -223,10 +229,10 @@ func (r *Run) Result(text string, now time.Time) {
 				return
 			}
 			lesson = strings.TrimSpace(reply.Lesson)
-			body, _ := json.Marshal(reply.Decision)
-			text = string(body)
+			d, err = validateDecision(reply.Decision, r.Head, operation)
+		} else {
+			d, err = ReadDecision(text, r.Head, operation)
 		}
-		d, err := ReadDecision(text, r.Head, operation)
 		if err == nil && d.Status == "pass" && s.Kind != Receipt {
 			err = r.coverage(s.Kind, d.Evidence)
 		}
@@ -317,7 +323,14 @@ func (r *Run) Evidence() error {
 		if s.Kind == Execute || s.Kind == Plan {
 			break
 		}
-		if s.Kind == Verify || s.State == "invalid" || s.State == "failed" {
+		// The host rechecks checkout drift on every Verify, including a
+		// retry after the user restored a previously modified checkout.
+		if s.Kind == Verify {
+			continue
+		}
+		// An earlier invalid attempt is superseded only by a successful
+		// retry of that very step. A later failure invalidates older proof.
+		if (s.State == "invalid" || s.State == "failed") && need+1 < len(kinds) && s.Kind == kinds[need+1] {
 			continue
 		}
 		if s.Kind != kinds[need] || s.State != "passed" || s.Version != r.Head || s.Output == "" ||

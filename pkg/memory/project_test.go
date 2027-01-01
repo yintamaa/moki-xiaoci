@@ -68,3 +68,19 @@ func TestIssueDatesArentSearchTerms(t *testing.T) {
 		}
 	}
 }
+
+func TestPreferComponentWithinAuthorizedProjectHits(t *testing.T) {
+	q := ProjectPlan(NewWorkspace("node", "django", "/repo"), "listurls 显示错误", "修复 #37604 listurls 的 admin 路径", "核对绑定方法")
+	rule := Hit{Knowledge: Knowledge{Title: "保留本项目的规则", State: "active"}}
+	incidental := Hit{Knowledge: Knowledge{Title: "admin 介绍", State: "linked"}}
+	match := Hit{Knowledge: Knowledge{Title: "命令参考", Body: strings.Repeat("admin ", 120) + "LISTURLS 实例方法", State: "linked"}}
+	if got := q.ProjectHits([]Hit{incidental, rule, match}); !slices.Equal(got, []Hit{rule, match}) {
+		t.Fatal(got)
+	}
+	if got := q.Passage(match); !strings.Contains(got, "LISTURLS") || len([]rune(got)) > 240 {
+		t.Fatal(got)
+	}
+	if got := q.ProjectHits([]Hit{incidental, rule}); len(got) != 2 {
+		t.Error("no exact component, lost fallback")
+	}
+}

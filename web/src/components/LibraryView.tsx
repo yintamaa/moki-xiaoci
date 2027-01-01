@@ -1,6 +1,6 @@
 import { tr } from "@life-agent/language/locale";
 import { noteScopes, noteState, noteViews, type NoteFilters, type NoteView } from "../packages/memory/catalog";
-import { ProjectField } from "../packages/memory";
+import { ProjectField, type Repository } from "../packages/memory";
 import { Md } from "../lib/md";
 import { useState } from "react";
 import { FileText, GitBranch, Link2, SlidersHorizontal } from "lucide-react";
@@ -17,19 +17,28 @@ const change = (action:string, value:object) => postJSON("/api/library/" + actio
 const groupName = (g:Pick<Group,"project"|"topic">) => (g.project ? "#" + g.project : tr("全局")) + " · " + tr(g.topic);
 const groupKey = (g:Pick<Group,"project"|"topic">) => JSON.stringify([g.project, g.topic]);
 
-export function AddLinks({ close, refresh, initial }: { close:()=>void; refresh:(project:string)=>void; initial?:string }) {
-  const [links, set] = useState("");
-  const [project, scope] = useState(initial || "");
+const repositoryKey = (r:Repository)=>JSON.stringify([r.name,r.path]);
+
+export function AddLinks({ close, refresh, initial, repositories }: { close:()=>void; refresh:(project:string)=>void; initial?:string; repositories:Repository[] }) {
+  const [documents, setDocuments] = useState("");
+  const [addresses, setAddresses] = useState("");
+  const [source, select] = useState("");
+  const [tag, scope] = useState(initial || "");
   const [range, setRange] = useState<"lark"|"lark_dir"|"git">("lark");
   const [history, includeHistory] = useState(false);
   const folder = range === "lark_dir", git = range === "git";
+  const local = git && !!source;
+  const repo = local ? repositories.find(r=>repositoryKey(r)===source) : undefined;
+  const project = repo?.name ?? tag;
+  const links = git ? addresses : documents;
+  const set = git ? setAddresses : setDocuments;
   const [preview, result] = useState<Inventory>();
   const [checking, check] = useState(false);
   const kind = git && history ? "git_history" : range;
   const clear = () => { result(undefined); fail(""); };
   const [error, fail] = useState("");
   const [busy, lock] = useState(false);
-  const list = [...new Set(links.split("\n").map(s => s.trim()).filter(Boolean))];
+  const list = local ? (repo ? [repo.path] : []) : [...new Set(links.split("\n").map(s => s.trim()).filter(Boolean))];
   async function inspect() {
     check(true); clear();
     try {
@@ -55,7 +64,7 @@ export function AddLinks({ close, refresh, initial }: { close:()=>void; refresh:
       }
       if (bad.length < list.length) refresh(project.trim());
       if (!bad.length) { close(); return; }
-      result(undefined); set(bad.join("\n")); lock(false);
+      result(undefined); if (!local) set(bad.join("\n")); lock(false);
       fail(tr("已添加") + " " + (list.length - bad.length) + " " + tr("条，以下链接未添加。") + [...errors].join(" · "));
     }}>
       <div className="library-range">
@@ -65,18 +74,25 @@ export function AddLinks({ close, refresh, initial }: { close:()=>void; refresh:
           {value === "git" ? tr("Git 仓库") : value === "lark_dir" ? tr("当前目录") : tr("当前文档")}
         </label>)}
       </div>
-      <label>{git ? tr("仓库地址或工作台电脑上的绝对路径") : folder ? tr("飞书 Wiki 节点或云盘文件夹") : tr("飞书文档链接")} {tr("· 每行一个")}
+      {git && (repositories.length > 0 || local) && <label>{tr("工作台电脑上的 Git 工作区")}
+        <select value={source} disabled={busy} onChange={e=>{select(e.target.value); clear();}}>
+          <option value="">{tr("手动填写仓库地址或路径")}</option>
+          {local && !repo && <option disabled value={source}>{tr("工作区已变化，请重新选择")}</option>}
+          {repositories.map(r=><option key={repositoryKey(r)} value={repositoryKey(r)}>#{r.name} · {r.path}</option>)}
+        </select>
+      </label>}
+      {!local && <label>{git ? tr("仓库地址或工作台电脑上的绝对路径") : folder ? tr("飞书 Wiki 节点或云盘文件夹") : tr("飞书文档链接")} {tr("· 每行一个")}
         <textarea required autoFocus rows={3} disabled={checking || busy} placeholder={git ? "https://github.com/owner/repo" : folder ? "https://example.feishu.cn/wiki/…\nhttps://example.feishu.cn/drive/folder/…" : "https://example.feishu.cn/docx/…"} value={links} onChange={e => { set(e.target.value); clear(); }}/>
-      </label>
+      </label>}
       {git ? <>
-        <small>{tr("只读已提交的文档、依赖清单和源码路径。不要在地址中填写凭证。给托管使用时，项目名应与工作区同名。")}</small>
+        <small>{local ? tr("只读已提交的文档、依赖清单和源码路径，按工作区名称限定项目。") : tr("只读已提交的文档、依赖清单和源码路径。不要在地址中填写凭证。给托管使用时，项目名应与工作区同名。")}</small>
         <GitHistory checked={history} disabled={busy} change={includeHistory}/>
       </> : <small>{folder ? tr("使用 lark-cli 递归读取该 Wiki 节点及子节点，或云盘文件夹下的飞书新版文档。跳过快捷方式、表格等其他类型。") : tr("使用 lark-cli 仅读取链接指向的飞书新版文档或 Wiki 单页。")}</small>}
       {preview && <div className="library-preview" role="status">
         <b>{tr("匹配")} {preview.members?.length ?? 0} {tr("篇文档")}{preview.skipped > 0 && " " + tr("· 已跳过") + " " + preview.skipped + " " + tr("项")}</b>
         {preview.members?.map(m => <div key={m.link}>{m.title || m.link}</div>)}
       </div>}
-      <ProjectField disabled={busy} value={project} placeholder={tr("留空为全局")} change={scope}/>
+      {!local && <ProjectField disabled={busy} value={project} placeholder={tr("留空为全局")} change={scope}/>}
       <small>{tr("每 24 小时重新检查范围并同步。小刺会在相关对话中引用正文")}{project && tr("，提问时单独写出 #") + project}{tr("。启用自动归纳后会将正文发送给模型。")}</small>
       {project && <small>{tr("托管预览会推荐同名标签的相关资料。确认勾选后，摘录才随作业交给 Agent。")}</small>}
       {error && <div role="alert">{error}</div>}

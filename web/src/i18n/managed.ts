@@ -12,6 +12,8 @@ export const managed = {
   "旧版回归对照": "Regression on the original code",
   "未识别测试框架": "Unrecognized test runner",
   "{0} · 执行 {1} 例 · 失败 {2} · 退出码 {3}": "{0} · {1} executed · {2} failures · exit {3}",
+  "未识别完整测试摘要 · 退出码 {0}": "No complete test summary · exit {0}",
+  " · 跳过或预期失败 {0}": " · {0} skipped or expected failures",
   "旧实现运行同一测试，复现了原缺陷。": "The same tests reproduced the defect on the original code.",
   "验收时若已开启自动记忆，将按项目保存这条经验。": "If automatic memory is enabled when you accept, this lesson will be saved to this project.",
   "修复缺陷时，工作台会用同一组本地测试对照候选和旧实现。平台提测不会重复发起。": "For bug fixes, Moki compares the same local tests on the candidate and the original code. It does not repeat platform submissions.",

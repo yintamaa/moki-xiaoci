@@ -64,3 +64,17 @@ export function noteScopes(groups: (NoteScope & {count:number})[], selected?: No
 export function projectTags(names: readonly string[]) {
   return [...new Set(names.filter(s=>/^[\p{L}\p{N}_][\p{L}\p{N}_.-]{0,59}$/u.test(s)))].sort((a,b)=>a.localeCompare(b));
 }
+
+export type Repository = {name:string; path:string};
+// Git paths are resolved by the Hub. A connected computer may offer
+// the same path or label without sharing any of its contents.
+export function projectSources(choices: readonly {
+  node:{local?:boolean; online:boolean; project_access?:string};
+  ws:Repository & {worktree:boolean}; pending:boolean;
+}[]) {
+  const active = choices.filter(({node,ws,pending})=>node.online && node.project_access==="ready" && ws.path && !pending);
+  const tags = projectTags(active.map(({ws})=>ws.name));
+  const repositories = active.filter(({node,ws})=>node.local && ws.worktree && tags.includes(ws.name))
+    .map(({ws})=>({name:ws.name,path:ws.path})).sort((a,b)=>a.name.localeCompare(b.name));
+  return {tags,repositories};
+}

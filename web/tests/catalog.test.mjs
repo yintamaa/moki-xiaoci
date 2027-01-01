@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { noteFilters, noteQuery, noteScopes, projectTags } from "../src/packages/memory/catalog.ts";
+import { noteFilters, noteQuery, noteScopes, projectTags, projectSources } from "../src/packages/memory/catalog.ts";
+
+test("repository choices never resolve connected, stale or unregistered paths as local", () => {
+  const node={local:true,online:true,project_access:"ready"};
+  const ws={name:"demo",path:"/project",worktree:true};
+  const ready={node,ws,pending:false};
+  const {tags,repositories}=projectSources([
+    ready, {...ready,node:{...node,local:false},ws:{...ws,name:"remote"}},
+    {...ready,node:{...node,online:false}}, {...ready,node:{...node,project_access:"pair"}},
+    {...ready,pending:true}, {...ready,ws:{...ws,worktree:false}},
+    {...ready,ws:{...ws,name:"invalid tag"}}, {...ready,ws:{...ws,path:""}}
+  ]);
+  assert.deepEqual(tags,["demo","remote"]);
+  assert.deepEqual(repositories,[{name:"demo",path:"/project"}]);
+});
 
 test("old memory links select the unified view without weakening a pinned item or preferences", () => {
   for (const tab of ["", "active", "library", "__proto__", "unknown"]) {

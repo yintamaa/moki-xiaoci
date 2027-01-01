@@ -91,11 +91,25 @@ type ranked struct {
 // Suggest returns a small deterministic mix of implementation and test paths.
 // An exact path or filename beats a directory hit. Don't fill with unrelated files.
 func Suggest(text string, files []string) []string {
+	return Locate(text, "", files, nil)
+}
+
+// Locate gives the named component priority over the values in the example.
+// If the names don't identify both halves, consult the host's index once.
+// Only names from files may be returned, never extra paths from the lookup.
+func Locate(text, project string, files []string, lookup func([]string) []string) []string {
 	terms := keywords(text)
+	delete(terms, strings.ToLower(project))
 	if len(terms) == 0 {
 		return nil
 	}
 	query := strings.ToLower(text)
+	focus := Focus(text, project)
+	keys := make([]string, len(focus))
+	for i, id := range focus {
+		keys[i] = compactName(id)
+	}
+	strong := map[string]bool{}
 	buckets := map[string][]ranked{}
 	for _, f := range files {
 		kind := Class(f)
@@ -110,9 +124,9 @@ func Suggest(text string, files []string) []string {
 		score := 0
 		switch {
 		case strings.Contains(query, name):
-			score = 120
+			score = 200
 		case strings.Contains(query, base):
-			score = 80
+			score = 160
 		default:
 			score = 8 * terms[stem]
 			for _, p := range strings.FieldsFunc(stem, func(r rune) bool { return r == '_' || r == '-' || r == '.' }) {
@@ -121,7 +135,14 @@ func Suggest(text string, files []string) []string {
 				}
 			}
 			if len(stem) > 3 && strings.HasSuffix(stem, "s") {
-				score += 4 * terms[strings.TrimSuffix(stem, "s")]
+				score = max(score, 8*terms[strings.TrimSuffix(stem, "s")])
+			}
+			key := compactName(stem)
+			for i, token := range keys {
+				if key == token || key == token+"s" {
+					score = 120 - i*10
+					break
+				}
 			}
 			if score == 0 {
 				continue
@@ -132,7 +153,33 @@ func Suggest(text string, files []string) []string {
 				score += terms[part]
 			}
 		}
+		strong[kind] = strong[kind] || score >= 90
 		buckets[kind] = append(buckets[kind], ranked{f, score})
+	}
+	if lookup != nil && len(focus) > 0 && (!strong["source"] || !strong["test"]) {
+		refs := make(map[string]bool)
+		for _, f := range lookup(focus) {
+			refs[f] = true
+		}
+		for _, kind := range []string{"source", "test"} {
+			if strong[kind] {
+				continue
+			}
+			for i, r := range buckets[kind] {
+				if refs[r.file] {
+					buckets[kind][i].score += 75
+					delete(refs, r.file)
+				}
+			}
+		}
+		for _, f := range files {
+			if !refs[f] {
+				continue
+			}
+			if kind := Class(f); kind != "" && !strong[kind] {
+				buckets[kind] = append(buckets[kind], ranked{f, 75})
+			}
+		}
 	}
 	var paths []string
 	for _, key := range []string{"source", "test"} {
@@ -153,11 +200,21 @@ func Suggest(text string, files []string) []string {
 	return paths
 }
 
+func compactName(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '_' || r == '-' || r == '.' {
+			return -1
+		}
+		return r
+	}, s)
+}
+
 // Focus selects a few named components mentioned in both the title and
 // description. Common words, the project label and numeric examples carry
 // little information in a large project's archive.
 func Focus(query, project string) []string {
 	title, body, hasBody := strings.Cut(query, "\n")
+	pasted := !hasBody && strings.Contains(title, "#")
 	tokens := word.FindAllString(title, 24)
 	repeated := map[string]bool{}
 	for _, w := range word.FindAllString(body, 160) {
@@ -173,7 +230,7 @@ func Focus(query, project string) []string {
 		if hasBody && !repeated[k] {
 			continue
 		}
-		if !hasBody && !strings.ContainsAny(w, "_") && !strings.Contains(title, "."+w) && strings.ToLower(w) == w {
+		if !hasBody && !pasted && !strings.ContainsAny(w, "_") && !strings.Contains(title, "."+w) && strings.ToLower(w) == w {
 			continue
 		}
 		switch k {
@@ -184,41 +241,9 @@ func Focus(query, project string) []string {
 			continue
 		}
 		ids = append(ids, k)
-		if len(ids) == 3 {
+		if pasted || len(ids) == 3 {
 			break
 		}
 	}
 	return ids
-}
-
-// AddReferences fills only missing categories, and only from tracked regular
-// files the host already authorized. Prefer focused short paths.
-func AddReferences(paths, tracked, references []string) []string {
-	if len(references) == 0 {
-		return paths
-	}
-	allowed := make(map[string]bool, len(tracked))
-	for _, f := range tracked {
-		allowed[f] = true
-	}
-	byKind := map[string][]string{}
-	for _, f := range references {
-		if kind := Class(f); kind != "" && allowed[f] && !slices.Contains(paths, f) {
-			byKind[kind] = append(byKind[kind], f)
-		}
-	}
-	for _, kind := range []string{"source", "test"} {
-		if slices.ContainsFunc(paths, func(s string) bool { return Class(s) == kind }) {
-			continue
-		}
-		files := byKind[kind]
-		slices.SortFunc(files, func(a, b string) int {
-			if len(a) != len(b) {
-				return len(a) - len(b)
-			}
-			return strings.Compare(a, b)
-		})
-		paths = append(paths, files[:min(len(files), 3)]...)
-	}
-	return paths
 }

@@ -65,20 +65,9 @@ func projectHints(ctx context.Context, dir, query, project string) string {
 			files = append(files, file)
 		}
 	}
-	paths := projectfiles.Suggest(query, files)
-	var source, test bool
-	for _, p := range paths {
-		if projectfiles.Class(p) == "test" {
-			test = true
-		} else {
-			source = true
-		}
-	}
-	if !source || !test {
-		if ids := projectfiles.Focus(query, project); len(ids) > 0 {
-			paths = projectfiles.AddReferences(paths, files, symbolFiles(ctx, dir, ids))
-		}
-	}
+	paths := projectfiles.Locate(query, project, files, func(ids []string) []string {
+		return symbolFiles(ctx, dir, ids, files)
+	})
 	if len(paths) == 0 {
 		return ""
 	}
@@ -89,12 +78,24 @@ func projectHints(ctx context.Context, dir, query, project string) string {
 // Consult indexed identifiers only when the file names don't identify
 // both sides. The index is immutable for untracked/unstaged private files.
 // Return regular file names, never matching lines or arbitrary paths.
-func symbolFiles(ctx context.Context, dir string, ids []string) []string {
+func symbolFiles(ctx context.Context, dir string, ids, tracked []string) []string {
 	args := []string{"grep", "--cached", "-I", "-i", "-l", "-z", "-F", "-w", "--no-textconv", "--threads=2"}
 	for _, id := range ids {
 		args = append(args, "-e", id)
 	}
-	raw, err := checkout.Git(ctx, dir, append(args, "--")...)
+	args = append(args, "--")
+	exts := map[string]bool{}
+	for _, f := range tracked {
+		ext := filepath.Ext(f)
+		if !exts[ext] && projectfiles.Class(f) != "" {
+			exts[ext] = true
+			args = append(args, "*"+ext)
+		}
+	}
+	if len(exts) == 0 {
+		return nil
+	}
+	raw, err := checkout.Git(ctx, dir, args...)
 	if err != nil {
 		return nil
 	}

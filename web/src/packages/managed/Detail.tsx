@@ -57,7 +57,8 @@ function Evidence({r, source, canManage}: {r: Run; source: Source; canManage: bo
       <summary>{s.kind==="review" ? tr("独立只读复核") : s.kind==="receipt" ? tr("平台回执") : s.kind==="control" ? tr("旧版回归对照") : tr("Agent 测试记录")} · {stepLabel(s)}</summary>
       {s.kind==="receipt" && <code>{r.project.check} · {s.operation}</code>}
       {s.observation && <p className="mg-hint">
-        {tr("{0} · 执行 {1} 例 · 失败 {2} · 退出码 {3}", s.observation.suite || tr("未识别测试框架"), s.observation.total, s.observation.failed, s.observation.exit)}
+        {s.observation.suite ? tr("{0} · 执行 {1} 例 · 失败 {2} · 退出码 {3}", s.observation.suite, s.observation.total, s.observation.failed, s.observation.exit) : tr("未识别完整测试摘要 · 退出码 {0}", s.observation.exit)}
+        {!!s.observation.skipped && tr(" · 跳过或预期失败 {0}",s.observation.skipped)}
       </p>}
       {s.kind==="control" && s.state==="passed" && <p className="mg-hint">{tr("旧实现运行同一测试，复现了原缺陷。")}</p>}
       <div className="mg-prose">{s.output}</div>

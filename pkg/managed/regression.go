@@ -19,7 +19,11 @@ var bug = regexp.MustCompile(`(?i)修复|修正|解决.{0,15}(?:缺陷|错误|�
 var platformTest = regexp.MustCompile(`(?i)提测|测试平台|平台测试|平台回执|测试单号|触发流水线|远程(?:运行|执行|测试)|\b(?:remote|submit|deploy|pipeline|ci|webhook)\b`)
 
 var (
-	reviewScope    = regexp.MustCompile(`本(?:节点|次|轮|人|复核)|只读(?:审查|复核)|按(?:分工|职责)|(?i)\b(?:I|read.only reviewer)\b`)
+	skipScenario   = regexp.MustCompile(`(?i)(?:发生|调用|触发|遇到|模拟|预期|保留|抛出|产生|执行).{0,16}(?:跳过|\bskip(?:ped)?\b)|\bpytest\.skip\b`)
+	nestedSkip     = regexp.MustCompile(`(?i)(内层|嵌套|子进程|inner (?:test|suite))([^。；;\n]{0,28}?\b[1-9][0-9]* passed[、,， ]+)([1-9][0-9]*) skipped\b`)
+	skipType       = regexp.MustCompile(`(?:捕获|包含|抛出|继承|except|raise|pytest\.)[ \t]*Skipped\b`)
+	unreproduced   = regexp.MustCompile(`(?i)(?:未|没(?:有)?|无法|不能)(?:能|实际|成功)?(?:复现|重现|确认|证明|执行|运行)|证据不足|无关(?:失败|错误)|\b(?:unrelated failure|not (?:reproduced|confirmed|run)|inconclusive|could not reproduce)\b`)
+	reviewScope    = regexp.MustCompile(`本(?:节点|次|轮|人|复核)|只读(?:代码|审查|复核)|按(?:分工|职责|复核节点限制)|由专门步骤核验|(?i)\b(?:I|read.only reviewer)\b`)
 	noRerun        = regexp.MustCompile(`未(?:再|另行|重复|自行)?(?:执行|运行|重跑)测试|(?i)\bdid not (?:re)?run (?:the )?tests\b`)
 	oldFailure     = regexp.MustCompile(`(?i)(旧(?:版|代码|实现)|基线|原实现|\b(?:old|baseline)\b)([^。；，,;\n]{0,120}?)(测试失败|用例失败|\b(?:tests? failed|[1-9][0-9]* failed)\b)`)
 	currentFinding = regexp.MustCompile(`(?i)候选|交付|新版|新实现|当前|更新后|修复后|仍|还是|依然|但|而|复核|\b(?:new|current|candidate|still|but)\b`)
@@ -29,6 +33,24 @@ var (
 // of that scope only after checking both machine observations. Preserve all
 // actual findings (including any other negative statements) for validation.
 func (r *Run) coverage(kind, text string) error {
+	// Some regressions explicitly exercise a skip inside a nested runner.
+	// Only recognize its reported counts for that criterion, and only
+	// when the outer runner actually completed. Preserve every other cue.
+	test := r.Previous(Test)
+	if s := r.Step(); s != nil && s.Kind == Test {
+		test = s
+	}
+	if len(r.ControlFiles) > 0 && test != nil && test.Observation != nil && test.Observation.Green() {
+		lines := strings.Split(text, "\n")
+		criteria := requirements(r.Criteria)
+		for i, line := range lines {
+			if i < len(criteria) && skipScenario.MatchString(criteria[i]) {
+				line = nestedSkip.ReplaceAllString(line, "$1$2$3")
+				lines[i] = skipType.ReplaceAllString(line, "异常类型")
+			}
+		}
+		text = strings.Join(lines, "\n")
+	}
 	if kind == Review && len(r.ControlFiles) > 0 && r.CheckControl() == nil {
 		lines := strings.Split(text, "\n")
 		for i, line := range lines {
@@ -142,6 +164,10 @@ func (r *Run) controlResult(text string, now time.Time) {
 	}
 	switch d.Status {
 	case "reproduced":
+		if unreproduced.MatchString(d.Evidence) {
+			r.Block("旧版失败与复现依据不一致，请确认失败是否来自本次修复的缺陷", now)
+			return
+		}
 		r.Complete(d.Evidence, now)
 	case "rework":
 		r.reject(d.Evidence, now)

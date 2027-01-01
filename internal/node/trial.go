@@ -59,7 +59,7 @@ func (n *Node) runTrial(ctx context.Context, req TurnReq, rt agent.Runtime, spec
 	}
 	prefix := []string{exe, "regression", filepath.Base(r.Dir), "--"}
 	args, _ := json.Marshal(append(prefix, q.Expected...))
-	instruction := "数组给出命令前缀，末尾 -- 后紧跟实际的本地测试程序和参数（含目标测试名或文件），一次运行含新增回归的测试集。Go 请用 go test -count=1 -v，pytest 请保留汇总行。"
+	instruction := "数组给出命令前缀，末尾 -- 后紧跟实际的本地测试程序和参数（含目标测试名或文件），一次运行含新增回归的测试集。Go 请用 go test -count=1 -v，pytest 请用 -q 保留汇总行，无需输出通过用例的完整日志。"
 	if control != nil {
 		instruction = "数组已经包含完整测试命令。逐字使用相同参数，在当前对照目录直接执行。旧版返回非零可能是预期行为，核对失败用例和实际异常。"
 	}
@@ -84,7 +84,7 @@ func (n *Node) runTrial(ctx context.Context, req TurnReq, rt agent.Runtime, spec
 	}
 	if readErr == nil {
 		b, _ := json.Marshal(o)
-		emit(agent.Event{Type: EvRegression, Text: fmt.Sprintf("%s · exit %d · %d executed · %d failures", o.Suite, o.Exit, o.Total, o.Failed), Input: string(b)})
+		emit(agent.Event{Type: EvRegression, Text: o.Summary(), Input: string(b)})
 	}
 	return nil
 }

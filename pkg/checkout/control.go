@@ -64,7 +64,9 @@ func (c *Control) Close() error {
 	if c.root == "" {
 		return nil
 	}
-	return os.RemoveAll(c.root)
+	dir := c.root
+	c.root = ""
+	return os.RemoveAll(dir)
 }
 
 func (c Candidate) Control(ctx context.Context, dir, base, head string) (*Control, error) {
