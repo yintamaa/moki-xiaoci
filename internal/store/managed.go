@@ -253,3 +253,38 @@ func (s *Store) WaitingManaged(ctx context.Context) (int, error) {
  json_extract(card,'$.state') IN ('ready','blocked') OR json_extract(card,'$.needs_approval')=1`).Scan(&n)
 	return n, err
 }
+
+// CheckManagedReviews reads only session identities and the dispatcher's
+// read-only reservations, together in a single snapshot.
+func (s *Store) CheckManagedReviews(ctx context.Context, r *managed.Run) error {
+	var ids []string
+	for _, step := range r.Steps {
+		if step.Agent() && step.Task != "" {
+			ids = append(ids, step.Task)
+		}
+	}
+	keys, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id,t.node,t.runtime,t.session_id,
+  EXISTS(SELECT 1 FROM dev_readonly_tasks ro WHERE ro.id=t.id)
+  FROM tasks t WHERE t.id IN (SELECT value FROM json_each(?))`, string(keys))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	sessions := make(map[string]managed.SessionIdentity, len(ids))
+	for rows.Next() {
+		var id string
+		var v managed.SessionIdentity
+		if err := rows.Scan(&id, &v.Node, &v.Runtime, &v.ID, &v.ReadOnly); err != nil {
+			return err
+		}
+		sessions[id] = v
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return r.CheckReviewSessions(sessions)
+}

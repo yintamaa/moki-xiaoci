@@ -94,18 +94,33 @@ func TestBranchCheckBelongsToImplementation(t *testing.T) {
 	r.Goal = "修复同名文件丢失"
 	r.Begin(start, "")
 	r.Complete("clone", start)
-	if strings.Contains(r.Prompt(), "局部修复") {
-		t.Fatal("optimization leaked to planning")
-	}
+	plan := r.Prompt()
 	result(&r, grouped)
 	prompt := r.Prompt()
-	for _, part := range []string{"每条独立分支", "局部修复", "现有断言", "原本正确"} {
-		if !strings.Contains(prompt, part) {
-			t.Error(part)
+	r.Feedback = "在写入新文件后，老文件丢失"
+	repair := r.Prompt()
+	probe := firstGate(t).Prompt()
+	compatibility := reviewed(t).Prompt()
+	test := comparison(t).Prompt()
+	for _, part := range []string{"每条独立分支", "局部修复", "现有断言", "原本正确", "另一种合法表示", "交叉输入", "哪条断言会失败"} {
+		if !strings.Contains(prompt, part) || !strings.Contains(repair, part) {
+			t.Error("missing implementation check", part)
+		}
+		for _, p := range []string{plan, test, probe, compatibility} {
+			if strings.Contains(p, part) && part != "现有断言" && part != "原本正确" {
+				t.Error("implementation leaked", part)
+			}
 		}
 	}
-	if strings.Contains(comparison(t).Prompt(), "每条独立分支") || strings.Contains(firstGate(t).Prompt(), "每条独立分支") {
-		t.Error("scope")
+	if !strings.Contains(repair, "适用范围和相反条件") || strings.Contains(prompt, "适用范围和相反条件") {
+		t.Error("repair scope")
+	}
+	for _, review := range []string{probe, compatibility} {
+		for _, part := range []string{"本版实际错误和测试缺口", "最小错误改法", "现有断言", "无法核实关键条件"} {
+			if !strings.Contains(review, part) || strings.Contains(plan, part) || strings.Contains(test, part) {
+				t.Error("review scope", part)
+			}
+		}
 	}
 }
 

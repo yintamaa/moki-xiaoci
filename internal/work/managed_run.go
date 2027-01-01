@@ -206,6 +206,9 @@ func (m *Manager) verifyManaged(ctx context.Context, r *managed.Run) error {
 	if err := r.Evidence(); err != nil {
 		return err
 	}
+	if err := m.store.CheckManagedReviews(ctx, r); err != nil {
+		return err
+	}
 	if r.Project.Mode == managed.Git {
 		if _, err := m.managedCheckout(ctx, r, managed.Verify); err != nil {
 			return err
@@ -316,6 +319,11 @@ func (m *Manager) runManagedAgent(ctx context.Context, r *managed.Run) error {
 	if len(r.RecordFiles()) > 0 && (s.Kind == managed.Test || s.Kind == managed.ControlTest) {
 		s.Observation, err = m.trialObservation(ctx, s.Task)
 		if err != nil {
+			return err
+		}
+	}
+	if s.Kind == managed.Review {
+		if err := m.store.CheckManagedReviews(ctx, r); err != nil {
 			return err
 		}
 	}
