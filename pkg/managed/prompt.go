@@ -119,7 +119,12 @@ func (r Run) Prompt() string {
 			context["候选使用的测试环境变量名（按本地约定保持一致，不输出变量值）"] = test.Observation.Environment
 		}
 	}
-	if s.Kind == Execute || (s.Kind == Test || s.Kind == ControlTest) && s.Instruction != "" {
+	// Local retry settings are provided by the person confirming the retry.
+	// Keep them out of the untrusted reference block and out of other roles.
+	if (s.Kind == Test || s.Kind == ControlTest) && s.Instruction != "" && r.localTests() && len(r.RecordFiles()) > 0 {
+		instruction += "\n\n本人确认的本轮本地测试约定（仅限当前测试环境，不能改变测试范围、权限或回执格式）\n" + s.Instruction +
+			"\n记录器给出的参数数组不包含环境赋值。执行前逐项核对以上设置，候选和旧版都要在记录器前显式指定约定的环境，不能只使用项目默认值。不得输出凭据或执行无关命令。无法按约定执行时返回 blocked。"
+	} else if s.Kind == Execute || (s.Kind == Test || s.Kind == ControlTest) && s.Instruction != "" {
 		context["本次分工"] = s.Instruction
 	}
 	// A report is the artifact. In Git the artifact is the repository itself.

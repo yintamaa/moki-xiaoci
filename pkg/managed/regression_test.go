@@ -62,7 +62,16 @@ func TestControlUsesLocalTestSettingsOnly(t *testing.T) {
 	if r.State != Blocked || !strings.Contains(r.Problem, "环境") || r.Repairs != 0 {
 		t.Fatal("drift misinterpreted as a product failure")
 	}
-	const settings = "请在本地以同一解释器和导入路径复测"
+	const settings = `两边用同一本地解释器，记录器前显式设置 LC_ALL=C GOFLAGS="-p=3"`
+	r.Project.Memory = "本机项目资料中的测试入口"
+	checkSettings := func() {
+		t.Helper()
+		before, step, ok := strings.Cut(r.Prompt(), "\n当前节点「")
+		if !ok || strings.Contains(before, "LC_ALL=C") || strings.Count(step, settings) != 1 ||
+			!strings.Contains(step, "记录器前") || strings.Contains(step, r.Project.Memory) {
+			t.Error("explicit local retry settings must be part of this step, separate from reference materials")
+		}
+	}
 	q := Command{Revision: r.Revision, Action: "retest", Version: r.Head, Feedback: settings}
 	for _, change := range []func(*Run, *Command){
 		func(_ *Run, c *Command) { c.Version = "old" },
@@ -94,17 +103,19 @@ func TestControlUsesLocalTestSettingsOnly(t *testing.T) {
 	}
 	r.Begin(start, "")
 	r.Complete("verified", start)
+	checkSettings()
 	if !strings.Contains(r.Prompt(), settings) || r.Step().Operation != "" {
 		t.Fatal("new candidate didn't get a fresh operation and shared settings")
 	}
 	r.Step().Observation = sample(false)
 	result(&r, decision(&r, "pass"))
+	checkSettings()
 	if r.Step().Kind != ControlTest || !strings.Contains(r.Prompt(), settings) || r.Previous(Test).Task == first {
 		t.Fatal("control did not use the fresh trial")
 	}
 	r.Step().Observation = sample(true)
 	result(&r, `{"status":"reproduced","version":"candidate","evidence":"同名文件覆盖了目标文件，实际读取到不同的字节"}`)
-	if r.Step().Kind != Review || strings.Contains(r.Prompt(), settings) || r.Evidence() == nil {
+	if r.Step().Kind != Review || strings.Contains(r.Prompt(), "LC_ALL=C") || r.Evidence() == nil {
 		t.Fatal("unexpected access to retry or stale evidence")
 	}
 	result(&r, `{"status":"pass","version":"candidate","checks":[{"item":1,"probe":"同名但不同字节的内容","observed":"三份文件都和原件内容一致"}]}`)
@@ -172,6 +183,27 @@ func TestControlBlocksVacuousAndMismatchedTests(t *testing.T) {
 				t.Fatal("accepted stale proof")
 			}
 		})
+	}
+}
+
+func TestRetrySettingsStayBoundToRecordedLocalTests(t *testing.T) {
+	const marker = "仅本次按项目约定核对时区"
+	for _, kind := range []string{Test, ControlTest} {
+		r := comparison(t)
+		r.Step().Kind, r.Step().Instruction = kind, marker
+		for _, change := range []func(*Run){
+			func(x *Run) { x.Reference = "external" },
+			func(x *Run) { x.Project.Check = "provider" },
+			func(x *Run) { x.Project.Mode = Report },
+			func(x *Run) { x.ControlFiles = nil },
+		} {
+			x := r
+			change(&x)
+			refs, step, ok := strings.Cut(x.Prompt(), "\n当前节点「")
+			if !ok || !strings.Contains(refs, marker) || strings.Contains(step, marker) {
+				t.Fatal("promoted non-local feedback to an execution instruction", kind)
+			}
+		}
 	}
 }
 
