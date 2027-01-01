@@ -51,10 +51,16 @@ func setup(t *testing.T) (*Server, *store.Store, *fakeConn) {
 	fc := &fakeConn{}
 	srv := NewServer(st, map[string]connector.Connector{"x": fc}, map[string]*connector.Status{}, nil)
 	t.Cleanup(srv.Close)
-	st.OnChange = srv.Notify
 	ctx := context.Background()
-	_ = st.UpsertConversation(ctx, connector.Conversation{ID: "x:c", Source: "x", Platform: "feishu", NativeID: "c", Kind: "p2p", Title: "C"})
-	_ = st.IngestMessages(ctx, []connector.Message{{ID: "x:1", ConversationID: "x:c", Source: "x", Text: "hi", Type: "text", SentAt: time.Now()}})
+	if err := st.UpsertConversation(ctx, connector.Conversation{ID: "x:c", Source: "x", Platform: "feishu", NativeID: "c", Kind: "p2p", Title: "C"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.IngestMessages(ctx, []connector.Message{{ID: "x:1", ConversationID: "x:c", Source: "x", Text: "hi", Type: "text", SentAt: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	// Seed data belongs to the initial snapshot. It must not leave a
+	// pending broadcast that races the first live update.
+	st.OnChange = srv.Notify
 	return srv, st, fc
 }
 
@@ -173,7 +179,10 @@ func TestSSEResume(t *testing.T) {
 	srv, st, _ := setup(t)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close) // registered first => runs after the SSE bodies are closed
-	cur, _ := st.CommittedSeq(context.Background())
+	cur, err := st.CommittedSeq(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	open := func(last string) *bufio.Reader {
 		req, _ := http.NewRequest("GET", ts.URL+"/api/events", nil)
@@ -216,10 +225,16 @@ func TestSSEResume(t *testing.T) {
 	if ev := readEvent(open("0")); !strings.Contains(ev, "event: changed") {
 		t.Fatalf("expected catch-up event, got %q", ev)
 	}
-	// An up-to-date client gets the next live change with a new id.
+	// A knowledge refresh has no message sequence of its own.
 	br := open(itoa(cur))
-	time.Sleep(100 * time.Millisecond)
-	_ = st.IngestMessages(context.Background(), []connector.Message{{ID: "x:2", ConversationID: "x:c", Source: "x", Text: "yo", Type: "text", SentAt: time.Now()}})
+	srv.Notify("knowledge")
+	if ev := readEvent(br); !strings.Contains(ev, "id: "+itoa(cur)+"\nevent: changed") || !strings.Contains(ev, `"source":"knowledge"`) {
+		t.Fatalf("expected a knowledge update at the current id, got %q", ev)
+	}
+	// The next message, in contrast, must advance the committed sequence.
+	if err := st.IngestMessages(t.Context(), []connector.Message{{ID: "x:2", ConversationID: "x:c", Source: "x", Text: "yo", Type: "text", SentAt: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
 	ev := readEvent(br)
 	if !strings.Contains(ev, "id: "+itoa(cur+1)+"\nevent: changed") {
 		t.Fatalf("expected live event with newer id, got %q", ev)
