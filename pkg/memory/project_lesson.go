@@ -101,12 +101,32 @@ func (q Query) matchesLesson(text, body string) bool {
 	if !detailed && platform && len(clues) > 0 {
 		return true
 	}
+	// A type name can corroborate an API match across languages. Do not
+	// search the index for a common type or let it select a lesson by itself.
+	if detailed && slices.ContainsFunc(clues, func(c string) bool { return typeName[c] == "" }) &&
+		(sharedType(names, body) || sharedType(ids, text)) {
+		return true
+	}
 	// An issue about one API shouldn't pick up another API's lesson
 	// because both use strings or report a comparison failure.
 	if len(clues) == 0 && len(ids) > 0 && (q.HistoryTerm() != "" || qualifiedID.MatchString(text)) {
 		return false
 	}
 	return corroboratedLesson(text, body, clues)
+}
+
+var typeName = map[string]string{
+	"int": "整数", "integer": "整数", "float": "浮点",
+	"str": "字符串", "string": "字符串", "bool": "布尔", "boolean": "布尔",
+}
+
+func sharedType(names []string, other string) bool {
+	for _, name := range names {
+		if term := typeName[name]; term != "" && strings.Contains(other, term) {
+			return true
+		}
+	}
+	return false
 }
 
 // A named component can be the entire topic of a short follow-up.
