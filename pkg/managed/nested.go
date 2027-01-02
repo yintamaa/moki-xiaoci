@@ -9,9 +9,10 @@ import (
 // its failing input, report an actual match, and include the subtest total.
 // Match whole sentences so a finding about the outer runner survives.
 const (
-	innerSubject = `(?:内层|子进程|示例)(?:输出|结果|汇总)?[ \t:：]*`
-	itemCount    = `(?:[一二两三四五六七八九十]+|[1-9][0-9]*[ \t]*)个`
-	failingInput = `(?:test_[a-zA-Z0-9_]+[ \t]+)?输入` + itemCount + `子测试失败的父测试` +
+	innerSubject  = `(?:内层|子进程|示例)(?:输出|结果|汇总)?[ \t:：]*`
+	itemCount     = `(?:[一二两三四五六七八九十]+|[1-9][0-9]*[ \t]*)个`
+	failingParent = itemCount + `子测试失败的父测试`
+	failingInput  = `(?:test_[a-zA-Z0-9_]+[ \t]+)?输入` + failingParent +
 		`(?:、` + itemCount + `[^。；;，,、\n]{1,32})*[,，][ \t]*`
 	subtestSummary = `(?:实测|实际|断言)(?:已)?匹配[ \t:：]*[1-9][0-9]* failed` +
 		`(?:[,，][ \t]*[1-9][0-9]* passed)?(?:[,，][ \t]*[1-9][0-9]* subtests? passed)?` +
@@ -26,11 +27,17 @@ var (
 )
 
 func expectedSubtestCounts(criterion, line string) string {
-	if !strings.Contains(line, " failed") || !strings.Contains(criterion, "失败") || !countSubject.MatchString(criterion) || countMismatch.MatchString(line) ||
+	if !strings.Contains(line, " failed") && !strings.Contains(line, "父失败") {
+		return line
+	}
+	if !strings.Contains(criterion, "失败") || !countSubject.MatchString(criterion) || countMismatch.MatchString(line) ||
 		!(strings.Contains(criterion, "子测试") || strings.Contains(criterion, "失败退出码")) || countConflict.MatchString(criterion) {
 		return line
 	}
 	parts := strings.Split(line, "。")
+	if strings.Contains(line, "父失败") {
+		measuredCounts(parts)
+	}
 	for i, part := range parts {
 		m := assertedSubtests.FindStringSubmatch(strings.TrimSpace(part))
 		if m == nil || countConflict.MatchString(part) {
@@ -51,6 +58,7 @@ func expectedSubtestCounts(criterion, line string) string {
 // examples must identify a subtest scenario and repeat the comparison.
 // Never discard arbitrary quoted prose, or the outer runner's result.
 const (
+	stopMode       = `(?:首次失败停止|遇错停止|--exitfirst)`
 	failedChildren = `([1-9][0-9]*) subtests? failed`
 	failedGroup    = `「[1-9][0-9]* failed(?:, [1-9][0-9]* passed)?(?:, [1-9][0-9]* subtests? passed)?, ` + failedChildren + `」`
 	skippedGroup   = `「[1-9][0-9]* skipped, ` + failedChildren + `」`
@@ -61,7 +69,7 @@ var (
 	namedCase        = regexp.MustCompile(`父测试|子测试|嵌套|首次失败停止|遇错停止|--exitfirst`)
 	expectedSubtests = regexp.MustCompile(`预期[^。；;]{0,64}?子测试失败[ \t]+([1-9][0-9]*)\b`)
 	anotherResult    = regexp.MustCompile(`(?:(?:实际|实测|[，,]|时均?|失败)匹配|实测均?为|计数仍?为|显示后为)[ \t]*` + failedGroup)
-	assertedStop     = regexp.MustCompile(`((?:首次失败停止|遇错停止|--exitfirst)(?:时)?(?:均)?匹配` + failedGroup + `[，,][ \t]*(?:后者)?)(?:未|没有)执行(第[二三四五六七八九2-9]个子测试)$`)
+	assertedStop     = regexp.MustCompile(`(` + stopMode + `(?:时)?(?:均)?匹配` + failedGroup + `[，,][ \t]*(?:后者)?)(?:未|没有)执行(第[二三四五六七八九2-9]个子测试)$`)
 	assertedSkip     = regexp.MustCompile(`(?:父|子)测试跳过时(?:均)?匹配` + skippedGroup)
 	detailSkip       = regexp.MustCompile(`子测试[^，,。；;\n]{0,12}跳过[^，,。；;\n]{0,12}匹配「[1-9][0-9]* passed, ` + failedChildren + `」[，,][ \t]*(?:详细模式)?(?:另计|另显示)「[1-9][0-9]* skipped」`)
 )
@@ -95,5 +103,33 @@ func measuredSubtests(parts []string) {
 		mark := func(s string) string { return strings.Replace(s, " skipped", " 次跳过", 1) }
 		part = assertedSkip.ReplaceAllStringFunc(part, mark)
 		parts[i] = detailSkip.ReplaceAllStringFunc(part, mark)
+	}
+}
+
+var (
+	measuredInput   = regexp.MustCompile(`^(?:[0-9]+[.、][ \t]*)?内层(?:混跑|混合)?输入(?:包含|为|[：:])?[ \t]*` + failingParent + `(?:、` + itemCount + `[^，,、。；;\n]{1,24})*$`)
+	measuredFailure = regexp.MustCompile(`^预期与实测均为父失败 [1-9][0-9]*、子失败 [1-9][0-9]*、子通过 [0-9]+(?:、普通通过 [0-9]+)?、退出码 1(?:，各测试状态逐条匹配)?$`)
+	stopAssertion   = regexp.MustCompile(stopMode + `[^。；;\n]{0,20}断言[，,]均匹配$`)
+	innerStopped    = regexp.MustCompile(`^(` + stopMode + `时普通失败 1、子失败 1[，,])(第[二2]个子测试)未执行$`)
+)
+
+// A failed child may be part of the input. Require an adjacent, complete
+// match with nonzero failures and the expected nonzero exit. An early stop
+// needs its own successful assertion before accounting for an unrun child.
+func measuredCounts(parts []string) {
+	inner := false
+	for i := 1; i < len(parts); i++ {
+		prev, cur := strings.TrimSpace(parts[i-1]), strings.TrimSpace(parts[i])
+		if countConflict.MatchString(prev) || countConflict.MatchString(cur) {
+			inner = false
+			continue
+		}
+		if measuredFailure.MatchString(cur) && measuredInput.MatchString(prev) {
+			parts[i-1] = strings.Replace(parts[i-1], "子测试失败的父测试", "子项失败的父测试", 1)
+			inner = true
+		}
+		if inner && stopAssertion.MatchString(prev) {
+			parts[i] = innerStopped.ReplaceAllString(cur, "${1}按条件停止于${2}之前")
+		}
 	}
 }

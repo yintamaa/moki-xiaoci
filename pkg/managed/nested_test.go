@@ -160,3 +160,47 @@ func TestMeasuredSubtestTablesKeepContradictions(t *testing.T) {
 		}
 	}
 }
+
+func TestNumericSubtestAssertions(t *testing.T) {
+	r := comparison(t)
+	r.Criteria = "混跑时父测试与子测试失败数分别统计，失败退出码正确。"
+	o := sample(false)
+	o.CaseSet = strings.Repeat("d", 64)
+	o.TestScope = "matched"
+	r.Step().Observation = o
+	const input = "内层混跑输入包含一个子测试失败的父测试、一个普通失败。"
+	const match = "预期与实测均为父失败 2、子失败 1、子通过 2、普通通过 0、退出码 1。"
+	const asserted = "另核对首次失败停止及中断断言，均匹配。"
+	const stop = "首次失败停止时普通失败 1、子失败 1，第二个子测试未执行。"
+	const measured = input + match
+	const full = measured + asserted + stop
+	for _, line := range []string{measured, "1. " + full, "内层输入为1 个子测试失败的父测试。预期与实测均为父失败 1、子失败 3、子通过 0、退出码 1。"} {
+		if err := r.coverage(Test, line); err != nil {
+			t.Error(line, err)
+		}
+		if err := r.coverage(Review, line); err == nil {
+			t.Error("waived reviewer finding")
+		}
+	}
+	for _, line := range []string{
+		input, input + "按计划执行。" + match, strings.Replace(measured, "内层", "外层", 1),
+		strings.Replace(measured, "预期与实测均为", "预期为", 1),
+		strings.Replace(measured, "子失败 1", "子失败 0", 1),
+		strings.Replace(measured, "退出码 1", "退出码 0", 1),
+		full + "另有 1 failed。", full + "实际汇总不匹配。", full + "外层漏跑，测试未执行。",
+		measured + stop, asserted + stop, measured + "外层通过。" + asserted + stop,
+		measured + asserted + "另一个子测试未执行。",
+		strings.Replace(full, "第二个子测试", "第二个必测用例", 1),
+		strings.Replace(full, "第二个子测试", "外层第二个子测试", 1),
+		strings.Replace(full, "第二个子测试", "第一个子测试", 1),
+		full + "记录器退出码 1。",
+	} {
+		if err := r.coverage(Test, line); err == nil {
+			t.Error("accepted", line)
+		}
+	}
+	r.Criteria = "核对普通测试输出。"
+	if r.coverage(Test, full) == nil {
+		t.Fatal("unrelated requirement")
+	}
+}

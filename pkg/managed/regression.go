@@ -155,6 +155,9 @@ func (r *Run) coverage(kind, text string) error {
 	}
 	if len(r.RecordFiles()) > 0 && test != nil && test.Observation != nil && test.Observation.Green() {
 		if kind == Test {
+			if err := checkRecordedClaims(text, test.Observation); err != nil {
+				return err
+			}
 			if requiredSkipped.MatchString(text) || test.Observation.Skipped > 0 && allMustRun.MatchString(r.Goal+"\n"+r.Criteria+"\n"+r.Project.Rules.Test) {
 				return errors.New("有要求执行的用例可能被跳过，请核对逐项记录和测试条件")
 			}
