@@ -640,3 +640,75 @@ func TestNamedProbeAndOldLifecycleAreNotRunnerOmissions(t *testing.T) {
 		t.Fatal("discounted a finding with a stale control")
 	}
 }
+
+func TestResumeLocalTestDoesNotInventVariables(t *testing.T) {
+	for _, kind := range []string{Test, ControlTest} {
+		t.Run(kind, func(t *testing.T) {
+			r := comparison(t)
+			if kind == ControlTest {
+				r.Step().Observation = sample(false)
+				result(&r, decision(&r, "pass"))
+			}
+			const note = "原执行环境和交付版本已核对。按原需求执行验证，如实记录观察结果和发现的问题。"
+			r.Begin(start, "first")
+			r.Block("既有任务的结果不转交", start)
+			if err := r.Control(Command{Revision: r.Revision, Action: "retry", Feedback: note}, start); err != nil {
+				t.Fatal(err)
+			}
+			refs, node, ok := strings.Cut(r.Prompt(), "\n当前节点「")
+			if !ok || r.Step().Kind != kind || strings.Contains(refs, note) || strings.Count(node, note) != 1 || strings.Contains(node, "既有任务的结果") ||
+				strings.Contains(node, "不能只使用项目默认值") || !strings.Contains(node, "没有新增设置时，沿用项目现有环境") ||
+				!strings.Contains(node, "明确要求设置的变量") {
+				t.Error("continuing a test must not require unspecified variable values")
+			}
+		})
+	}
+}
+
+func TestRetryKeepsConfirmedComparisonSettings(t *testing.T) {
+	r := comparison(t)
+	r.Step().Observation = sample(false)
+	r.Step().Observation.RuntimeID = strings.Repeat("a", 64)
+	result(&r, decision(&r, "pass"))
+	r.Step().Observation = sample(true)
+	r.Step().Observation.RuntimeID = strings.Repeat("b", 64)
+	const proof = `{"status":"reproduced","version":"candidate","evidence":"同名文件覆盖了目标文件，实际读取到不同的字节"}`
+	result(&r, proof)
+	const settings = "本组使用 LC_ALL=C 与 GOFLAGS=-p=2"
+	if err := r.Control(Command{Revision: r.Revision, Action: "retest", Version: r.Head, Feedback: settings}, start); err != nil {
+		t.Fatal(err)
+	}
+	r.Begin(start, "verify")
+	r.Complete("verified", start)
+	for _, kind := range []string{Test, ControlTest} {
+		if r.Step().Kind != kind {
+			t.Fatal(r.Step().Kind)
+		}
+		for i, note := range []string{"只重试当前步骤", "按约定环境继续核对"} {
+			r.Begin(start, kind+note)
+			r.Block("上轮观察到断言有问题", start)
+			if err := r.Control(Command{Revision: r.Revision, Action: "retry", Feedback: kind + note}, start); err != nil {
+				t.Fatal(err)
+			}
+			refs, node, ok := strings.Cut(r.Prompt(), "\n当前节点「")
+			if !ok || strings.Contains(refs, settings) || strings.Count(node, settings) != 1 || strings.Count(node, kind+note) != 1 ||
+				strings.Contains(node, "上轮观察") || (i > 0 && strings.Contains(node, "只重试当前步骤")) || (kind == ControlTest && strings.Contains(node, Test+"按约定环境")) {
+				t.Errorf("%s retry %d: original comparison settings or isolation lost", kind, i+1)
+			}
+			other := r
+			other.Head = "other"
+			if strings.Contains(other.Prompt(), settings) {
+				t.Error("reused different revision's local overrides")
+			}
+		}
+		r.Step().Observation = sample(kind == ControlTest)
+		if kind == Test {
+			result(&r, decision(&r, "pass"))
+		} else {
+			result(&r, proof)
+		}
+	}
+	if r.Step().Kind != Review || strings.Contains(r.Prompt(), settings) || strings.Contains(r.Prompt(), "继续核对") {
+		t.Error("leaked context to review")
+	}
+}

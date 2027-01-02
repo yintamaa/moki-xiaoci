@@ -109,7 +109,7 @@ func TestBranchCheckBelongsToImplementation(t *testing.T) {
 	probe := firstGate(t).Prompt()
 	compatibility := reviewed(t).Prompt()
 	test := comparison(t).Prompt()
-	for _, part := range []string{"每条独立分支", "局部修复", "现有断言", "原本正确", "另一种合法表示", "交叉输入", "哪条断言会失败"} {
+	for _, part := range []string{"每条独立分支", "局部修复", "现有断言", "原本正确", "另一种合法表示", "交叉输入", "哪条断言会失败", "对每条独立路径", "不能用其他分支的测试代替"} {
 		if !strings.Contains(prompt, part) || !strings.Contains(repair, part) {
 			t.Error("missing implementation check", part)
 		}
