@@ -65,7 +65,7 @@ func (r Run) Prompt() string {
 		}
 		if s.Kind == Test && len(r.RecordFiles()) > 0 {
 			instruction = "按验收标准执行实际测试，不能改动交付文件。没有验证时必须返回 blocked。启动命令由工作台记录，回执不复制记录器路径、临时目录或命令前缀。返工时只写需要修正的输入、预期、实际差异与依据。"
-			if strings.Contains(r.Criteria, "子测试") && countSubject.MatchString(r.Criteria) {
+			if !r.countMeasurements() && strings.Contains(r.Criteria, "子测试") && countSubject.MatchString(r.Criteria) {
 				instruction += "核对子测试汇总时，分开报告内层断言和外层执行。每个验收场景用简短名称说明输入，按父失败数、子失败数、子通过数、退出码的顺序列出预期和实测两组数字。只写实际核对的值。内层故意提前终止时说明预期和实际停止位置。外层执行汇总由记录器提供。断言不符、外层失败或必测用例漏跑须如实报告，不能通过。"
 			}
 		}
@@ -103,6 +103,8 @@ func (r Run) Prompt() string {
 			if s.Proof.Preserved != nil {
 				instruction += ` 兼容性复核通过时，除上述 checks 外，还须在 JSON 根对象增加一个 "preserved":{"input":"具体输入和观察量","before":1,"after":1}。这是结构示例。选择一个不属于预期变更范围的实际输入和可观察结果，分别推演同一输入在基线和本版的结果。用原类型的简短 JSON 布尔值、数字、字符串或它们组成的有序数组，保留类型和顺序。不要写“相同”“通过”等总结。结果有差异应返回 rework，无法核对返回 blocked。未通过时不要附带 preserved。`
 			}
+		} else if s.Kind == Test && r.countMeasurements() {
+			instruction += fmt.Sprintf("内层断言按验收场景核对数值。用例名使用相对文件名::测试方法（类中方法加类名及双冒号），在同一记录器命令中逐个指定用于举证的方法，仍须覆盖全部改动。外层汇总由节点核对。只返回一个 JSON 对象，version 为 %q。通过时字段仅限 status（pass）、version 和 measurements 数组。共 %d 项，每项至少一条，覆盖不同失败数、混跑及要求的全通过场景。每条只写 item（从 1 起的验收项编号）、test（原样复制命令中的具名参数，不含参数化后缀）、expected 和 actual（各为五个非负整数的数组，顺序均为父失败数、子失败数、子通过数、普通通过数、退出码）。只报告核实的内层数字，不能猜测。若有缺陷、断言不符或验证不足，用 status 为 rework 或 blocked，保留 version 并用字符串 evidence 给出依据，不写 measurements。", r.Head, len(requirements(r.Criteria)))
 		} else {
 			instruction += fmt.Sprintf("只输出 JSON {\"status\":\"pass\",\"version\":%q,\"evidence\":\"具体操作、依据和结论\"}。status 仅限 pass（有完整依据）、rework（返工可修复，给出反例）或 blocked（缺少权限、条件或证据）。version 必须原样返回，evidence 不超过 4000 字，不能只写通过。", r.Head)
 			if count := len(requirements(r.Criteria)); count > 1 {

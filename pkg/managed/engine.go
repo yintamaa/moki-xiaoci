@@ -266,6 +266,8 @@ func (r *Run) Result(text string, now time.Time) {
 			if err == nil && proof != nil {
 				s.Proof = proof
 			}
+		} else if s.Kind == Test && r.countMeasurements() {
+			d, err = r.readMeasurements(text, s)
 		} else {
 			d, err = ReadDecision(text, r.Head, operation)
 		}
