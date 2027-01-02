@@ -66,7 +66,7 @@ func (r Run) Prompt() string {
 		if s.Kind == Test && len(r.RecordFiles()) > 0 {
 			instruction = "按验收标准执行实际测试，不能改动交付文件。没有验证时必须返回 blocked。启动命令由工作台记录，回执不复制记录器路径、临时目录或命令前缀。返工时只写需要修正的输入、预期、实际差异与依据。"
 			if strings.Contains(r.Criteria, "子测试") && countSubject.MatchString(r.Criteria) {
-				instruction += "核对子测试汇总时，分清内层示例和外层执行。列出输入及预期。只有断言确实核对了内层计数时，才另起一句写「内层实测匹配」及原始计数。外层失败或漏跑须单独报告。"
+				instruction += "核对子测试汇总时，分开报告内层断言和外层执行。按验收项列出输入，分别写父失败数、子失败数、子通过数与退出码的预期值和实测值。报告实际核查的数值，不复制整段内层日志。断言不符、外层失败或必测用例漏跑须如实报告，不能通过。"
 			}
 		}
 		if s.Kind == Test && len(r.ControlFiles) > 0 {
