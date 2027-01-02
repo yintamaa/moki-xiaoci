@@ -145,6 +145,13 @@ func TestAssistantDispatchReviewRework(t *testing.T) {
 		ns, _ := st.ListNotes(ctx, 10)
 		return len(ns) == 1 && ns[0].State == store.NoteClosed
 	})
+	// Closing the note precedes marking its task done and appending the
+	// final action. Wait for afterTurn to release teamMu before checking.
+	waitForSupervision(t, m, 3)
+	mt, err := st.GetTask(ctx, main.ID)
+	if err != nil || mt.Status != store.TaskIdle || mt.Team.Turns != 3 {
+		t.Fatalf("main status %s, team %+v, err %v", mt.Status, mt.Team, err)
+	}
 	n := onlyNote(t, st)
 	if n.Outcome != store.OutcomeAccepted || n.Round != 1 || len(n.Checks) != 2 || !n.Checks[1].Met || n.MainID != main.ID ||
 		n.Checks[0].Criterion != "接口支持 limit 和 offset" {
@@ -159,10 +166,6 @@ func TestAssistantDispatchReviewRework(t *testing.T) {
 		!strings.Contains(ps[1], "补上分页的单元测试") || !strings.Contains(ps[1], "未达标：有单元测试（结果里没提测试）") {
 		t.Fatalf("note prompts %q", ps)
 	}
-	waitFor(t, "main idle", func() bool {
-		mt, _ := st.GetTask(ctx, main.ID)
-		return mt.Status == store.TaskIdle && mt.Team.Turns == 3
-	})
 	evs, _ := st.TaskEvents(ctx, main.ID, 0, 200)
 	var sup, acts int
 	for _, e := range evs {

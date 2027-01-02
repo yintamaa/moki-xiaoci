@@ -8,8 +8,20 @@ import (
 	"testing"
 
 	"github.com/yintamaa/life-agent/pkg/checkout"
+	"github.com/yintamaa/life-agent/pkg/regression"
 	"github.com/yintamaa/life-agent/pkg/regression/recorder"
 )
+
+func TestTrialSelectionEmptyAndOversized(t *testing.T) {
+	c := regression.TestChanges{PythonSources: []string{"control.py"}}
+	if trialSelection(c) != "" {
+		t.Fatal("no changed cases")
+	}
+	c.DenoTests = map[string][]string{"check_test.ts": {"first", strings.Repeat("长", 1500)}}
+	if got := trialSelection(c); !strings.Contains(got, "按包或文件") || strings.Contains(got, "first") || len(got) > 4096 {
+		t.Fatal("must not suggest a partial list")
+	}
+}
 
 func TestRecorderBindsGoCasesToBothGitVersions(t *testing.T) {
 	if os.PathSeparator != '/' {
@@ -73,6 +85,22 @@ func TestRecorderBindsGoCasesToBothGitVersions(t *testing.T) {
 	tests, err := trialTests(ctx, c, q)
 	if err != nil || strings.Join(tests.GoTests["example.org/sample"], ",") != "TestMore,TestNew" {
 		t.Fatal(tests, err)
+	}
+	// Selection must reflect sealed changes even if the checkout has
+	// since acquired other definitions.
+	selection := tests
+	selection.PythonTests, selection.DenoTests = python.PythonTests, deno.DenoTests
+	selection.PythonSources = []string{"private_control.py"}
+	hint := trialSelection(selection)
+	for _, want := range []string{`"example.org/sample":["TestMore","TestNew"]`, `"test_sample.py":["test_new"]`, `"sample_test.ts":["current"]`} {
+		if !strings.Contains(hint, want) {
+			t.Fatal(hint)
+		}
+	}
+	for _, excluded := range []string{"private_control.py", "later", "TestOriginal", "test_same", "def ", "func "} {
+		if strings.Contains(hint, excluded) {
+			t.Fatal(hint)
+		}
 	}
 	bad := q
 	bad.TrialFiles = []string{"not_changed_test.go"}
