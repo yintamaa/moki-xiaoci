@@ -140,28 +140,74 @@ func (reply reviewReply) proof() (*ReviewProof, string, error) {
 // rework or acceptance, even if a later field looks like a valid decision.
 var reviewObjection = regexp.MustCompile(`(?i)"status"\s*:\s*"(?:blocked|rework)"|\bREVIEW_BLOCK\b`)
 
+// Interpret only explicit objections in an otherwise invalid reply. The
+// caller decoded with agentjson so nested values are bounded and unique.
+// A misplaced finding may stop a retry, never authorize work or acceptance.
+func containsObjection(key string, value any) bool {
+	switch v := value.(type) {
+	case string:
+		return key == "status" && objectionStatus(v) || evidence.CurrentMismatch(v)
+	case []any:
+		for _, item := range v {
+			if containsObjection("", item) {
+				return true
+			}
+		}
+	case map[string]any:
+		for field, item := range v {
+			if containsObjection(field, item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func possibleObjection(text string, fields map[string]json.RawMessage) bool {
-	if reviewObjection.MatchString(text) || fields == nil && evidence.CurrentMismatch(text) {
+	if reviewObjection.MatchString(text) {
 		return true
 	}
-	// Check actual findings even when the status says pass. A probe can
-	// describe the hypothetical defect the reviewer is trying to rule out.
-	var verdict, body, lesson string
-	if json.Unmarshal(fields["status"], &verdict) == nil && (verdict == "blocked" || verdict == "rework") ||
-		json.Unmarshal(fields["evidence"], &body) == nil && evidence.CurrentMismatch(body) ||
-		json.Unmarshal(fields["lesson"], &lesson) == nil && evidence.CurrentMismatch(lesson) {
-		return true
+	if fields == nil {
+		return evidence.CurrentMismatch(text)
 	}
-	var checks []struct{ Observed, Lesson string }
-	if json.Unmarshal(fields["checks"], &checks) != nil {
-		return evidence.CurrentMismatch(string(fields["checks"]))
-	}
-	for _, c := range checks {
-		if evidence.CurrentMismatch(c.Observed) || evidence.CurrentMismatch(c.Lesson) {
+	for key, raw := range fields {
+		var value any
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.UseNumber()
+		if d.Decode(&value) != nil {
+			return true
+		}
+		// Only these two strings describe hypothetical inputs. Omit them
+		// from the scratch copy, not from the receipt or the comparison.
+		switch key {
+		case "checks":
+			checks, _ := value.([]any)
+			for _, entry := range checks {
+				omitInput(entry, "probe")
+			}
+		case "preserved":
+			omitInput(value, "input")
+		}
+		if containsObjection(key, value) {
 			return true
 		}
 	}
 	return false
+}
+
+func objectionStatus(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "blocked", "rework":
+		return true
+	}
+	return false
+}
+
+func omitInput(entry any, key string) {
+	item, _ := entry.(map[string]any)
+	if _, ok := item[key].(string); ok {
+		delete(item, key)
+	}
 }
 
 func (r *Run) invalidDecision(text string, err error, now time.Time) {
@@ -176,8 +222,9 @@ func (r *Run) invalidDecision(text string, err error, now time.Time) {
 		}
 		// Unknown fields or missing item checks must not turn a concrete
 		// disagreement into an automatic second chance to approve.
-		var check BehaviorCheck
-		if decoded && json.Unmarshal(fields["preserved"], &check) == nil {
+		var measured struct{ Before, After json.RawMessage }
+		if decoded && json.Unmarshal(fields["preserved"], &measured) == nil {
+			check := BehaviorCheck{Before: measured.Before, After: measured.After}
 			if _, conflict := check.render(); errors.Is(conflict, errChangedBehavior) {
 				r.Block(conflict.Error(), now)
 				return

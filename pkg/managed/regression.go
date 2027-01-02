@@ -175,6 +175,9 @@ func (r *Run) coverage(kind, text string) error {
 				line = expectedRejection(criteria[i], line)
 				if kind == Test && test.Observation.Skipped == 0 && test.Observation.CaseSet != "" && test.Observation.TestScope != "" {
 					line = expectedSetupResult(criteria[i], line)
+					if test.Observation.Suite == "pytest" {
+						line = expectedSubtestCounts(criteria[i], line)
+					}
 				}
 				lines[i] = line
 			}
